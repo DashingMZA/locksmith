@@ -724,7 +724,11 @@ export function Console() {
                   <span>No token is issued until you resume</span>
                 </span>
               )}
-              {note && <span className="max-w-[40ch] overflow-hidden text-ellipsis whitespace-nowrap text-[13px] font-semibold text-[var(--brand-text)]">{note}</span>}
+              {note && (
+                <span className="max-w-[40ch] overflow-hidden text-ellipsis whitespace-nowrap text-[13px] font-semibold text-[var(--brand-text)]">
+                  {note}
+                </span>
+              )}
               {viewerAt !== 0 && (
                 <span className="previewing">
                   Previewing as {viewer.name} · {viewer.role}
