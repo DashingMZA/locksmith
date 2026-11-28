@@ -28,9 +28,6 @@ main { padding: 28px 28px 40px; max-width: 1240px; }
   position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 10px 28px;
   background: color-mix(in srgb, var(--background) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border);
 }
-.vault-line { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
-.vault-state { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--muted-foreground); }
-.vault-state .dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; transform: translateY(-0.5px); }
 
 /* Controls */
 

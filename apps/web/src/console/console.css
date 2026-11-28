@@ -21,8 +21,6 @@ h3 { margin: 0 0 8px; font-size: 13px; line-height: 18px; font-weight: 600; }
 .org svg { margin-left: auto; color: var(--muted-foreground); transform: rotate(90deg); }
 
 /* Paused: the org-wide stop is on, shown where the desktop shows a locked vault. */
-.vault[data-paused="true"] .vault-state { color: var(--destructive-text); }
-.vault[data-paused="true"] .vault-state .dot { background: var(--destructive); border-color: var(--destructive); }
 
 
 /* Every track can shrink to nothing, so a narrow page truncates the names instead of scrolling sideways. */
@@ -68,7 +66,6 @@ select {
   .nav a { white-space: nowrap; }
   main { padding: 20px 16px 32px; }
   .vault { padding: 10px 16px; flex-wrap: wrap; }
-  .vault-line { flex-basis: 100%; }
   .table-wrap { overflow-x: auto; }
   .detail-cols { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .tl-list { --tl-cols: minmax(0, 1fr) 56px 76px; }
@@ -152,8 +149,7 @@ a.brand { text-decoration: none; border-radius: 8px; }
 .crumbbar .ws-menu { right: auto; min-width: 250px; }
 .crumbbar .ws + .ws { margin-top: 0; }
 .vault { gap: 12px; }
-.vault-line { justify-content: flex-end; }
-@media (max-width: 860px) { .crumbbar { flex-basis: 100%; } .vault-line { justify-content: flex-start; } }
+@media (max-width: 860px) { .crumbbar { flex-basis: 100%; } }
 
 /* Signed-in user at the foot of the sidebar; its menu opens upward. */
 .user .ws-menu { top: auto; bottom: calc(100% + 6px); }
