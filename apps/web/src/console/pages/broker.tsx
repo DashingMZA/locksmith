@@ -1575,7 +1575,10 @@ function Recordings({ sub, say }: PageProps) {
                   </a>
                 </p>
                 <div className="flex flex-wrap items-center gap-2" style={{ margin: "10px 0" }}>
-                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full" style={{ flexDirection: "row", alignItems: "center" }}>
+                  <Label
+                    className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full"
+                    style={{ flexDirection: "row", alignItems: "center" }}
+                  >
                     Search this transcript
                     <Input
                       type="search"

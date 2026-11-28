@@ -108,7 +108,9 @@ function Machines({ project, say }: PageProps) {
                 </Label>
               )}
               <fieldset className="ac-fs">
-                <legend className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full ac-leg">May read</legend>
+                <legend className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full ac-leg">
+                  May read
+                </legend>
                 <div className="flex flex-wrap items-center gap-2">
                   {a.envs.map((e) => (
                     <label key={e} className="flex flex-wrap items-center gap-2 ac-chk">
