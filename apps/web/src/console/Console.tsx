@@ -712,10 +712,17 @@ export function Console() {
                 </>
               )}
             </nav>
-            <div className="m-0 flex min-w-0 flex-1 flex-wrap items-baseline justify-start gap-x-3 gap-y-1 max-[860px]:basis-full min-[861px]:justify-end" aria-live="polite" aria-atomic="true">
+            <div
+              className="m-0 flex min-w-0 flex-1 flex-wrap items-baseline justify-start gap-x-3 gap-y-1 max-[860px]:basis-full min-[861px]:justify-end"
+              aria-live="polite"
+              aria-atomic="true"
+            >
               {paused && (
                 <b className="inline-flex items-center gap-[7px] font-semibold text-[var(--destructive-text)]">
-                  <span className="size-2 -translate-y-px rounded-full border-[1.5px] border-[var(--destructive)] bg-[var(--destructive)]" aria-hidden="true" />
+                  <span
+                    className="size-2 -translate-y-px rounded-full border-[1.5px] border-[var(--destructive)] bg-[var(--destructive)]"
+                    aria-hidden="true"
+                  />
                   Agents paused
                 </b>
               )}
