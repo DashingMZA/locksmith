@@ -104,7 +104,11 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
         </div>
       </div>
 
-      <Card className="panel" role="region" aria-labelledby="set-general">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="set-general"
+      >
         <h2 id="set-general">General</h2>
         <Row
           title={org ? "Organization name" : "Workspace name"}
@@ -158,7 +162,11 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
         </Row>
       </Card>
 
-      <Card className="panel" role="region" aria-labelledby="set-signin">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="set-signin"
+      >
         <h2 id="set-signin">Sign-in</h2>
         <Row title="Email and password">{toggle("password", "Allow email and password")}</Row>
         <Row title="Google">{toggle("google", "Allow Google sign-in")}</Row>
@@ -182,7 +190,11 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
         )}
       </Card>
 
-      <Card className="panel" role="region" aria-labelledby="set-audit">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="set-audit"
+      >
         <h2 id="set-audit">Audit</h2>
         <Row
           title="Audit file export"
@@ -197,7 +209,11 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
         </Row>
       </Card>
 
-      <Card className="panel danger-zone" role="region" aria-labelledby="set-danger">
+      <Card
+        className="panel danger-zone p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="set-danger"
+      >
         <h2 id="set-danger">Delete {org ? "this organization" : "this workspace"}</h2>
         <p className="text-muted-foreground">
           Deletes every project, secret, grant and connection in {name}. Agents lose access at once. This cannot be

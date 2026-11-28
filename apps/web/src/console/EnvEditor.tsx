@@ -35,7 +35,7 @@ export function EnvEditor({
     setDraft("");
   };
   return (
-    <Card className="panel form">
+    <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
       <h2>Environments</h2>
       <p className="text-muted-foreground">{about}</p>
       {children}

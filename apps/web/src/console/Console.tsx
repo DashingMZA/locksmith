@@ -265,7 +265,7 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
   return (
     <section>
       <Head title="User settings" sub="These follow you across every workspace you belong to." />
-      <Card className="panel form">
+      <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
         <form className="contents" onSubmit={(e) => e.preventDefault()}>
           <h2>Profile</h2>
           <div className="add">
@@ -284,14 +284,14 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
           </div>
         </form>
       </Card>
-      <Card className="panel form">
+      <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
         <h2>Appearance</h2>
         <p className="text-muted-foreground">System follows your computer's light or dark setting.</p>
         <div style={{ maxWidth: 280, marginTop: 12 }}>
           <AppearanceSeg value={appearance} set={setAppearance} />
         </div>
       </Card>
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Sign out</h2>
         <p className="text-muted-foreground">Ends this browser's session. Agents and their grants are not affected.</p>
         <Button variant="outline" type="button" style={{ marginTop: 12 }}>
@@ -1051,7 +1051,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add connection">
             <h2>Add a connection</h2>
             <div className="add share">
@@ -1220,7 +1220,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Share a secret">
             <h2>Share a secret</h2>
             <div className="add share">
@@ -1267,7 +1267,10 @@ function Sharing({ say }: { say: (note: string) => void }) {
         </Card>
       )}
       {once && (
-        <Card className="panel once" role="status">
+        <Card
+          className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+          role="status"
+        >
           <h2>Copy the link now</h2>
           <p>It is shown once. Anyone with the link can open the secret until it expires or runs out of views.</p>
           <code className="block">https://share.locksmith.example/s/{once}#sample-key-not-real</code>
@@ -1424,7 +1427,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
       {at === "users" && (
         <>
           {inviting && (
-            <Card className="panel form">
+            <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
               <form className="contents" onSubmit={invite} aria-label="Invite user">
                 <h2>Invite a user</h2>
                 <div className="add share">
@@ -2199,7 +2202,7 @@ function ProjectSettings({ p }: { p: seed.Project }) {
           </span>
         </label>
       </EnvEditor>
-      <Card className="panel form">
+      <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
         <form className="contents" onSubmit={(e) => e.preventDefault()}>
           <h2>Description</h2>
           <div className="add" style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
@@ -2213,7 +2216,7 @@ function ProjectSettings({ p }: { p: seed.Project }) {
           </div>
         </form>
       </Card>
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Delete project</h2>
         <p className="text-muted-foreground">
           Deletes every secret and grant in {p.id}. Agents lose access at once. This cannot be undone.
@@ -2414,7 +2417,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       </div>
 
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add secret">
             <h2>Add a secret to {env}</h2>
             <div className="add">
@@ -2672,7 +2675,7 @@ function Agents({ db }: { db: Db }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="New agent">
             <h2>New agent</h2>
             <div className="add">
@@ -2700,7 +2703,10 @@ function Agents({ db }: { db: Db }) {
         </Card>
       )}
       {once && (
-        <Card className="panel once" role="status">
+        <Card
+          className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+          role="status"
+        >
           <h2>Enroll {once} now</h2>
           <p>Run this on the agent's machine. The enrollment secret is shown once and cannot be retrieved again.</p>
           <code className="block">smith agent enroll --name {once} --secret lse_sample_not_a_real_secret</code>

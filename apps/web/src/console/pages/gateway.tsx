@@ -113,7 +113,7 @@ function HostList({ say }: { say: Say }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={submit} aria-label="Allow a host">
             <h2>Allow a host</h2>
             <div className="add">
@@ -564,7 +564,7 @@ function Grants({ say }: PageProps) {
         </p>
       )}
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={give} aria-label="Give an agent access">
             <h2>Give an agent access</h2>
             <div className="add">
@@ -819,7 +819,11 @@ function GatewaySettings({ say }: PageProps) {
         title="Settings"
         sub="Guardrails for grants and blocked calls, how long a new grant lasts, and the pause switch."
       />
-      <Card className="panel" role="region" aria-labelledby="gw-guard">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="gw-guard"
+      >
         <h2 id="gw-guard">Guardrails</h2>
         <Row
           title="Access to production needs a second person"
@@ -851,7 +855,11 @@ function GatewaySettings({ say }: PageProps) {
           />
         </Row>
       </Card>
-      <Card className="panel" role="region" aria-labelledby="gw-access">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="gw-access"
+      >
         <h2 id="gw-access">Access</h2>
         <Row
           title="A new grant expires after"
@@ -877,7 +885,11 @@ function GatewaySettings({ say }: PageProps) {
           <span className="set-fixed">Always on</span>
         </Row>
       </Card>
-      <Card className="panel danger-zone" role="region" aria-labelledby="gw-pause">
+      <Card
+        className="panel danger-zone p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="gw-pause"
+      >
         <h2 id="gw-pause">Pause all agents</h2>
         <p className="text-muted-foreground">
           Revokes every live session and stops new ones until you resume. Use it if you think an agent is doing

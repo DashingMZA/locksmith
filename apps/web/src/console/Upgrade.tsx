@@ -28,7 +28,11 @@ export function Upgrade({ name, plan, setPlan }: { name: string; plan: PlanId; s
           const current = p.id === plan;
           const above = ORDER.indexOf(p.id) > ORDER.indexOf(plan);
           return (
-            <Card key={p.id} className="panel plan" data-current={current || undefined}>
+            <Card
+              key={p.id}
+              className="panel plan p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 flex flex-col"
+              data-current={current || undefined}
+            >
               <h2>{p.id}</h2>
               <div className="plan-tag">{current && <Badge>Current plan</Badge>}</div>
               <p className="text-muted-foreground">{p.who}</p>

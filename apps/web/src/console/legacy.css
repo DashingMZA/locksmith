@@ -23,9 +23,6 @@
 .list { margin: 0; padding: 0; list-style: none; border-radius: 14px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-xs); }
 .list .row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 16px; }
 .list .row + .row { border-top: 1px solid var(--border); }
-.panel { padding: 20px; border-radius: 14px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-sm); }
-.panel h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
-.panel p { margin: 2px 0 0; }
 
 
 
@@ -47,14 +44,11 @@
 
 /* Shared kit rules for the console. */
 
-.panel.form { margin-bottom: 16px; }
 /* A switch: the native checkbox, redrawn. */
 
 
 
 /* Kit components that carry a console class: keep the old box model where the kit's defaults differ. */
-.panel { gap: 0; overflow: visible; font-size: inherit; }
-.panel:not(.form) { display: block; }
 .field { align-items: stretch; line-height: 20px; user-select: auto; }
 /* Filter groups are the kit ToggleGroup. They wrap on narrow screens; a full-width one shares the row
    equally; the count after a label is dimmed. */

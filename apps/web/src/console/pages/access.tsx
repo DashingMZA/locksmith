@@ -73,7 +73,7 @@ function Machines({ project, say }: PageProps) {
         </span>
       </div>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Add machine">
             <h2>Add a machine</h2>
             <div className="add share">
@@ -132,7 +132,10 @@ function Machines({ project, say }: PageProps) {
         </Card>
       )}
       {once && (
-        <Card className="panel once" role="status">
+        <Card
+          className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+          role="status"
+        >
           <h2>Copy the token for {once} now</h2>
           <p>It is shown once and cannot be retrieved again. Store it only in the machine's own secret store.</p>
           <code className="block">lsm_sample_not_real</code>

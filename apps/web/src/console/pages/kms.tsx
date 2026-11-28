@@ -578,7 +578,7 @@ function Keys({ say, sub }: PageProps) {
         </span>
       </p>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Create key">
             <h2>Create a key</h2>
             <div className="add share">
@@ -732,7 +732,7 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
         )}
       </div>
 
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Details</h2>
         <dl className="kms-facts">
           <div>
@@ -829,7 +829,7 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
         </Row>
       </Card>
 
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Versions</h2>
         <p className="text-muted-foreground">
           New data always uses the current version. Older versions are kept only to{" "}
@@ -852,7 +852,7 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
         </ul>
       </Card>
 
-      <Card className="panel kms-detail">
+      <Card className="panel kms-detail p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Clients that may use it</h2>
         <p className="text-muted-foreground">
           Tick what each client may do. This is the same setting as on the Clients page.
@@ -942,7 +942,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
         <Crumbs trail={[["Clients", back], [c.name]]} />
         <Head title={c.name} sub={c.about} />
       </div>
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>About</h2>
         <dl className="kms-facts">
           <div>
@@ -959,7 +959,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
           </div>
         </dl>
       </Card>
-      <Card className="panel kms-detail">
+      <Card className="panel kms-detail p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>What it may do</h2>
         <p className="text-muted-foreground">Tick an operation to allow it. This is the same setting as on each key.</p>
         <Matrix client={c} kms={kms} />
@@ -1000,7 +1000,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
           </div>
         )}
       </div>
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Remove client</h2>
         <div className="kms-acts">
           {removing ? (
@@ -1074,7 +1074,7 @@ function Clients({ say, sub }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add client">
             <h2>Add a client</h2>
             <div className="add share">
@@ -1246,7 +1246,11 @@ function Settings({ say }: PageProps) {
           <p className="lede">Rules that apply to every key in this workspace.</p>
         </div>
       </div>
-      <Card className="panel" role="region" aria-labelledby="kms-keys">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="kms-keys"
+      >
         <h2 id="kms-keys">Keys</h2>
         <Row
           title="Default rotation"
@@ -1271,7 +1275,11 @@ function Settings({ say }: PageProps) {
           />
         </Row>
       </Card>
-      <Card className="panel" role="region" aria-labelledby="kms-root">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="kms-root"
+      >
         <h2 id="kms-root">Root key</h2>
         <Row
           title="Where the root key lives"
