@@ -81,6 +81,20 @@ jobs:
       - run: npm run lint
       - run: just test-web
 
+  # Python agent adapters (integrations/*/pyproject.toml): uv-managed pytest per project.
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      # Skipped until the first Python adapter lands (p6-python-adapters), so main stays green.
+      - if: hashFiles('integrations/*/pyproject.toml') != ''
+        run: just test-python
+
   desktop:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
