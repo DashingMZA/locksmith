@@ -246,7 +246,7 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
                 : "Nothing can connect. Tool settings below are kept. Clients have to connect again after you turn it on."}
             </p>
           </div>
-          <div className="set-ctl">
+          <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">
             <Switch
               label={`${NAME[layer]} server`}
               checked={on}

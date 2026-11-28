@@ -426,7 +426,7 @@ function Row({ title, about, children }: { title: string; about: string; childre
         <b>{title}</b>
         <p>{about}</p>
       </div>
-      <div className="set-ctl">{children}</div>
+      <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
     </div>
   );
 }

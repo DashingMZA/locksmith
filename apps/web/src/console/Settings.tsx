@@ -51,7 +51,7 @@ const Row = ({
       <b>{title}</b> {needs && <GateBadge feature={needs} />}
       {about && <p>{about}</p>}
     </div>
-    <div className="set-ctl">{children}</div>
+    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
   </div>
 );
 

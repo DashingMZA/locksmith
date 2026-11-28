@@ -145,7 +145,6 @@ svg.i { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: rou
 [data-slot="toggle-group"] { flex-wrap: wrap; }
 [data-slot="toggle-group"].w-full > [data-slot="toggle-group-item"] { flex: 1; }
 [data-slot="toggle-group-item"] .n { margin-left: 6px; color: var(--muted-foreground); font-weight: 500; }
-.set-ctl { flex: 0 1 auto; min-width: 0; text-align: right; }
 [data-slot="tabs-trigger"] .n { margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
 /* The workspace, product, project and account menus are kit Popovers: placement is the popover's, not ours. */
 [data-slot="popover-content"].ws-menu { position: relative; inset: auto; width: auto; min-width: max(250px, var(--radix-popover-trigger-width)); padding: 8px; gap: 4px; }
