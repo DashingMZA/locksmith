@@ -556,7 +556,7 @@ export function Console() {
         <aside className="side">
           <SidebarProvider className="contents">
             <a
-              className="brand"
+              className="brand flex h-7 items-center gap-2.5 px-1.5 text-[15px] font-bold tracking-[-0.01em]"
               href="#/home"
               aria-label="Locksmith home"
               onMouseEnter={() => setBrandHover(true)}
@@ -637,7 +637,7 @@ export function Console() {
                 </nav>
               </>
             )}
-            <div className="side-foot">
+            <div className="side-foot mt-auto flex flex-col gap-3">
               <Selector
                 className="user"
                 title={`${me.name}, your account`}
@@ -674,7 +674,7 @@ export function Console() {
           </SidebarProvider>
         </aside>
 
-        <div className="work">
+        <div className="work min-w-0 overflow-auto">
           <header className="vault" aria-label={proj ? "Project" : "Workspace"} data-paused={paused}>
             <Button
               variant="ghost"
@@ -720,7 +720,7 @@ export function Console() {
                 </b>
               )}
               {paused && (
-                <span className="vault-meta">
+                <span className="text-[13px] text-muted-foreground">
                   <span>No token is issued until you resume</span>
                 </span>
               )}
@@ -735,7 +735,7 @@ export function Console() {
                 </span>
               )}
             </div>
-            <div className="acts">
+            <div className="flex flex-none gap-1.5">
               {viewerAt !== 0 && (
                 <Button variant="outline" size="sm" type="button" onClick={() => preview(0)}>
                   Stop preview

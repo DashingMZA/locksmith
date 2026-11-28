@@ -5,7 +5,6 @@
 /* Shell */
 .app { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100vh; }
 .side { display: flex; flex-direction: column; gap: 20px; padding: 14px 12px; background: var(--sidebar); border-right: 1px solid var(--border); overflow: auto; }
-.brand { display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 6px; font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
 
 /* The mark's motion: unlocking turns the outer ring a sixth of a turn and withdraws the bolts. */
 
@@ -19,11 +18,9 @@
 .nav button[aria-current="page"] { background: var(--sidebar-accent); color: var(--foreground); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border), var(--shadow-xs); }
 .nav button[aria-current="page"] svg { color: var(--brand-text); }
 .nav .count { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
-.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
 
 
 
-.work { min-width: 0; overflow: auto; }
 main { padding: 28px 28px 40px; max-width: 1240px; }
 
 /* Page header: the vault's state as one quiet line, with the stop actions beside it. */
@@ -34,10 +31,6 @@ main { padding: 28px 28px 40px; max-width: 1240px; }
 .vault-line { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
 .vault-state { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--muted-foreground); }
 .vault-state .dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; transform: translateY(-0.5px); }
-.vault-meta { color: var(--muted-foreground); font-size: 13px; }
-.vault-meta > span + span::before { content: "·"; margin: 0 7px; }
-.vault-meta .mono { font-size: 12.5px; color: var(--foreground); }
-.acts { display: flex; gap: 6px; flex: none; }
 
 /* Controls */
 
