@@ -843,7 +843,9 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
               {i === 0 ? (
                 <span className="kms-cur">Current</span>
               ) : (
-                <span className="text-muted-foreground kms-old">{k.use === "crypt" ? "Decrypt only" : "Verify only"}</span>
+                <span className="text-muted-foreground kms-old">
+                  {k.use === "crypt" ? "Decrypt only" : "Verify only"}
+                </span>
               )}
             </li>
           ))}
@@ -852,7 +854,9 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
 
       <Card className="panel kms-detail">
         <h2>Clients that may use it</h2>
-        <p className="text-muted-foreground">Tick what each client may do. This is the same setting as on the Clients page.</p>
+        <p className="text-muted-foreground">
+          Tick what each client may do. This is the same setting as on the Clients page.
+        </p>
         {kms.clients.length === 0 ? (
           <Empty icon="s_terminal">
             No clients yet. <a href="#/app/keys/clients">Add a client</a> first.
@@ -1032,7 +1036,9 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
               >
                 Remove client
               </Button>
-              <span className="text-muted-foreground">Its permissions are deleted. Past activity stays in the log.</span>
+              <span className="text-muted-foreground">
+                Its permissions are deleted. Past activity stays in the log.
+              </span>
             </>
           )}
         </div>

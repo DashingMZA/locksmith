@@ -572,7 +572,9 @@ const CommandBox = ({ cmd, say }: { cmd: string; say: PageProps["say"] }) => (
 const Tx = ({ lines, blocked, q = "" }: { lines: Line[]; blocked: string[]; q?: string }) => {
   const shown = lines.filter((l) => l[1].toLowerCase().includes(q.trim().toLowerCase()));
   if (!shown.length)
-    return <p className="text-muted-foreground">{q.trim() ? `No line matches “${q}”.` : "Nothing has been run yet."}</p>;
+    return (
+      <p className="text-muted-foreground">{q.trim() ? `No line matches “${q}”.` : "Nothing has been run yet."}</p>
+    );
   return (
     <ol className="br-tx">
       {shown.map((l) => {

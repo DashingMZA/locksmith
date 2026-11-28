@@ -112,12 +112,20 @@ function useAppearance() {
 }
 
 const Chevrons = () => (
-  <svg className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] sel" viewBox="0 0 16 16" aria-hidden="true">
+  <svg
+    className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] sel"
+    viewBox="0 0 16 16"
+    aria-hidden="true"
+  >
     <path d="M5 6.5l3-3 3 3M5 9.5l3 3 3-3" />
   </svg>
 );
 const Check = () => (
-  <svg className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] tick" viewBox="0 0 16 16" aria-hidden="true">
+  <svg
+    className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] tick"
+    viewBox="0 0 16 16"
+    aria-hidden="true"
+  >
     <path d="M3.5 8.5l3 3 6-7" />
   </svg>
 );
@@ -699,7 +707,11 @@ export function Console() {
               title={folded ? "Show sidebar" : "Hide sidebar"}
               onClick={fold}
             >
-              <svg className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 16 16" aria-hidden="true">
+              <svg
+                className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
                 <rect x="2" y="3" width="12" height="10" rx="1.75" />
                 <path d="M6 3v10" />
               </svg>
@@ -2481,7 +2493,9 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                         <span className="text-muted-foreground">No agent</span>
                       )}
                     </TableCell>
-                    <TableCell className={s.lastUsed === null ? "text-muted-foreground" : undefined}>{ago(s.lastUsed)}</TableCell>
+                    <TableCell className={s.lastUsed === null ? "text-muted-foreground" : undefined}>
+                      {ago(s.lastUsed)}
+                    </TableCell>
                   </TableRow>
                   {open === s.id && (
                     <TableRow className="detail">
@@ -2728,7 +2742,9 @@ function Agents({ db }: { db: Db }) {
                   <dt>Can use</dt>
                   <dd>
                     {gs.length === 0 ? (
-                      <span className="text-muted-foreground">Nothing yet. Open a secret in Secrets and grant this agent access.</span>
+                      <span className="text-muted-foreground">
+                        Nothing yet. Open a secret in Secrets and grant this agent access.
+                      </span>
                     ) : (
                       <ul className="m-0 mb-2.5 p-0 list-none">
                         {gs.map((s) => (

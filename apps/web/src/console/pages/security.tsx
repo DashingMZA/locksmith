@@ -129,7 +129,9 @@ function FindingList() {
                   <TableCell className={f.status === "Open" ? "st-open" : "st-done"}>
                     {f.status}
                     {f.status === "Open" && f.rotationOpened && <div className="small">Rotation opened</div>}
-                    {f.reason && f.status === "Not a secret" && <div className="small text-muted-foreground">{f.reason}</div>}
+                    {f.reason && f.status === "Not a secret" && (
+                      <div className="small text-muted-foreground">{f.reason}</div>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

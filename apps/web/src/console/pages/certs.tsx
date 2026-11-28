@@ -1217,7 +1217,9 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
         <Card className="panel" role="region" aria-labelledby="ad-issued">
           <h2 id="ad-issued">Certificates it issued</h2>
           {!isInt ? (
-            <p className="text-muted-foreground small">Roots sign intermediates only. Open an intermediate to see its certificates.</p>
+            <p className="text-muted-foreground small">
+              Roots sign intermediates only. Open an intermediate to see its certificates.
+            </p>
           ) : mine.length === 0 ? (
             <p className="text-muted-foreground small">It has not issued anything yet.</p>
           ) : (
