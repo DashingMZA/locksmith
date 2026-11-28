@@ -1793,12 +1793,19 @@ function Overview({ db }: { db: Db }) {
             <span>Agent</span>
             <span>Secrets in use</span>
             <span className="tl">
-              <b className="tick-l now" style={{ left: 0 }}>
+              <b
+                className="absolute top-[5px] pl-1.5 font-sans text-[11.5px] font-semibold whitespace-nowrap text-(--brand-text)"
+                style={{ left: 0 }}
+              >
                 now
               </b>
               {grid}
               {ticks.map((t) => (
-                <b key={t} className="tick-l mono" style={{ left: x(t) }}>
+                <b
+                  key={t}
+                  className="absolute top-[5px] -translate-x-1/2 text-[11.5px] font-medium whitespace-nowrap mono"
+                  style={{ left: x(t) }}
+                >
                   {clock(t)}
                 </b>
               ))}
