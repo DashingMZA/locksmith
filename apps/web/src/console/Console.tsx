@@ -529,7 +529,9 @@ export function Console() {
         >
           <Icon name={icon} />
           {label}
-          {count !== undefined && <span className="count">{count}</span>}
+          {count !== undefined && (
+            <span className="count ml-auto text-xs font-medium text-muted-foreground">{count}</span>
+          )}
         </a>
       </SidebarMenuButton>
     </SidebarMenuItem>
@@ -581,8 +583,16 @@ export function Console() {
                             <a href={`${base}/${t}`} title={label} aria-current={tab === t ? "page" : undefined}>
                               <Icon name={icon} />
                               {label}
-                              {t === "secrets" && <span className="count">{own.length}</span>}
-                              {product === "access" && t === "sessions" && <span className="count">{live.length}</span>}
+                              {t === "secrets" && (
+                                <span className="count ml-auto text-xs font-medium text-muted-foreground">
+                                  {own.length}
+                                </span>
+                              )}
+                              {product === "access" && t === "sessions" && (
+                                <span className="count ml-auto text-xs font-medium text-muted-foreground">
+                                  {live.length}
+                                </span>
+                              )}
                             </a>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -605,7 +615,9 @@ export function Console() {
                           <Icon name={icon} />
                           {label}
                           {t === "projects" && (
-                            <span className="count">{seed.projects.filter((x) => acl.roleIn(x.id)).length}</span>
+                            <span className="count ml-auto text-xs font-medium text-muted-foreground">
+                              {seed.projects.filter((x) => acl.roleIn(x.id)).length}
+                            </span>
                           )}
                         </a>
                       </SidebarMenuButton>
