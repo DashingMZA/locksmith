@@ -104,7 +104,7 @@ export function Icon({ name, className }: { name: IconName; className?: string }
 
 /** The sidebar mark; `open` turns its outer ring and withdraws the bolts when the vault unlocks. */
 export const Logo = ({ size = 26, open = false }: { size?: number; open?: boolean }) => (
-  <span className="logo">
+  <span className="inline-flex text-(--foreground)">
     <Mark small open={open} size={size} />
   </span>
 );

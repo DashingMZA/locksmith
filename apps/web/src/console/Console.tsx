@@ -1802,11 +1802,13 @@ function Overview({ db }: { db: Db }) {
           <div className="tl-row tl-empty" role="listitem">
             {db.paused ? (
               <p>
-                <b>Agents are paused.</b> Every session was revoked and no agent can get a token until you resume.
+                <b className="font-semibold text-(--foreground)">Agents are paused.</b> Every session was revoked and no
+                agent can get a token until you resume.
               </p>
             ) : (
               <p>
-                <b>No live sessions.</b> An enrolled agent opens one when it next asks for a secret it has access to.
+                <b className="font-semibold text-(--foreground)">No live sessions.</b> An enrolled agent opens one when
+                it next asks for a secret it has access to.
               </p>
             )}
           </div>
@@ -1842,7 +1844,10 @@ function Overview({ db }: { db: Db }) {
           </div>
         ))}
         {ended.length > 0 && (
-          <div className="tl-div" role="presentation">
+          <div
+            className="flex items-center gap-2.5 border-t border-(--input) px-2.5 pt-3.5 pb-1 text-xs text-(--muted-foreground)"
+            role="presentation"
+          >
             <span>Recently ended</span>
           </div>
         )}
