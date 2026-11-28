@@ -38,8 +38,6 @@ main { padding: 28px 28px 40px; max-width: 1240px; }
 
 
 /* Cards and lists */
-.av { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; font-weight: 700; font-size: 15px; background: var(--muted); color: var(--muted-foreground); }
-.av svg { width: 18px; height: 18px; }
 .who { min-width: 0; }
 .who b { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; line-height: 20px; }
 .who > span { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

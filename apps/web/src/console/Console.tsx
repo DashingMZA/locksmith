@@ -368,7 +368,7 @@ function Workspace({ at, limit }: { at: number; limit: { best: PlanId; cap: numb
             </div>
           ) : (
             <a href="#/welcome" onClick={shut}>
-              <span className="av">
+              <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                 <Icon name="plus" />
               </span>
               New workspace
@@ -643,7 +643,9 @@ export function Console() {
                 title={`${me.name}, your account`}
                 summary={
                   <>
-                    <span className="av">{me.name[0]}</span>
+                    <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                      {me.name[0]}
+                    </span>
                     <span>
                       {me.name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
                       <small>{me.email}</small>
@@ -655,14 +657,14 @@ export function Console() {
                 {(shut) => (
                   <>
                     <a href="#/account" onClick={shut}>
-                      <span className="av">
+                      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                         <Icon name="sessions" />
                       </span>
                       User settings
                     </a>
                     <AppearanceSeg value={appearance} set={setAppearance} />
                     <Button variant="ghost" type="button">
-                      <span className="av">
+                      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                         <Icon name="power" />
                       </span>
                       Sign out
@@ -1977,7 +1979,9 @@ function ProjectSwitch({ id, tab, can }: { id: string; tab: string; can: (projec
       title="Switch project"
       summary={
         <>
-          <span className="av">{id[0]!.toUpperCase()}</span>
+          <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+            {id[0]!.toUpperCase()}
+          </span>
           <span>
             {id}
             <small>Project</small>
@@ -2006,7 +2010,9 @@ function ProjectSwitch({ id, tab, can }: { id: string; tab: string; can: (projec
                 setQ("");
               }}
             >
-              <span className="av">{x.id[0]!.toUpperCase()}</span>
+              <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                {x.id[0]!.toUpperCase()}
+              </span>
               {x.id}
               {x.id === id && <Check />}
             </a>
@@ -2020,7 +2026,7 @@ function ProjectSwitch({ id, tab, can }: { id: string; tab: string; can: (projec
               setQ("");
             }}
           >
-            <span className="av">
+            <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
               <Icon name="grid" />
             </span>
             All projects
@@ -2643,7 +2649,7 @@ function Agents({ db }: { db: Db }) {
                   aria-expanded={open === a.name}
                   onClick={() => setOpen(open === a.name ? null : a.name)}
                 >
-                  <span className="av size-8 flex-none rounded-[9px] bg-muted text-(--chip-text)">
+                  <span className="av grid size-8 flex-none place-items-center rounded-[9px] bg-muted text-[15px] font-bold text-(--chip-text) [&_svg]:size-[18px]">
                     <AgentIcon a={a} />
                   </span>
                   <span className="who grid gap-0.5">
