@@ -1714,6 +1714,13 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
   );
 }
 
+const TL_ROW =
+  "grid grid-cols-(--tl-cols) items-center gap-x-4 min-h-[52px] border-t border-border pr-1 pl-2.5 [transition:background-color_120ms_var(--ease-out),opacity_480ms_var(--ease-out)] last:border-b";
+const TL_LIVE = `${TL_ROW} group/row hover:bg-accent focus-within:bg-accent data-[striking]:opacity-50`;
+const TL_TRACK =
+  "relative min-w-0 self-stretch before:absolute before:left-0 before:w-[1.5px] before:bg-(--brand) before:opacity-70 before:content-['']";
+const SCOPES_T =
+  "m-0 flex list-none flex-nowrap overflow-hidden p-0 text-xs whitespace-nowrap text-(--chip-text) [&_li+li]:before:mx-[5px] [&_li+li]:before:text-muted-foreground [&_li+li]:before:content-['·']";
 const AgentIcon = ({ a }: { a?: Agent }) =>
   a?.icon === "s_claude" ? (
     <span className="inline-flex self-center text-[#D97757] [&_svg]:size-3.5 [&_svg]:stroke-[1.8]">
@@ -1732,23 +1739,32 @@ function Overview({ db }: { db: Db }) {
     .map((t) => Math.floor(NOW / 300) * 300 + t)
     .filter((t) => (t - NOW) / span > 0.12 && (t - NOW) / span < 0.95);
   const x = (t: number) => `${(Math.max(0, t - NOW) / span) * 100}%`;
-  const grid = ticks.map((t) => <i key={t} className="tick" style={{ left: x(t) }} />);
+  const grid = (axis: boolean) =>
+    ticks.map((t) => (
+      <i
+        key={t}
+        className={`absolute -bottom-px w-px bg-border ${axis ? "top-[22px]" : "top-0"}`}
+        style={{ left: x(t) }}
+      />
+    ));
   const agentOf = (name: string) => db.agents.find((a) => a.name === name);
   const who = (s: Session) => (
-    <span className="who">
-      <span className="who-1">
+    <span className="flex min-w-0 flex-col gap-px">
+      <span className="flex min-w-0 items-baseline gap-2 text-foreground [&>svg.i]:size-3.5 [&>svg.i]:self-center">
         <AgentIcon a={agentOf(s.agent)} />
-        <span className="who-name">{s.agent}</span>
-        <span className="mono id">{s.id}</span>
+        <span className="text-[14px] font-semibold group-data-[ended]/row:font-medium group-data-[ended]/row:text-muted-foreground group-data-[striking]/row:animate-[strike_480ms_var(--ease-out)_forwards] group-data-[striking]/row:[background:linear-gradient(var(--destructive),var(--destructive))_no-repeat_0_55%/0_1.5px]">
+          {s.agent}
+        </span>
+        <span className="mono min-w-0 truncate text-[11px] text-muted-foreground">{s.id}</span>
       </span>
-      <span className="who-2">
+      <span className="truncate text-[12.5px] leading-[17px] text-muted-foreground">
         {s.project} / <span className={s.env === "production" ? "text-(--warning-text)" : undefined}>{s.env}</span> ·{" "}
         {agentOf(s.agent)?.machine ?? "removed agent"}
       </span>
     </span>
   );
   const names = (s: Session) => (
-    <ul className="scopes-t mono" aria-label="Secrets in use">
+    <ul className={`${SCOPES_T} mono group-data-[ended]/row:text-muted-foreground`} aria-label="Secrets in use">
       {s.secrets.map((n) => (
         <li key={n}>{n}</li>
       ))}
@@ -1799,19 +1815,23 @@ function Overview({ db }: { db: Db }) {
           {live.length} live{ended.length > 0 && ` · ${ended.length} ended`}
         </span>
       </SectionHead>
-      <div className="tl-list" role="list" aria-label="Sessions">
+      <div
+        className="[--tl-cols:minmax(200px,260px)_156px_minmax(140px,1fr)_72px_76px] max-[1100px]:[--tl-cols:minmax(160px,200px)_152px_minmax(120px,1fr)_64px_70px]"
+        role="list"
+        aria-label="Sessions"
+      >
         {live.length > 0 && (
-          <div className="tl-row tl-axis" aria-hidden="true">
+          <div className={`${TL_ROW} min-h-[30px] border-t-0 text-xs text-muted-foreground`} aria-hidden="true">
             <span>Agent</span>
             <span>Secrets in use</span>
-            <span className="tl">
+            <span className={`${TL_TRACK} h-[30px] before:top-[18px] before:-bottom-px`}>
               <b
                 className="absolute top-[5px] pl-1.5 font-sans text-[11.5px] font-semibold whitespace-nowrap text-(--brand-text)"
                 style={{ left: 0 }}
               >
                 now
               </b>
-              {grid}
+              {grid(true)}
               {ticks.map((t) => (
                 <b
                   key={t}
@@ -1827,7 +1847,7 @@ function Overview({ db }: { db: Db }) {
           </div>
         )}
         {live.length === 0 && (
-          <div className="tl-row tl-empty" role="listitem">
+          <div className="block border-t border-border px-2.5 py-3.5 text-muted-foreground" role="listitem">
             {db.paused ? (
               <p>
                 <b className="font-semibold text-(--foreground)">Agents are paused.</b> Every session was revoked and no
@@ -1845,17 +1865,23 @@ function Overview({ db }: { db: Db }) {
           <div
             key={s.id}
             role="listitem"
-            className="tl-row group/row"
+            className={TL_LIVE}
             data-soon={s.expires - NOW < 180 || undefined}
             data-striking={striking === s.id || undefined}
           >
             {who(s)}
             {names(s)}
-            <span className="tl" aria-hidden="true">
-              {grid}
-              <span className="bar" style={{ width: x(s.expires) }} />
+            <span className={`${TL_TRACK} before:top-0 before:-bottom-px`} aria-hidden="true">
+              {grid(false)}
+              <span
+                className="absolute top-1/2 left-0 -mt-[3px] h-1.5 rounded-r-[3px] bg-(--brand) opacity-85 group-data-[soon]/row:bg-(--warning) group-data-[soon]/row:opacity-100 group-data-[striking]/row:bg-(--destructive) after:absolute after:-top-1 after:-right-px after:h-3.5 after:w-0.5 after:rounded-[1px] after:bg-inherit after:content-['']"
+                style={{ width: x(s.expires) }}
+              />
             </span>
-            <span className="text-right mono left" title={`Token expires ${clock(s.expires)}`}>
+            <span
+              className="text-right mono text-[12.5px] font-medium whitespace-nowrap group-data-[soon]/row:text-(--warning-text)"
+              title={`Token expires ${clock(s.expires)}`}
+            >
               {left(s.expires - NOW)}
             </span>
             <Button
@@ -1880,10 +1906,18 @@ function Overview({ db }: { db: Db }) {
           </div>
         )}
         {ended.map((s) => (
-          <div key={s.id} role="listitem" className="tl-row ended" data-state={s.state}>
+          <div
+            key={s.id}
+            role="listitem"
+            className={`${TL_LIVE} min-h-11 text-muted-foreground`}
+            data-ended
+            data-state={s.state}
+          >
             {who(s)}
             {names(s)}
-            <span className="tl mono end">
+            <span
+              className={`relative mono min-w-0 self-center text-xs ${s.state === "revoked" ? "text-(--destructive-text)" : ""}`}
+            >
               {s.state} {s.endedAt === NOW ? "just now" : clock(s.endedAt ?? s.expires)}
             </span>
             <span />
@@ -2671,12 +2705,12 @@ function Agents({ db }: { db: Db }) {
                   <span className="av grid size-8 flex-none place-items-center rounded-[9px] bg-muted text-[15px] font-bold text-(--chip-text) [&_svg]:size-[18px]">
                     <AgentIcon a={a} />
                   </span>
-                  <span className="who grid gap-0.5">
-                    <span className="who-1 truncate">
-                      <span className="who-name">{a.name}</span>
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
+                      <span className="text-[14px] font-semibold">{a.name}</span>
                       {live && <span className="live-dot" title="Has a live session" />}
                     </span>
-                    <span className="who-2 truncate">
+                    <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
                       {a.description} · {a.machine}
                     </span>
                   </span>

@@ -37,9 +37,6 @@ main { padding: 28px 28px 40px; max-width: 1240px; }
 
 
 /* Cards and lists */
-.who { min-width: 0; }
-.who b { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; line-height: 20px; }
-.who > span { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .list { margin: 0; padding: 0; list-style: none; border-radius: 14px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-xs); }
 .list .row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 16px; }
@@ -48,49 +45,6 @@ main { padding: 28px 28px 40px; max-width: 1240px; }
 .panel h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
 .panel p { margin: 2px 0 0; }
 
-/* Overview. Signature: every live lease on one shared axis from "now" to the latest expiry. */
-.tl-list { --tl-cols: minmax(200px, 260px) 156px minmax(140px, 1fr) 72px 76px; }
-.tl-row {
-  display: grid; grid-template-columns: var(--tl-cols); align-items: center; column-gap: 16px;
-  min-height: 52px; padding: 0 4px 0 10px; border-top: 1px solid var(--border); border-radius: 0;
-  transition: background-color 120ms var(--ease-out), opacity 480ms var(--ease-out);
-}
-.tl-row:not(.tl-axis):not(.tl-empty):hover, .tl-row:focus-within { background: var(--accent); }
-.tl-axis { min-height: 30px; border-top: 0; font-size: 12px; color: var(--muted-foreground); }
-.tl-axis .tl { height: 30px; }
-.tl { position: relative; align-self: stretch; min-width: 0; }
-/* The "now" rule: the left edge every lease starts from. */
-.tl::before { content: ""; position: absolute; left: 0; top: 0; bottom: -1px; width: 1.5px; background: var(--brand); opacity: .7; }
-.tl-axis .tl::before { top: 18px; }
-.tl .tick { position: absolute; top: 0; bottom: -1px; width: 1px; background: var(--border); }
-.tl-axis .tick { top: 22px; }
-.bar { position: absolute; left: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 0 3px 3px 0; background: var(--brand); opacity: .85; }
-.bar::after { content: ""; position: absolute; right: -1px; top: -4px; width: 2px; height: 14px; border-radius: 1px; background: inherit; }
-.tl-row[data-soon] .bar { background: var(--warning); opacity: 1; }
-.tl-row[data-soon] .left { color: var(--warning-text); }
-.left { font-size: 12.5px; font-weight: 500; white-space: nowrap; }
-.tl-row .who { display: flex; flex-direction: column; gap: 1px; }
-.tl-row .who > span { margin-top: 0; }
-.tl-row .who > .who-1 { display: flex; align-items: baseline; gap: 8px; overflow: visible; color: var(--foreground); }
-.who-1 { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.who-name { font-weight: 600; font-size: 14px; text-decoration-thickness: 1.5px; }
-.who-1 .id { font-size: 11px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.who-2 { font-size: 12.5px; line-height: 17px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scopes-t { display: flex; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; margin: 0; padding: 0; list-style: none; color: var(--chip-text); font-size: 12px; }
-.scopes-t li + li::before { content: "·"; margin: 0 5px; color: var(--muted-foreground); }
-.tl-row[data-striking] { opacity: 0.5; }
-.tl-row[data-striking] .who-name { background: linear-gradient(var(--destructive), var(--destructive)) no-repeat 0 55% / 0 1.5px; animation: strike 480ms var(--ease-out) forwards; }
-.tl-row[data-striking] .bar { background: var(--destructive); }
-@keyframes strike { to { background-size: 100% 1.5px; } }
-.tl-empty { display: block; padding: 14px 10px; color: var(--muted-foreground); }
-.tl-empty:first-child { border-top: 1px solid var(--border); }
-.ended { min-height: 44px; color: var(--muted-foreground); }
-.ended .who-name { font-weight: 500; color: var(--muted-foreground); }
-.ended .scopes-t { color: var(--muted-foreground); }
-.ended .tl::before { display: none; }
-.ended .end { align-self: center; font-size: 12px; }
-.ended[data-state="revoked"] .end { color: var(--destructive-text); }
-.tl-row:last-child { border-bottom: 1px solid var(--border); }
 
 
 /* Keys */
@@ -103,16 +57,11 @@ main { padding: 28px 28px 40px; max-width: 1240px; }
 
 /* Daemon down */
 
-@media (max-width: 1100px) {
-  .tl-list { --tl-cols: minmax(160px, 200px) 152px minmax(120px, 1fr) 64px 70px; }
-}
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
 
 /* Source marks and the reported-model chip (Overview rows and Sessions tab). */
-.who-1 > svg.i { width: 14px; height: 14px; align-self: center; }
-.who-2 .muted { display: inline-block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 
 /* Shared kit rules for the console. */
 

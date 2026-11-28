@@ -190,7 +190,10 @@ function HostList({ say }: { say: Say }) {
                     </a>
                   </TableCell>
                   <TableCell>
-                    <ul className="scopes-t mono" aria-label={`Secrets allowed at ${h.host}`}>
+                    <ul
+                      className="mono m-0 flex list-none flex-nowrap overflow-hidden p-0 text-xs whitespace-nowrap text-(--chip-text) [&_li+li]:before:mx-[5px] [&_li+li]:before:text-muted-foreground [&_li+li]:before:content-['·']"
+                      aria-label={`Secrets allowed at ${h.host}`}
+                    >
                       {h.names.map((n) => (
                         <li key={n}>{n} </li>
                       ))}
