@@ -25,3 +25,28 @@ jobs:
       harness_repo: locksmith-hq/claude-ai-crew
       harness_ref: 5a3ead8c4f64c4c8a5d561b6a833b5843a09fcf2
     secrets: inherit
+
+  # On-demand: the owner, org members and collaborators can ask @claude something in a PR or issue comment.
+  # Owner sessions use it to get a review of their PR, which merge-ready passes without one.
+  # contents: read, so an answer can comment but never push.
+  mention:
+    if: >-
+      github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') &&
+      github.event.comment.user.type != 'Bot' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: "--max-turns 30"

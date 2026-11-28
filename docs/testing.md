@@ -63,6 +63,7 @@ One row per component directory. `just test <name>` runs the row's test command,
 The local stack (Postgres, Grafana LGTM, OpenBao, WireMock) is described in [dev-harness.md](dev-harness.md).
 
 - `just up` starts the stack, `just down` stops it and `just reset` wipes it.
+- Behind a TLS-intercepting proxy (cloud VMs), `just up` and `just up-lite` pass the CA bundle named by `SSL_CERT_FILE` (or `CREW_EXTRA_CA`) to the core image build as the `extra_ca` BuildKit secret; it is never stored in an image layer.
 - `just ps` and `just logs` show what runs.
 - `just psql` opens a database shell.
 - `just api` and `just gateway` run the services against the stack.
