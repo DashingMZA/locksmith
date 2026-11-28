@@ -697,7 +697,11 @@ export function Console() {
         </aside>
 
         <div className="work min-w-0 overflow-auto">
-          <header className="vault" aria-label={proj ? "Project" : "Workspace"} data-paused={paused}>
+          <header
+            className="sticky top-0 z-[2] flex min-h-[60px] flex-wrap items-center gap-3 border-b border-border bg-[color-mix(in_srgb,var(--background)_92%,transparent)] px-7 py-2.5 backdrop-blur-[8px] min-[861px]:flex-nowrap max-[860px]:px-4"
+            aria-label={proj ? "Project" : "Workspace"}
+            data-paused={paused}
+          >
             <Button
               variant="ghost"
               type="button"

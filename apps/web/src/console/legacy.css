@@ -22,12 +22,6 @@
 
 main { padding: 28px 28px 40px; max-width: 1240px; }
 
-/* Page header: the vault's state as one quiet line, with the stop actions beside it. */
-.vault {
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 10px 28px;
-  background: color-mix(in srgb, var(--background) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border);
-}
-
 /* Controls */
 
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--foreground); }
