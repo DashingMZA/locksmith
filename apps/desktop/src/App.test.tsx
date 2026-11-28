@@ -69,7 +69,9 @@ const go = (name: string) => userEvent.click(screen.getByRole("button", { name }
 /** Sidebar items carry a count after the label, e.g. "Tokens 1". */
 const nav = (tab: string) =>
   userEvent.click(
-    within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: new RegExp(`^${tab}\\b`) }),
+    within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", {
+      name: new RegExp(`^${tab}(?![A-Za-z])`),
+    }),
   );
 /** Opens a kit Select by its label and picks the option with this text. */
 const choose = async (label: string, option: string) => {
@@ -309,7 +311,7 @@ test("sessions: tab count, source, host, badges, reported model, unknown source,
   });
   render(<App />);
   expect(
-    await within(screen.getByRole("navigation", { name: "Main" })).findByRole("button", { name: "Sessions 3" }),
+    await within(screen.getByRole("navigation", { name: "Main" })).findByRole("button", { name: /^Sessions\s*3$/ }),
   ).toBeInTheDocument();
   await nav("Sessions");
   const a1 = (await screen.findByRole("button", { name: "Claude Code session A1" })).closest("li")!;
