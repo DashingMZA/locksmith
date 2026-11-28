@@ -618,7 +618,7 @@ function Keys({ say, sub }: PageProps) {
         </Card>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
-        <label className="search">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full">
           <span className="sr-only">Find a key by name</span>
           <Icon name="search" />
           <Input type="search" placeholder="Find a key" value={q} onChange={(x) => setQ(x.target.value)} />
@@ -1172,7 +1172,7 @@ function Activity({ say }: PageProps) {
             ["denied", "Denied"],
           ]}
         />
-        <label className="search push">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full max-[860px]:flex-1 max-[860px]:basis-full">
           <span className="sr-only">Find by key or client</span>
           <Icon name="search" />
           <Input type="search" placeholder="Find a key or client" value={q} onChange={(x) => setQ(x.target.value)} />

@@ -69,8 +69,6 @@ select {
   main { padding: 20px 16px 32px; }
   .vault { padding: 10px 16px; flex-wrap: wrap; }
   .vault-line { flex-basis: 100%; }
-  .search.push { margin-left: 0; flex: 1 1 100%; }
-  .search input { width: 100%; }
   .table-wrap { overflow-x: auto; }
   .detail-cols { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .tl-list { --tl-cols: minmax(0, 1fr) 56px 76px; }

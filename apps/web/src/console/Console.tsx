@@ -2312,7 +2312,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <label className="search push">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full max-[860px]:flex-1 max-[860px]:basis-full">
           <span className="sr-only">Find a secret</span>
           <Icon name="search" />
           <Input type="search" placeholder="Find a secret" value={q} onChange={(e) => setQ(e.target.value)} />

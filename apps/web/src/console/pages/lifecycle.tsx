@@ -63,7 +63,7 @@ function History({ project, say }: PageProps) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <label className="search">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full">
           <span className="sr-only">Find by secret name</span>
           <Icon name="search" />
           <Input type="search" placeholder="Find by name" value={q} onChange={(e) => setQ(e.target.value)} />

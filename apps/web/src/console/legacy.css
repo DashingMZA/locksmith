@@ -139,11 +139,6 @@ main { padding: 28px 28px 40px; max-width: 1240px; }
 
 /* Inline SVGs the console draws itself share the icon stroke. */
 svg.i { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-/* Search: an icon set into the kit Input. */
-.search { position: relative; display: flex; align-items: center; }
-.search svg { position: absolute; left: 12px; color: var(--muted-foreground); pointer-events: none; }
-.search [data-slot="input"] { width: 320px; padding-left: 36px; }
-
 /* Kit components that carry a console class: keep the old box model where the kit's defaults differ. */
 .panel { gap: 0; overflow: visible; font-size: inherit; }
 .panel:not(.form) { display: block; }

@@ -569,7 +569,7 @@ function CertList({ say }: { say: Say }) {
       )}
       <h2 className="ct-h">All certificates</h2>
       <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
-        <label className="search">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full">
           <span className="sr-only">Search by name</span>
           <Icon name="search" />
           <Input type="search" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} />
