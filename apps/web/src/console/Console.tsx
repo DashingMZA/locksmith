@@ -1833,7 +1833,7 @@ function Overview({ db }: { db: Db }) {
           <div
             key={s.id}
             role="listitem"
-            className="tl-row"
+            className="tl-row group/row"
             data-soon={s.expires - NOW < 180 || undefined}
             data-striking={striking === s.id || undefined}
           >
@@ -1849,7 +1849,7 @@ function Overview({ db }: { db: Db }) {
             <Button
               variant="ghost"
               size="sm"
-              className="reveal text-(--destructive-text)"
+              className="justify-self-end text-(--destructive-text) opacity-0 group-hover/row:opacity-100"
               type="button"
               aria-label={`Revoke ${s.agent} session ${s.id}`}
               disabled={striking !== null}

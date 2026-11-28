@@ -79,8 +79,6 @@ main { padding: 28px 28px 40px; max-width: 1240px; }
 .who-2 { font-size: 12.5px; line-height: 17px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scopes-t { display: flex; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; margin: 0; padding: 0; list-style: none; color: var(--chip-text); font-size: 12px; }
 .scopes-t li + li::before { content: "·"; margin: 0 5px; color: var(--muted-foreground); }
-.reveal { opacity: 0; justify-self: end; }
-.tl-row:hover .reveal { opacity: 1; }
 .tl-row[data-striking] { opacity: 0.5; }
 .tl-row[data-striking] .who-name { background: linear-gradient(var(--destructive), var(--destructive)) no-repeat 0 55% / 0 1.5px; animation: strike 480ms var(--ease-out) forwards; }
 .tl-row[data-striking] .bar { background: var(--destructive); }
