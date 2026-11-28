@@ -1091,7 +1091,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
             <li key={c.id} className="row">
               <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                 {c.icon === "s_claude" ? (
-                  <span className="src-claude">
+                  <span className="inline-flex self-center text-[#D97757]">
                     <Icon name="s_claude" />
                   </span>
                 ) : (
@@ -1704,7 +1704,7 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
 
 const AgentIcon = ({ a }: { a?: Agent }) =>
   a?.icon === "s_claude" ? (
-    <span className="src-claude">
+    <span className="inline-flex self-center text-[#D97757] [&_svg]:size-3.5 [&_svg]:stroke-[1.8]">
       <Icon name="s_claude" />
     </span>
   ) : (
