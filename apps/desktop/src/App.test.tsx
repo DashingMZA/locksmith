@@ -71,6 +71,11 @@ const nav = (tab: string) =>
   userEvent.click(
     within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: new RegExp(`^${tab}\\b`) }),
   );
+/** Opens a kit Select by its label and picks the option with this text. */
+const choose = async (label: string, option: string) => {
+  await userEvent.click(screen.getByRole("combobox", { name: label }));
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+};
 
 test("overview lists sessions, revoke and revoke all", async () => {
   const { container } = render(<App />);
@@ -249,7 +254,7 @@ test("vault header states the vault, offers one primary action and turns the sid
   const { container } = render(<App />);
   const vault = await screen.findByRole("banner", { name: "Vault" });
   await waitFor(() => expect(vault).toHaveTextContent("Unlocked"));
-  const dial = () => container.querySelector(".logo .vault-mark")!;
+  const dial = () => container.querySelector('.logo [data-slot="mark"]')!;
   expect(dial()).toHaveAttribute("data-open", "true");
   expect(screen.queryByRole("switch")).toBeNull();
   await go("Lock vault");
@@ -457,11 +462,10 @@ test("org audit: outcome filter narrows to denied and redaction_failed events", 
   render(<App />);
   await nav("Org audit");
   expect(await screen.findByText("agent.created")).toBeInTheDocument();
-  const sel = screen.getByRole("combobox", { name: "Outcome filter" });
-  await userEvent.selectOptions(sel, "denied");
+  await choose("Outcome filter", "Denied");
   expect(screen.getByText("relay.denied")).toBeInTheDocument();
   expect(screen.queryByText("agent.created")).toBeNull();
-  await userEvent.selectOptions(sel, "redaction_failed");
+  await choose("Outcome filter", "Redaction failed");
   expect(screen.getByText("relay.outcome")).toBeInTheDocument();
   expect(screen.queryByText("relay.denied")).toBeNull();
 });
@@ -699,7 +703,7 @@ test("workload identities: list, prefix warning, create, delete with confirm, no
   });
   expect(JSON.stringify(sent)).not.toMatch(/token|secret|password/i);
 
-  await userEvent.selectOptions(screen.getByLabelText("Issuer preset"), "kubernetes");
+  await choose("Issuer preset", "Kubernetes");
   await userEvent.type(screen.getByLabelText("Policy name"), "k1");
   await userEvent.type(screen.getByLabelText("Agent id"), "a1");
   await userEvent.type(screen.getByLabelText("Audience"), "https://cp.example");
@@ -852,6 +856,34 @@ test("bindings: lists non-secret fields, shows errors, empty and not-connected s
   render(<App />);
   await nav("Bindings");
   expect(await screen.findByText(/Connect a control plane/)).toBeInTheDocument();
+});
+
+test("bindings: MCP rows show origin, header, default and each tool's decision, read-only, without a secret id", async () => {
+  const mcp = {
+    kind: "mcp",
+    name: "github",
+    origin: "https://api.githubcopilot.com/mcp/",
+    header: "Authorization",
+    default_decision: "hide",
+    tools: [
+      { name: "create_issue", decision: "hold" },
+      { name: "delete_repository", decision: "deny" },
+      { name: "list_issues", decision: "allow" },
+    ],
+    // A leaky payload must not leak: only the fields bindingDetails declares are rendered.
+    secret_id: "SECRET-ID-VALUE",
+    template: "Bearer {secret} TEMPLATE-VALUE",
+  };
+  m.agentsClient.mockReturnValue({ listBindings: vi.fn().mockResolvedValue([mcp]) } as never);
+  const { container } = render(<App />);
+  await nav("Bindings");
+  const row = (await screen.findByText("github")).closest("tr")!;
+  expect(row).toHaveTextContent("MCP");
+  expect(row).toHaveTextContent(
+    "Upstream: https://api.githubcopilot.com/mcp/ · Header: Authorization · Other tools: hide · Allow: list_issues · Hold: create_issue · Deny: delete_repository",
+  );
+  expect(row.querySelector("input, button, a")).toBeNull();
+  expect(container.textContent).not.toMatch(/SECRET-ID-VALUE|TEMPLATE-VALUE/);
 });
 
 test("bindings: AWS rows show role, region, vend, max duration and allowed actions; undeclared fields never render", async () => {

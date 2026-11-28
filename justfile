@@ -142,6 +142,17 @@ api-nest:
     [ "$(npm pkg get scripts.start)" != "{}" ] || { echo "apps/api has no start script yet (b1-nestjs-api builds it); nothing to run" >&2; exit 0; }
     exec npm run start
 
+# Run the Floci-backed AWS tests (the `#[ignore]` ls-proxy tests `floci_assume_role` and
+# `floci_end_to_end`) against the compose `floci` service, then stop it. Needs Docker and the AWS CLI v2.
+test-floci:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker info >/dev/null 2>&1 || { echo "test-floci: Docker is not running (start the Docker daemon)" >&2; exit 1; }
+    command -v aws >/dev/null || { echo "test-floci: the AWS CLI v2 is missing (install it from aws.amazon.com/cli; pip awscli is v1)" >&2; exit 1; }
+    trap '{{compose}} rm -sf floci >/dev/null 2>&1 || true' EXIT
+    {{compose}} up -d --wait floci
+    FLOCI_URL=http://127.0.0.1:4566 cargo test -p ls-proxy -- --ignored floci
+
 down:
     {{compose}} --profile auth down
 
@@ -249,6 +260,10 @@ audit-smoke:
     just audit-verify
     just leak-scan --explain --require-coverage --dir "$dir"
 
+# B2 smoke check of the core service in `just up` (health, audit append, token mint and verify, DEK wrap and unwrap).
+core-check:
+    bash scripts/core-check.sh
+
 # Run locksmith-api against `just up`: dev auth on, loopback bind, OTLP to the LGTM container.
 api:
     #!/usr/bin/env bash
@@ -263,18 +278,10 @@ api:
 api-contract *args:
     bash scripts/api-contract.sh {{args}}
 
-# T3 console e2e: Playwright drives the web console against `just up` (auth profile) and `just api`.
-# Set PW_CHROMIUM to a Chromium binary when the Playwright browsers are not installed.
-web-e2e *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if ! curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
-      just up
-      (just api >/tmp/locksmith-api.log 2>&1 &)
-      for _ in $(seq 1 360); do curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 && break; sleep 2; done
-      curl -fsS http://127.0.0.1:8080/healthz >/dev/null || { echo "api did not start; see /tmp/locksmith-api.log" >&2; exit 1; }
-    fi
-    cd apps/web && npx playwright test --trace off "$@"
+# NC-1: regenerate apps/api/openapi.nest.json from the zod registry, then check it (drift test).
+api-openapi:
+    npm run openapi:emit --workspace @locksmith/api
+    npm test --workspace @locksmith/api -- src/openapi
 
 # T1 sign-up, verify, sign-in (auth code + PKCE), reset and API calls against Keycloak (needs `just up` and `just api`).
 auth-e2e:
@@ -328,6 +335,15 @@ aws-vend-smoke:
     cargo build -q -p ls-gateway --bin locksmith-gateway
     cargo build -q -p smith-cli --bin smith
     cargo nextest run -p ls-e2e --test aws_smoke --no-capture
+
+# M2 MCP gateway smoke (needs `just up` and `just api`): the upstream MCP fixture, a gateway with an
+# `[[mcp_upstream]]` and `smith mcp bridge github` driven by a scripted MCP client; asserts the tool
+# list (hide absent), a redacted result, deny and hold refused, the ledger events, the Bindings row
+# and that the agent HOME holds no upstream key. Run `just leak-scan` after.
+mcp-gateway-smoke:
+    cargo build -q -p ls-gateway --bin locksmith-gateway
+    cargo build -q -p smith-cli --bin smith
+    cargo nextest run -p ls-e2e --test mcp_gateway --no-capture
 
 # D4 workload-identity smoke (needs `just up` and `just workload-smoke-api`): an in-process
 # GitHub-shaped OIDC stub issuer (TLS on loopback) and runner endpoint; `smith login --workload

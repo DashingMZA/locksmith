@@ -22,6 +22,11 @@
       "owner": "rust"
     },
     {
+      "method": "POST",
+      "path": "/internal/v1/audit/human-events",
+      "owner": "rust"
+    },
+    {
       "method": "PUT",
       "path": "/internal/v1/gateway/bindings",
       "owner": "rust"
@@ -29,6 +34,11 @@
     {
       "method": "POST",
       "path": "/internal/v1/mcp/agent-calls",
+      "owner": "rust"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/v1/mcp/upstream-calls",
       "owner": "rust"
     },
     {
