@@ -3,16 +3,12 @@
    kit components. Shrink this file as the console's pages move to kit components. */
 
 /* Shell */
-.app { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100vh; }
-.side { display: flex; flex-direction: column; gap: 20px; padding: 14px 12px; background: var(--sidebar); border-right: 1px solid var(--border); overflow: auto; }
 
 /* The mark's motion: unlocking turns the outer ring a sixth of a turn and withdraws the bolts. */
 
-.nav { display: flex; flex-direction: column; gap: 2px; }
 
 
 
-main { padding: 28px 28px 40px; max-width: 1240px; }
 
 /* Controls */
 

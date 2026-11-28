@@ -562,8 +562,8 @@ export function Console() {
 
   return (
     <PlanContext value={planOf[at]!}>
-      <div className="app" data-folded={folded || undefined}>
-        <aside className="side">
+      <div className="app grid h-screen grid-cols-[220px_minmax(0,1fr)]" data-folded={folded || undefined}>
+        <aside className="side flex flex-col gap-5 overflow-auto border-r border-border bg-sidebar px-3 py-3.5">
           <SidebarProvider className="contents">
             <a
               className="brand flex h-7 items-center gap-2.5 px-1.5 text-[15px] font-bold tracking-[-0.01em]"
@@ -577,7 +577,10 @@ export function Console() {
             </a>
             {product ? (
               <>
-                <nav className="nav" aria-label={seed.products.find((x) => x.id === product)!.name}>
+                <nav
+                  className="nav flex flex-col gap-0.5"
+                  aria-label={seed.products.find((x) => x.id === product)!.name}
+                >
                   <SidebarMenu>
                     {items.map(([t, label, icon, group], i) => (
                       <Fragment key={t}>
@@ -610,7 +613,7 @@ export function Console() {
                 </nav>
               </>
             ) : lobby ? (
-              <nav className="nav" aria-label="Secret Management">
+              <nav className="nav flex flex-col gap-0.5" aria-label="Secret Management">
                 <SidebarMenu>
                   {seed.spaces["secrets-lobby"]!.map(([t, label, icon]) => (
                     <SidebarMenuItem key={t}>
@@ -635,7 +638,7 @@ export function Console() {
               </nav>
             ) : (
               <>
-                <nav className="nav" aria-label="Main">
+                <nav className="nav flex flex-col gap-0.5" aria-label="Main">
                   <SidebarMenu>
                     {link("home", "Home", "grid")}
                     {link("notifications", "Notifications", "alert", unread || undefined)}
@@ -789,7 +792,7 @@ export function Console() {
             </div>
           </header>
           <TabBusy value={loaded.where !== where}>
-            <main aria-busy={loaded.where !== where}>
+            <main className="max-w-[1240px] px-7 pt-7 pb-10" aria-busy={loaded.where !== where}>
               {loaded.whole !== whole ? (
                 <Loader />
               ) : gate && (lacks(planOf[at]!, gate) || !pageFor(`secrets/${route[2]}`)) ? (
