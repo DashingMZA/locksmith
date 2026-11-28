@@ -582,11 +582,11 @@ function Keys({ say, sub }: PageProps) {
           <form className="contents" onSubmit={create} aria-label="Create key">
             <h2>Create a key</h2>
             <div className="add share">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus placeholder="order-data" autoComplete="off" spellCheck={false} />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Used for
                 <Dropdown name="use">
                   <Option value="crypt">{USE.crypt} (AES 256)</Option>
@@ -1078,7 +1078,7 @@ function Clients({ say, sub }: PageProps) {
           <form className="contents" onSubmit={add} aria-label="Add client">
             <h2>Add a client</h2>
             <div className="add share">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -1089,7 +1089,7 @@ function Clients({ say, sub }: PageProps) {
                   spellCheck={false}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Kind
                 <Dropdown name="kind">
                   <Option>Service</Option>

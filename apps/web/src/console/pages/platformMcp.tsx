@@ -489,7 +489,7 @@ function Connect({ layer }: { layer: Layer }) {
             ? "Add the Hub MCP to your assistant, then sign in as yourself."
             : "Add this on the agent's machine. The token is the one given when the agent was enrolled."}
       </p>
-      <Label className="field pf-client">
+      <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full pf-client">
         Client
         <Dropdown
           value={app}

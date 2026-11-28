@@ -704,7 +704,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
       <form className="contents" onSubmit={submit} aria-label="Start a session">
         <h2>Start a session</h2>
         <div className="br-start">
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Who
             <Dropdown value={who} onChange={(e) => setWho(e)}>
               {whoOptions.map((p) => (
@@ -712,7 +712,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Resource
             <Dropdown value={res} onChange={(e) => setRes(e)}>
               {w.res.map((x) => (
@@ -720,7 +720,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Account
             <Dropdown value={chosen?.id ?? ""} disabled={options.length === 0} onChange={(e) => setPick(e)}>
               {options.map((a) => (
@@ -730,7 +730,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
               ))}
             </Dropdown>
           </Label>
-          <Label className="field br-reason">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full br-reason">
             Reason
             <Input
               value={reason}
@@ -819,7 +819,7 @@ function Resources({ say }: PageProps) {
           <form className="contents" onSubmit={add} aria-label="Add resource">
             <h2>Add a resource</h2>
             <div className="add share">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -830,7 +830,7 @@ function Resources({ say }: PageProps) {
                   onChange={() => setErr("")}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Kind
                 <Dropdown name="kind">
                   {kinds.map((k) => (
@@ -838,7 +838,7 @@ function Resources({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Where it is
                 <Input name="where" required placeholder="Production · eu-west-1" autoComplete="off" />
               </Label>
@@ -1025,7 +1025,7 @@ function Accounts({ say }: PageProps) {
           <form className="contents" onSubmit={add} aria-label="Add account">
             <h2>Add an account</h2>
             <div className="br-start">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Resource
                 <Dropdown name="res">
                   {w.res.map((r) => (
@@ -1033,7 +1033,7 @@ function Accounts({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -1044,7 +1044,7 @@ function Accounts({ say }: PageProps) {
                   onChange={() => setErr("")}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 What it can do
                 <Dropdown name="level" defaultValue="read">
                   {(Object.keys(LEVEL) as Level[]).map((l) => (
@@ -1575,7 +1575,7 @@ function Recordings({ sub, say }: PageProps) {
                   </a>
                 </p>
                 <div className="flex flex-wrap items-center gap-2" style={{ margin: "10px 0" }}>
-                  <Label className="field" style={{ flexDirection: "row", alignItems: "center" }}>
+                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full" style={{ flexDirection: "row", alignItems: "center" }}>
                     Search this transcript
                     <Input
                       type="search"

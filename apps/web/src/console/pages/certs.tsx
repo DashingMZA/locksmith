@@ -375,7 +375,7 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
       <form className="contents" onSubmit={submit} aria-label="Issue certificate">
         <h2>Issue a certificate</h2>
         <div className="add certs">
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Authority
             <Dropdown
               value={caId}
@@ -392,7 +392,7 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Profile
             <Dropdown
               value={profile?.id ?? ""}
@@ -409,7 +409,7 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Name
             <Input
               name="name"
@@ -420,7 +420,7 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
               onChange={() => setErr("")}
             />
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Valid for (days)
             <Input
               className="num-in"
@@ -860,7 +860,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                 </Button>
                 {revoking && (
                   <div className="stack ct-gap">
-                    <Label className="field">
+                    <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                       Reason
                       <Dropdown value={reason} onChange={(e) => setReason(e)}>
                         {REASONS.map((r) => (
@@ -1108,11 +1108,11 @@ function AuthList({ say }: { say: Say }) {
           <form className="contents" onSubmit={create} aria-label="Create intermediate authority">
             <h2>Create an intermediate authority</h2>
             <div className="add certs">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus autoComplete="off" placeholder="Acme Edge CA" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Signed by
                 <Dropdown name="parent">
                   {auths
@@ -1124,7 +1124,7 @@ function AuthList({ say }: { say: Say }) {
                     ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Key type
                 <Dropdown name="key">
                   {KEYS.map((k) => (
@@ -1132,7 +1132,7 @@ function AuthList({ say }: { say: Say }) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Valid for
                 <Dropdown name="years" defaultValue={3}>
                   <Option value={1}>1 year</Option>
@@ -1375,15 +1375,15 @@ function ProfileForm({ p, say }: { p: Profile; say: Say }) {
       <form className="contents" onSubmit={save} aria-label={`Rules for ${p.name}`}>
         <h2>Rules</h2>
         <div className="ct-form">
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Name
             <Input value={d.name} required autoComplete="off" onChange={(e) => set("name", e.target.value)} />
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Allowed names
             <Input value={d.pattern} required autoComplete="off" onChange={(e) => set("pattern", e.target.value)} />
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Longest lifetime (days)
             <Input
               className="num-in"
@@ -1394,7 +1394,7 @@ function ProfileForm({ p, say }: { p: Profile; say: Say }) {
               onChange={(e) => set("days", e.target.value)}
             />
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Key type
             <Dropdown value={d.key} onChange={(e) => set("key", e)}>
               {KEYS.map((k) => (
@@ -1402,7 +1402,7 @@ function ProfileForm({ p, say }: { p: Profile; say: Say }) {
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Used for
             <Dropdown value={d.use} onChange={(e) => set("use", e as Use)}>
               {USES.map((u) => (
@@ -1501,19 +1501,19 @@ function ProfileList({ say }: { say: Say }) {
           <form className="contents" onSubmit={add} aria-label="Add profile">
             <h2>Add a profile</h2>
             <div className="add certs">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus autoComplete="off" placeholder="Edge TLS" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Allowed names
                 <Input name="pattern" required autoComplete="off" placeholder="*.edge.acme.example" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Longest lifetime (days)
                 <Input name="days" type="number" min={1} max={825} defaultValue={90} required />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Key type
                 <Dropdown name="key">
                   {KEYS.map((k) => (
@@ -1521,7 +1521,7 @@ function ProfileList({ say }: { say: Say }) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Used for
                 <Dropdown name="use">
                   {USES.map((u) => (

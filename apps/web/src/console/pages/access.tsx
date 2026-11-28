@@ -77,11 +77,11 @@ function Machines({ project, say }: PageProps) {
           <form className="contents" onSubmit={create} aria-label="Add machine">
             <h2>Add a machine</h2>
             <div className="add share">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus autoComplete="off" spellCheck={false} placeholder="release-job" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Proves who it is with
                 <Dropdown value={kind} onChange={(e) => setKind(e as Kind)}>
                   <Option>GitHub Actions</Option>
@@ -90,7 +90,7 @@ function Machines({ project, say }: PageProps) {
                 </Dropdown>
               </Label>
               {kind !== "Token" && (
-                <Label className="field">
+                <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                   {kind === "Kubernetes" ? "Service account" : "Repository"}
                   <Input
                     key={kind}
@@ -102,13 +102,13 @@ function Machines({ project, say }: PageProps) {
                 </Label>
               )}
               {kind === "GitHub Actions" && (
-                <Label className="field">
+                <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                   Branch
                   <Input name="branch" autoComplete="off" placeholder="main" />
                 </Label>
               )}
               <fieldset className="ac-fs">
-                <legend className="field ac-leg">May read</legend>
+                <legend className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full ac-leg">May read</legend>
                 <div className="flex flex-wrap items-center gap-2">
                   {a.envs.map((e) => (
                     <label key={e} className="flex flex-wrap items-center gap-2 ac-chk">

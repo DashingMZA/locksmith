@@ -269,11 +269,11 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
         <form className="contents" onSubmit={(e) => e.preventDefault()}>
           <h2>Profile</h2>
           <div className="add">
-            <Label className="field">
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               Name
               <Input defaultValue={me.name} autoComplete="name" />
             </Label>
-            <Label className="field">
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               Email
               <Input defaultValue={me.email} readOnly style={{ width: 260 }} />
             </Label>
@@ -1055,7 +1055,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
           <form className="contents" onSubmit={add} aria-label="Add connection">
             <h2>Add a connection</h2>
             <div className="add share">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Kind
                 <Dropdown value={newKind} onChange={(e) => setNewKind(e as seed.Kind)}>
                   {seed.kinds.map((k) => (
@@ -1063,7 +1063,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 System
                 <Dropdown name="provider" key={newKind}>
                   {seed.providers[newKind].map((p) => (
@@ -1071,11 +1071,11 @@ function Integrations({ say }: { say: (note: string) => void }) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus placeholder="Staging account" autoComplete="off" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Who may use it
                 <Dropdown name="scope">
                   <Option>All projects</Option>
@@ -1224,7 +1224,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
           <form className="contents" onSubmit={create} aria-label="Share a secret">
             <h2>Share a secret</h2>
             <div className="add share">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 What it is
                 <Input
                   name="label"
@@ -1235,11 +1235,11 @@ function Sharing({ say }: { say: (note: string) => void }) {
                   style={{ width: 300 }}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Value
                 <Input name="value" type="password" required autoComplete="off" placeholder="Paste the value" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Expires after
                 <Dropdown name="ttl" defaultValue={86400}>
                   <Option value={3600}>1 hour</Option>
@@ -1247,7 +1247,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
                   <Option value={604800}>7 days</Option>
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Can be opened
                 <Dropdown name="views" defaultValue={1}>
                   <Option value={1}>Once</Option>
@@ -1431,7 +1431,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
               <form className="contents" onSubmit={invite} aria-label="Invite user">
                 <h2>Invite a user</h2>
                 <div className="add share">
-                  <Label className="field">
+                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                     Email
                     <Input
                       name="email"
@@ -1443,7 +1443,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       style={{ width: 260 }}
                     />
                   </Label>
-                  <Label className="field">
+                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                     Role
                     <Dropdown name="role" defaultValue="Member">
                       {roles.map((r) => (
@@ -1451,7 +1451,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       ))}
                     </Dropdown>
                   </Label>
-                  <Label className="field">
+                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                     Group
                     <Dropdown name="group">
                       {seed.groups.map((g) => (
@@ -1719,7 +1719,7 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
         ))}
       </ToggleGroup>
       <div className="add" style={{ margin: "16px 0 20px", gridTemplateColumns: "auto 1fr" }}>
-        <Label className="field">
+        <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
           {who === 0 ? "Workspace name" : "Organization name"}
           <Input
             required
@@ -2206,7 +2206,7 @@ function ProjectSettings({ p }: { p: seed.Project }) {
         <form className="contents" onSubmit={(e) => e.preventDefault()}>
           <h2>Description</h2>
           <div className="add" style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
-            <Label className="field">
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               What this project is
               <Input defaultValue={p.description} style={{ width: "100%" }} />
             </Label>
@@ -2421,7 +2421,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
           <form className="contents" onSubmit={add} aria-label="Add secret">
             <h2>Add a secret to {env}</h2>
             <div className="add">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -2432,7 +2432,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                   spellCheck={false}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Value
                 <Input name="value" type="password" required autoComplete="off" placeholder="Paste the value" />
               </Label>
@@ -2679,7 +2679,7 @@ function Agents({ db }: { db: Db }) {
           <form className="contents" onSubmit={create} aria-label="New agent">
             <h2>New agent</h2>
             <div className="add">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -2690,7 +2690,7 @@ function Agents({ db }: { db: Db }) {
                   spellCheck={false}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 What it is for
                 <Input name="description" placeholder="Claude Code on my laptop" autoComplete="off" />
               </Label>

@@ -12,7 +12,6 @@
 
 /* Controls */
 
-.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--foreground); }
 
 /* Screen scaffolding */
 
@@ -49,7 +48,6 @@
 
 
 /* Kit components that carry a console class: keep the old box model where the kit's defaults differ. */
-.field { align-items: stretch; line-height: 20px; user-select: auto; }
 /* Filter groups are the kit ToggleGroup. They wrap on narrow screens; a full-width one shares the row
    equally; the count after a label is dimmed. */
 [data-slot="toggle-group"] { flex-wrap: wrap; }
@@ -67,5 +65,3 @@
 .work :is(ul, ol):not([class]) { list-style: revert; padding-left: 1.25em; }
 .work :is(h2, h3, h4):not([class]) { font-weight: 600; }
 
-/* Selects in a form field fill the field, as inputs do. */
-.field [data-slot="select-trigger"] { width: 100%; }

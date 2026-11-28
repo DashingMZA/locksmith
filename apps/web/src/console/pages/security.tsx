@@ -66,7 +66,7 @@ function FindingList() {
         {open.length === 0 ? "No open findings." : `${plural(open.length, "open finding")}, ${crit} critical.`}
       </p>
       <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
-        <Label className="field sc-search">
+        <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full sc-search">
           Search
           <Input
             type="search"
@@ -206,7 +206,7 @@ function Sources({ say }: PageProps) {
           <form className="contents" onSubmit={add} aria-label="Add a source">
             <h2>Add a source</h2>
             <div className="add share">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Repository
                 <Dropdown name="repo" autoFocus>
                   {free.map((r) => (
@@ -214,7 +214,7 @@ function Sources({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Scan
                 <Dropdown name="what">
                   <Option value="code">The code</Option>

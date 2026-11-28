@@ -117,7 +117,7 @@ function HostList({ say }: { say: Say }) {
           <form className="contents" onSubmit={submit} aria-label="Allow a host">
             <h2>Allow a host</h2>
             <div className="add">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Host name
                 <Input
                   name="host"
@@ -130,7 +130,7 @@ function HostList({ say }: { say: Say }) {
                   onChange={() => setBad(false)}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Secret that may go there
                 <Dropdown name="name">
                   {NAMES.map((n) => (
@@ -568,7 +568,7 @@ function Grants({ say }: PageProps) {
           <form className="contents" onSubmit={give} aria-label="Give an agent access">
             <h2>Give an agent access</h2>
             <div className="add">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Agent
                 <Dropdown name="agent" value={addAgent} onChange={(e) => setAddAgent(e)}>
                   {agents.map((a) => (
@@ -576,7 +576,7 @@ function Grants({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Secret
                 <Dropdown name="secret" disabled={freeSecrets.length === 0}>
                   {freeSecrets.map((s) => (
@@ -586,7 +586,7 @@ function Grants({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Expires after
                 <Dropdown name="expiry" defaultValue={defaultExpiry}>
                   {EXPIRY.map(([l], i) => (
@@ -617,7 +617,7 @@ function Grants({ say }: PageProps) {
         </Card>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
-        <Label className="field">
+        <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
           Agent
           <Dropdown value={agent} onChange={(e) => setAgent(e)}>
             <Option value="all">All agents</Option>
@@ -626,7 +626,7 @@ function Grants({ say }: PageProps) {
             ))}
           </Dropdown>
         </Label>
-        <Label className="field">
+        <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
           Project
           <Dropdown value={project} onChange={(e) => setProject(e)}>
             <Option value="all">All projects</Option>

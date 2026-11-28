@@ -194,7 +194,7 @@ function Syncs({ project, say }: PageProps) {
           <form className="contents" onSubmit={add} aria-label="Add sync">
             <h2>Add a sync</h2>
             <div className="add lc-add">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Copy from
                 <Dropdown name="env">
                   {envs.map((e) => (
@@ -202,7 +202,7 @@ function Syncs({ project, say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 To connection
                 <Dropdown name="conn">
                   {syncTargets.map((c) => (
@@ -212,7 +212,7 @@ function Syncs({ project, say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Target
                 <Input name="target" required placeholder="acme/api-service" autoComplete="off" />
               </Label>
