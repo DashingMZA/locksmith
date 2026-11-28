@@ -237,7 +237,7 @@ function Detail({ id }: { id: string }) {
       </Head>
       <Card className="panel">
         <h2>Who was told</h2>
-        <p className="muted">
+        <p className="text-muted-foreground">
           {failed
             ? `${plural(failed, "delivery")} failed. The inbox copy still arrived.`
             : "Every delivery went through."}
@@ -366,7 +366,7 @@ function RuleRows({
         <TableCell>
           <span className="strong">{label}</span>
           <br />
-          <span className="muted">{about}</span>
+          <span className="text-muted-foreground">{about}</span>
         </TableCell>
         <TableCell>
           <Dropdown

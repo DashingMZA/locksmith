@@ -380,7 +380,7 @@ function AgentTable() {
                 <TableCell>
                   <span className="strong">{a.name}</span>
                   <br />
-                  <span className="muted">{a.description}</span>
+                  <span className="text-muted-foreground">{a.description}</span>
                 </TableCell>
                 <TableCell className="mono">{a.machine}</TableCell>
                 <TableCell>
@@ -482,7 +482,7 @@ function Connect({ layer }: { layer: Layer }) {
   return (
     <Card className="panel pf-block pf-top">
       <h2>Connect a client</h2>
-      <p className="muted">
+      <p className="text-muted-foreground">
         {layer === "local"
           ? "Nothing to sign in to: the client starts the command itself."
           : layer === "hub"
@@ -579,7 +579,7 @@ function Clients({ say }: { say: PageProps["say"] }) {
               {clients.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell>
-                    <span className="strong">{c.app}</span> <span className="muted">on {c.host}</span>
+                    <span className="strong">{c.app}</span> <span className="text-muted-foreground">on {c.host}</span>
                   </TableCell>
                   <TableCell>{NAME[c.layer]}</TableCell>
                   <TableCell>{c.as}</TableCell>

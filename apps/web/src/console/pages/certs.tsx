@@ -510,7 +510,7 @@ function CertList({ say }: { say: Say }) {
       {adding && <IssueForm onDone={() => setAdding(false)} say={say} />}
       <h2 className="ct-h">Waiting for approval</h2>
       {pending.length === 0 ? (
-        <p className="muted small ct-none">Nothing is waiting for approval.</p>
+        <p className="text-muted-foreground small ct-none">Nothing is waiting for approval.</p>
       ) : (
         <ul className="list ct-pending">
           {pending.map((r) => {
@@ -651,7 +651,7 @@ function CertList({ say }: { say: Say }) {
                       )}
                     </TableCell>
                     <TableCell>{c.use}</TableCell>
-                    <TableCell className={st === "Revoked" ? "muted" : undefined}>
+                    <TableCell className={st === "Revoked" ? "text-muted-foreground" : undefined}>
                       {st === "Revoked"
                         ? "Not applicable"
                         : c.expires <= NOW
@@ -812,7 +812,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                     {c.auto ? "On" : "Off"}
                   </span>
                 )}
-                <p className="muted small ct-note">{renewNote}</p>
+                <p className="text-muted-foreground small ct-note">{renewNote}</p>
               </dd>
             </dl>
           </Card>
@@ -822,7 +822,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
               {[c.name, ...c.names].map((n, i) => (
                 <li key={n} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
                   <span className="mono">{n}</span>
-                  <span className="muted small">{i === 0 ? "Main name" : "Also covered"}</span>
+                  <span className="text-muted-foreground small">{i === 0 ? "Main name" : "Also covered"}</span>
                 </li>
               ))}
             </ul>
@@ -835,7 +835,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
               </p>
             ) : (
               <>
-                <p className="muted small">Revoking stops systems trusting it within minutes.</p>
+                <p className="text-muted-foreground small">Revoking stops systems trusting it within minutes.</p>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -893,7 +893,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                   <A tab="authorities" id={a.id}>
                     {a.name}
                   </A>
-                  <span className="muted small">
+                  <span className="text-muted-foreground small">
                     {a.kind === "Root" ? "Root, kept offline" : "Intermediate"} · {a.status.toLowerCase()}
                   </span>
                 </li>
@@ -903,13 +903,13 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                   <Icon name="key" />
                 </span>
                 <b>{c.name}</b>
-                <span className="muted small">This certificate</span>
+                <span className="text-muted-foreground small">This certificate</span>
               </li>
             </ol>
           </Card>
           <Card className="panel" role="region" aria-labelledby="cd-dl">
             <h2 id="cd-dl">Download</h2>
-            <p className="muted small">
+            <p className="text-muted-foreground small">
               You get the public certificate only. The private key never leaves the machine that asked for the
               certificate, so it cannot be downloaded. The file here is fake sample text.
             </p>
@@ -941,7 +941,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                       <Icon name={e.icon} />
                     </span>
                     <span>{e.text}</span>
-                    <span className="muted small">{ago(e.at)}</span>
+                    <span className="text-muted-foreground small">{ago(e.at)}</span>
                   </li>
                 ))}
             </ul>
@@ -1217,9 +1217,9 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
         <Card className="panel" role="region" aria-labelledby="ad-issued">
           <h2 id="ad-issued">Certificates it issued</h2>
           {!isInt ? (
-            <p className="muted small">Roots sign intermediates only. Open an intermediate to see its certificates.</p>
+            <p className="text-muted-foreground small">Roots sign intermediates only. Open an intermediate to see its certificates.</p>
           ) : mine.length === 0 ? (
-            <p className="muted small">It has not issued anything yet.</p>
+            <p className="text-muted-foreground small">It has not issued anything yet.</p>
           ) : (
             <ul className="m-0 p-0 list-none">
               {mine.map((c) => (
@@ -1230,7 +1230,7 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
                   <A tab="certificates" id={c.id}>
                     {c.name}
                   </A>
-                  <span className="muted small">{c.use}</span>
+                  <span className="text-muted-foreground small">{c.use}</span>
                   <Stat s={c.revoked ? "Revoked" : c.expires <= NOW ? "Expired" : "Valid"} />
                 </li>
               ))}
@@ -1240,10 +1240,10 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
         <Card className="panel" role="region" aria-labelledby="ad-status">
           <h2 id="ad-status">{a.status === "Disabled" ? "Enable this authority" : "Disable this authority"}</h2>
           {!isInt ? (
-            <p className="muted small">Roots stay offline and are not disabled here.</p>
+            <p className="text-muted-foreground small">Roots stay offline and are not disabled here.</p>
           ) : a.status === "Disabled" ? (
             <>
-              <p className="muted small">
+              <p className="text-muted-foreground small">
                 It cannot issue, and its {plural(hit, "certificate")} cannot be renewed. Enabling it lets both happen
                 again.
               </p>
@@ -1253,7 +1253,7 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
             </>
           ) : (
             <>
-              <p className="muted small">
+              <p className="text-muted-foreground small">
                 Disabling stops it issuing and stops {hit === 0 ? "no certificates" : plural(hit, "certificate")} from
                 being renewed, including any under its intermediates. They keep working until they expire.
               </p>

@@ -572,14 +572,14 @@ const CommandBox = ({ cmd, say }: { cmd: string; say: PageProps["say"] }) => (
 const Tx = ({ lines, blocked, q = "" }: { lines: Line[]; blocked: string[]; q?: string }) => {
   const shown = lines.filter((l) => l[1].toLowerCase().includes(q.trim().toLowerCase()));
   if (!shown.length)
-    return <p className="muted">{q.trim() ? `No line matches “${q}”.` : "Nothing has been run yet."}</p>;
+    return <p className="text-muted-foreground">{q.trim() ? `No line matches “${q}”.` : "Nothing has been run yet."}</p>;
   return (
     <ol className="br-tx">
       {shown.map((l) => {
         const f = flagOf(l, blocked);
         return (
           <li key={`${l[0]}-${l[1]}`} data-flag={!!f} data-blocked={f?.hard ?? false} data-end={!!l[3]}>
-            <time className="mono muted">{dur(l[0])}</time>
+            <time className="mono text-muted-foreground">{dur(l[0])}</time>
             <code>{l[1]}</code>
             {f && (
               <p className="flag">
@@ -661,7 +661,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
         {done.kind === "open" ? (
           <>
             <h2>Session {done.id} is open</h2>
-            <p className="muted small">
+            <p className="text-muted-foreground small">
               Run this in a terminal to connect. The password is never shown: the broker types it in for you.
             </p>
             <CommandBox cmd={done.cmd} say={say} />
@@ -677,7 +677,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
         ) : (
           <>
             <h2>Waiting for approval</h2>
-            <p className="muted small">
+            <p className="text-muted-foreground small">
               Your request is in the “Waiting for approval” list on Sessions. A second person approves it, and then the
               session opens.
             </p>
@@ -900,7 +900,7 @@ function Resources({ say }: PageProps) {
                   <TableRow key={r.name}>
                     <TableCell className="strong">{r.name}</TableCell>
                     <TableCell>{r.kind}</TableCell>
-                    <TableCell className="muted">{r.where}</TableCell>
+                    <TableCell className="text-muted-foreground">{r.where}</TableCell>
                     <TableCell>{accts}</TableCell>
                     <TableCell>
                       {n > 0 ? (
@@ -909,13 +909,13 @@ function Resources({ say }: PageProps) {
                           {n}
                         </span>
                       ) : (
-                        <span className="muted">0</span>
+                        <span className="text-muted-foreground">0</span>
                       )}
                     </TableCell>
                     <TableCell>
                       <Health r={r} />
                       {r.fix && (
-                        <p className="muted small" style={{ margin: "2px 0 0" }}>
+                        <p className="text-muted-foreground small" style={{ margin: "2px 0 0" }}>
                           {r.fix}
                         </p>
                       )}
@@ -1096,7 +1096,7 @@ function Accounts({ say }: PageProps) {
                   <TableCell>
                     <span className="strong mono">{a.name}</span>
                     <br />
-                    <span className="muted small">on {a.res}</span>
+                    <span className="text-muted-foreground small">on {a.res}</span>
                   </TableCell>
                   <TableCell>{LEVEL[a.level]}</TableCell>
                   <TableCell>
@@ -1104,7 +1104,7 @@ function Accounts({ say }: PageProps) {
                       {a.who.length ? a.who.map((p) => <li key={p}>{p}</li>) : <li>Nobody</li>}
                     </ul>
                   </TableCell>
-                  <TableCell className="muted">{lastUsed(w, a)}</TableCell>
+                  <TableCell className="text-muted-foreground">{lastUsed(w, a)}</TableCell>
                   <TableCell className="num">
                     <Button
                       variant="ghost"
@@ -1267,14 +1267,14 @@ function SessionList({ say }: { say: PageProps["say"] }) {
                     <TableCell className="strong">{r.who}</TableCell>
                     <TableCell>
                       <span className="mono">{r.acct.split("@")[0]}</span>{" "}
-                      <span className="muted">on {r.acct.split("@")[1]}</span>
+                      <span className="text-muted-foreground">on {r.acct.split("@")[1]}</span>
                     </TableCell>
                     <TableCell>{r.reason}</TableCell>
-                    <TableCell className="muted">{ago(r.asked)}</TableCell>
+                    <TableCell className="text-muted-foreground">{ago(r.asked)}</TableCell>
                     <TableCell className="num">
                       {r.status === "denied" ? (
                         <>
-                          <span className="muted">Denied by {r.by}</span>{" "}
+                          <span className="text-muted-foreground">Denied by {r.by}</span>{" "}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -1365,18 +1365,18 @@ function SessionList({ say }: { say: PageProps["say"] }) {
                     </a>
                   </TableCell>
                   <TableCell>
-                    <span className="mono">{s.acct}</span> <span className="muted">on {s.res}</span>
+                    <span className="mono">{s.acct}</span> <span className="text-muted-foreground">on {s.res}</span>
                   </TableCell>
-                  <TableCell className="muted">{ago(s.started)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(s.started)}</TableCell>
                   <TableCell className="mono">{dur((s.ended ?? NOW) - s.started)}</TableCell>
                   <TableCell>
                     {s.ended === null ? (
                       <span className="br-live">
                         <i />
-                        Live<span className="muted small"> · ends in {dur(left(w, s))}</span>
+                        Live<span className="text-muted-foreground small"> · ends in {dur(left(w, s))}</span>
                       </span>
                     ) : (
-                      <span className="muted">{s.how}</span>
+                      <span className="text-muted-foreground">{s.how}</span>
                     )}
                   </TableCell>
                   <TableCell className="num">
@@ -1452,7 +1452,7 @@ function SessionDetail({ id, say }: { id: string; say: PageProps["say"] }) {
       {isLive && (
         <Card className="panel br-sec">
           <h2>Connect</h2>
-          <p className="muted small">
+          <p className="text-muted-foreground small">
             Run this in a terminal. The password is never shown: the broker types it in for you.
           </p>
           <CommandBox cmd={cmdOf(s)} say={say} />
@@ -1529,7 +1529,7 @@ function Recordings({ sub, say }: PageProps) {
                   <li key={s.id}>
                     <a className="row" href={cl(s.id)} aria-current={sel?.id === s.id ? "true" : undefined}>
                       <div>
-                        <b>{s.who}</b> <span className="muted small">{ago(s.ended)}</span>
+                        <b>{s.who}</b> <span className="text-muted-foreground small">{ago(s.ended)}</span>
                         <p>
                           <span className="mono">
                             {s.acct}@{s.res}
@@ -1555,7 +1555,7 @@ function Recordings({ sub, say }: PageProps) {
                 <h2>
                   {sel.who} on {sel.res}
                 </h2>
-                <p className="muted small">
+                <p className="text-muted-foreground small">
                   {sel.acct}@{sel.res} · {ago(sel.started)} · {dur(sel.ended! - sel.started)} ·{" "}
                   {plural(flags, "flagged line")}. Sensitive values are replaced with [redacted] before the recording is
                   stored.{" "}
@@ -1576,7 +1576,7 @@ function Recordings({ sub, say }: PageProps) {
                       placeholder="DROP, invoices…"
                     />
                   </Label>
-                  <span className="muted small">
+                  <span className="text-muted-foreground small">
                     {shown} of {lines.length} lines
                   </span>
                 </div>
@@ -1700,7 +1700,7 @@ function BrokerSettings({ say }: PageProps) {
       </Card>
       <Card className="panel" role="region" aria-labelledby="br-block">
         <h2 id="br-block">Blocked commands</h2>
-        <p className="muted small">
+        <p className="text-muted-foreground small">
           A command that contains one of these is stopped before it runs, for everyone including admins. Transcript
           lines that match are marked “Blocked: never ran”.
         </p>
@@ -1721,7 +1721,7 @@ function BrokerSettings({ say }: PageProps) {
             </li>
           ))}
           {s.blocked.length === 0 && (
-            <li className="muted">Nothing is blocked. Every command is allowed and recorded.</li>
+            <li className="text-muted-foreground">Nothing is blocked. Every command is allowed and recorded.</li>
           )}
         </ul>
         <div className="flex flex-wrap items-center gap-2">

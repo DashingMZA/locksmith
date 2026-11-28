@@ -111,16 +111,16 @@ function FindingList() {
                       {f.kind}
                     </a>
                     {f.secret && (
-                      <div className="muted small">
+                      <div className="text-muted-foreground small">
                         Matches <span className="mono">{f.secret}</span>
                       </div>
                     )}
                   </TableCell>
                   <TableCell>
                     {where(f)}
-                    <div className="mono muted">{f.spot}</div>
+                    <div className="mono text-muted-foreground">{f.spot}</div>
                   </TableCell>
-                  <TableCell className="muted">{ago(f.first)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(f.first)}</TableCell>
                   <TableCell>
                     <span className="sev" data-sev={f.sev.toLowerCase()}>
                       {sevLabel(f)}
@@ -129,7 +129,7 @@ function FindingList() {
                   <TableCell className={f.status === "Open" ? "st-open" : "st-done"}>
                     {f.status}
                     {f.status === "Open" && f.rotationOpened && <div className="small">Rotation opened</div>}
-                    {f.reason && f.status === "Not a secret" && <div className="small muted">{f.reason}</div>}
+                    {f.reason && f.status === "Not a secret" && <div className="small text-muted-foreground">{f.reason}</div>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -348,7 +348,7 @@ function Rules({ say }: PageProps) {
             {w.det.map((d) => (
               <TableRow key={d.id}>
                 <TableCell className="strong">{d.name}</TableCell>
-                <TableCell className="muted">{d.about}</TableCell>
+                <TableCell className="text-muted-foreground">{d.about}</TableCell>
                 <TableCell className="num mono">{count(d.id)}</TableCell>
                 <TableCell>
                   <Switch
@@ -410,7 +410,7 @@ function Rules({ say }: PageProps) {
                 </span>
                 <span>
                   <span className="mono">{p}</span>{" "}
-                  <span className="muted small">
+                  <span className="text-muted-foreground small">
                     {n === 0 ? "No findings in these files" : `${plural(n, "finding")} in these files`}
                   </span>
                 </span>

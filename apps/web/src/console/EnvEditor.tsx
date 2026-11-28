@@ -37,7 +37,7 @@ export function EnvEditor({
   return (
     <Card className="panel form">
       <h2>Environments</h2>
-      <p className="muted">{about}</p>
+      <p className="text-muted-foreground">{about}</p>
       {children}
       <ul className="my-3 p-0 list-none">
         {envs.map((e, i) => (

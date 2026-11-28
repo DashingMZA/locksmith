@@ -31,7 +31,7 @@ export function Upgrade({ name, plan, setPlan }: { name: string; plan: PlanId; s
             <Card key={p.id} className="panel plan" data-current={current || undefined}>
               <h2>{p.id}</h2>
               <div className="plan-tag">{current && <Badge>Current plan</Badge>}</div>
-              <p className="muted">{p.who}</p>
+              <p className="text-muted-foreground">{p.who}</p>
               <p className="plan-limit">
                 {workspaceCap(p.id) === null
                   ? "As many workspaces as you need"

@@ -66,7 +66,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
                     "Where",
                     <>
                       {f.srcName}
-                      <div className="mono muted">{f.spot}</div>
+                      <div className="mono text-muted-foreground">{f.spot}</div>
                     </>,
                   ],
                   ["Added by", f.who],
@@ -81,7 +81,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
                     <span key="t">
                       {f.status}
                       {f.rotationOpened && open && <Badge variant="secondary">Rotation opened</Badge>}
-                      {f.reason && <span className="muted"> ({f.reason})</span>}
+                      {f.reason && <span className="text-muted-foreground"> ({f.reason})</span>}
                     </span>,
                   ],
                 ] as [string, React.ReactNode][]
@@ -127,7 +127,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
                 </p>
               </>
             ) : (
-              <p className="small muted">
+              <p className="small text-muted-foreground">
                 No Locksmith secret matches this value. Revoke it where it was issued and create a new one.
               </p>
             )}
@@ -164,7 +164,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
                 Not a secret
               </Button>
             ) : (
-              <p className="small muted">
+              <p className="small text-muted-foreground">
                 {f.status === "Resolved" ? "This finding is resolved." : "This finding was dismissed."} Reopen it if
                 that was a mistake.
               </p>

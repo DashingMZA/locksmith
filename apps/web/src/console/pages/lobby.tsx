@@ -126,7 +126,7 @@ function Overview({ say }: PageProps) {
                 <a href={`#/secrets/${a.s.project}`} className="strong mono">
                   {a.s.name}
                 </a>{" "}
-                <span className="muted small">
+                <span className="text-muted-foreground small">
                   {a.s.project} / {a.s.env}
                 </span>
                 <p>
@@ -181,10 +181,10 @@ function Overview({ say }: PageProps) {
                     {p.id}
                   </a>
                 </TableCell>
-                <TableCell className="muted">{p.envs.join(", ")}</TableCell>
+                <TableCell className="text-muted-foreground">{p.envs.join(", ")}</TableCell>
                 <TableCell className="num mono">{n}</TableCell>
                 <TableCell className="num mono">{agents}</TableCell>
-                <TableCell className="muted">{last === null ? "No secrets" : ago(last)}</TableCell>
+                <TableCell className="text-muted-foreground">{last === null ? "No secrets" : ago(last)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

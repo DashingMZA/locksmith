@@ -99,7 +99,7 @@ const ICONS = {
 export type IconName = keyof typeof ICONS;
 export function Icon({ name, className }: { name: IconName; className?: string }) {
   const Glyph = ICONS[name];
-  return <Glyph className={cn("i", className)} aria-hidden="true" />;
+  return <Glyph className={cn("size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]", className)} aria-hidden="true" />;
 }
 
 /** The sidebar mark; `open` turns its outer ring and withdraws the bolts when the vault unlocks. */

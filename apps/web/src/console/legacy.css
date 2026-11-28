@@ -69,12 +69,7 @@ main { padding: 28px 28px 40px; max-width: 1240px; }
 /* A switch: the native checkbox, redrawn. */
 
 
-/* lucide icons in the console's 16px icon slot */
-.i { width: 16px; height: 16px; flex: none; }
-.muted { color: var(--muted-foreground); }
 
-/* Inline SVGs the console draws itself share the icon stroke. */
-svg.i { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 /* Kit components that carry a console class: keep the old box model where the kit's defaults differ. */
 .panel { gap: 0; overflow: visible; font-size: inherit; }
 .panel:not(.form) { display: block; }

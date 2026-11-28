@@ -169,18 +169,18 @@ function Machines({ project, say }: PageProps) {
                       </Badge>
                     )}
                     <br />
-                    <span className="muted small">
+                    <span className="text-muted-foreground small">
                       {m.cond.map(([k, v]) => `${k} ${v}`).join(", ") || `Token ending ${m.tail}`}. {HOW[m.kind]}.
                     </span>
                   </TableCell>
                   <TableCell className="mono">{m.envs.join(", ")}</TableCell>
-                  <TableCell className={m.last === null ? "muted" : undefined}>
+                  <TableCell className={m.last === null ? "text-muted-foreground" : undefined}>
                     {m.last === null ? "Not yet" : ago(m.last)}
                   </TableCell>
                   <TableCell className="num nowrap">
                     {ask === m.name ? (
                       <>
-                        <span className="muted small">Its next request fails.</span>{" "}
+                        <span className="text-muted-foreground small">Its next request fails.</span>{" "}
                         <Button
                           variant="destructive"
                           size="sm"

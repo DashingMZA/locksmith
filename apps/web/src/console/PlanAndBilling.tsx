@@ -29,7 +29,7 @@ export function PlanAndBilling({
         </h2>
         {adds.length > 0 ? (
           <>
-            <p className="muted">What {plan} adds to Free:</p>
+            <p className="text-muted-foreground">What {plan} adds to Free:</p>
             <ul className="m-0 mb-2.5 p-0 list-none">
               {adds.map((f) => (
                 <li
@@ -42,7 +42,7 @@ export function PlanAndBilling({
             </ul>
           </>
         ) : (
-          <p className="muted">Everything in the open product, with no limits on what you keep.</p>
+          <p className="text-muted-foreground">Everything in the open product, with no limits on what you keep.</p>
         )}
         {plan !== "Enterprise" && (
           <Button asChild style={{ marginTop: 12 }}>
@@ -58,15 +58,15 @@ export function PlanAndBilling({
               <span>
                 {CARD.brand} ending {CARD.last4}
               </span>
-              <span className="muted">Expires {CARD.expires}</span>
+              <span className="text-muted-foreground">Expires {CARD.expires}</span>
             </li>
             <li className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
               <span>Invoices go to</span>
-              <span className="muted">{CARD.email}</span>
+              <span className="text-muted-foreground">{CARD.email}</span>
             </li>
           </ul>
         ) : (
-          <p className="muted">No payment method. You add one when you upgrade.</p>
+          <p className="text-muted-foreground">No payment method. You add one when you upgrade.</p>
         )}
       </Card>
     </section>

@@ -199,7 +199,7 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
 
       <Card className="panel danger-zone" role="region" aria-labelledby="set-danger">
         <h2 id="set-danger">Delete {org ? "this organization" : "this workspace"}</h2>
-        <p className="muted">
+        <p className="text-muted-foreground">
           Deletes every project, secret, grant and connection in {name}. Agents lose access at once. This cannot be
           undone, so export what you need first.
         </p>

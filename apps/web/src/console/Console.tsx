@@ -112,12 +112,12 @@ function useAppearance() {
 }
 
 const Chevrons = () => (
-  <svg className="i sel" viewBox="0 0 16 16" aria-hidden="true">
+  <svg className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] sel" viewBox="0 0 16 16" aria-hidden="true">
     <path d="M5 6.5l3-3 3 3M5 9.5l3 3 3-3" />
   </svg>
 );
 const Check = () => (
-  <svg className="i tick" viewBox="0 0 16 16" aria-hidden="true">
+  <svg className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] tick" viewBox="0 0 16 16" aria-hidden="true">
     <path d="M3.5 8.5l3 3 6-7" />
   </svg>
 );
@@ -278,14 +278,14 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
       </Card>
       <Card className="panel form">
         <h2>Appearance</h2>
-        <p className="muted">System follows your computer's light or dark setting.</p>
+        <p className="text-muted-foreground">System follows your computer's light or dark setting.</p>
         <div style={{ maxWidth: 280, marginTop: 12 }}>
           <AppearanceSeg value={appearance} set={setAppearance} />
         </div>
       </Card>
       <Card className="panel">
         <h2>Sign out</h2>
-        <p className="muted">Ends this browser's session. Agents and their grants are not affected.</p>
+        <p className="text-muted-foreground">Ends this browser's session. Agents and their grants are not affected.</p>
         <Button variant="outline" type="button" style={{ marginTop: 12 }}>
           Sign out
         </Button>
@@ -308,7 +308,7 @@ const TABBED = new Set(["members", "mcp", "notifications"]);
 /** Said where a workspace would be added once the plan's limit is reached, with the way past it. */
 function WorkspaceLimit({ limit }: { limit: { best: PlanId; cap: number } }) {
   return (
-    <p className="muted">
+    <p className="text-muted-foreground">
       {limit.best === "Free" ? (
         <>
           The Free plan has {plural(limit.cap, "workspace")}. <a href="#/upgrade">Upgrade</a> for up to{" "}
@@ -699,7 +699,7 @@ export function Console() {
               title={folded ? "Show sidebar" : "Hide sidebar"}
               onClick={fold}
             >
-              <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+              <svg className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 16 16" aria-hidden="true">
                 <rect x="2" y="3" width="12" height="10" rx="1.75" />
                 <path d="M6 3v10" />
               </svg>
@@ -1112,7 +1112,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
               </span>
               <div>
                 <b>{c.name}</b>{" "}
-                <span className="muted small">
+                <span className="text-muted-foreground small">
                   {c.provider} · {c.kind}
                 </span>
                 <p>
@@ -1284,7 +1284,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
                 <TableRow key={r.id}>
                   <TableCell className="strong">{r.label}</TableCell>
                   <TableCell>{r.by}</TableCell>
-                  <TableCell className="muted">{ago(r.created)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(r.created)}</TableCell>
                   <TableCell>{until(r.expires).replace("expires ", "")}</TableCell>
                   <TableCell className="mono">
                     {r.views} of {r.maxViews}
@@ -1472,7 +1472,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                     <TableCell>
                       <span className="strong">{u.name}</span>
                       <br />
-                      <span className="mono muted">{u.email}</span>
+                      <span className="mono text-muted-foreground">{u.email}</span>
                     </TableCell>
                     <TableCell>
                       {u.i === 0 ? (
@@ -1490,8 +1490,8 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       )}
                     </TableCell>
                     <TableCell>{u.team}</TableCell>
-                    <TableCell className={elevated(u.role) ? "muted" : undefined}>
-                      {u.invited ? <span className="muted">After they accept</span> : projectsOf(u)}
+                    <TableCell className={elevated(u.role) ? "text-muted-foreground" : undefined}>
+                      {u.invited ? <span className="text-muted-foreground">After they accept</span> : projectsOf(u)}
                     </TableCell>
                     <TableCell>
                       {u.invited ? (
@@ -1499,7 +1499,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                           Invited
                         </Badge>
                       ) : (
-                        <span className="muted">Active {ago(u.seen)}</span>
+                        <span className="text-muted-foreground">Active {ago(u.seen)}</span>
                       )}
                     </TableCell>
                     <TableCell className="num nowrap">
@@ -1607,7 +1607,7 @@ function ProjectMembers({ acl, id }: { acl: Acl; id: string }) {
               <TableRow key={m.email}>
                 <TableCell className="strong">{m.name}</TableCell>
                 <TableCell className="mono">{m.email}</TableCell>
-                <TableCell className="muted">Admin, as organization {m.role.toLowerCase()}</TableCell>
+                <TableCell className="text-muted-foreground">Admin, as organization {m.role.toLowerCase()}</TableCell>
                 <TableCell />
               </TableRow>
             ))}
@@ -1750,7 +1750,7 @@ function Overview({ db }: { db: Db }) {
   const agentOf = (name: string) => db.agents.find((a) => a.name === name);
   const who = (s: Session) => (
     <span className="flex min-w-0 flex-col gap-px">
-      <span className="flex min-w-0 items-baseline gap-2 text-foreground [&>svg.i]:size-3.5 [&>svg.i]:self-center">
+      <span className="flex min-w-0 items-baseline gap-2 text-foreground [&>svg]:size-3.5 [&>svg]:self-center">
         <AgentIcon a={agentOf(s.agent)} />
         <span className="text-[14px] font-semibold group-data-[ended]/row:font-medium group-data-[ended]/row:text-muted-foreground group-data-[striking]/row:animate-[strike_480ms_var(--ease-out)_forwards] group-data-[striking]/row:[background:linear-gradient(var(--destructive),var(--destructive))_no-repeat_0_55%/0_1.5px]">
           {s.agent}
@@ -2070,7 +2070,7 @@ function ProjectSwitch({ id, tab, can }: { id: string; tab: string; can: (projec
               {x.id === id && <Check />}
             </a>
           ))}
-          {found.length === 0 && <p className="muted small">No project matches “{q}”.</p>}
+          {found.length === 0 && <p className="text-muted-foreground small">No project matches “{q}”.</p>}
           <a
             className="all"
             href="#/secrets"
@@ -2117,7 +2117,7 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
                   <TableCell className={s.env === "production" ? "text-(--warning-text)" : undefined}>
                     {s.env}
                   </TableCell>
-                  <TableCell className="muted">{until(g.expires)}</TableCell>
+                  <TableCell className="text-muted-foreground">{until(g.expires)}</TableCell>
                   <TableCell className="num">
                     <Button
                       variant="ghost"
@@ -2196,7 +2196,7 @@ function ProjectSettings({ p }: { p: seed.Project }) {
       </Card>
       <Card className="panel">
         <h2>Delete project</h2>
-        <p className="muted">
+        <p className="text-muted-foreground">
           Deletes every secret and grant in {p.id}. Agents lose access at once. This cannot be undone.
         </p>
         <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 12 }}>
@@ -2478,10 +2478,10 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                       {s.grants.length ? (
                         s.grants.map((g) => g.agent).join(", ")
                       ) : (
-                        <span className="muted">No agent</span>
+                        <span className="text-muted-foreground">No agent</span>
                       )}
                     </TableCell>
-                    <TableCell className={s.lastUsed === null ? "muted" : undefined}>{ago(s.lastUsed)}</TableCell>
+                    <TableCell className={s.lastUsed === null ? "text-muted-foreground" : undefined}>{ago(s.lastUsed)}</TableCell>
                   </TableRow>
                   {open === s.id && (
                     <TableRow className="detail">
@@ -2518,7 +2518,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
       <div>
         <h3>Agents with access</h3>
         {s.grants.length === 0 && (
-          <p className="muted small" style={{ margin: "0 0 10px" }}>
+          <p className="text-muted-foreground small" style={{ margin: "0 0 10px" }}>
             No agent can use this secret.
           </p>
         )}
@@ -2529,7 +2529,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
               className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0"
             >
               <span className="strong">{g.agent}</span>
-              <span className="muted small">relay · {until(g.expires)}</span>
+              <span className="text-muted-foreground small">relay · {until(g.expires)}</span>
               <Button
                 variant="ghost"
                 size="sm"
@@ -2571,7 +2571,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
           {Array.from({ length: Math.min(3, s.version) }, (_, i) => (
             <li key={i} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
               <span className="mono">v{s.version - i}</span>
-              <span className="muted small">
+              <span className="text-muted-foreground small">
                 {i === 0 ? `current · ${ago(s.updated)}` : ago(s.updated - i * 30 * 86400)}
               </span>
             </li>
@@ -2715,8 +2715,8 @@ function Agents({ db }: { db: Db }) {
                     </span>
                   </span>
                 </Button>
-                <span className="muted small">{plural(gs.length, "secret")}</span>
-                <span className="text-right muted small nowrap">{ago(a.lastSeen)}</span>
+                <span className="text-muted-foreground small">{plural(gs.length, "secret")}</span>
+                <span className="text-right text-muted-foreground small nowrap">{ago(a.lastSeen)}</span>
                 <span />
               </div>
               {open === a.name && (
@@ -2728,7 +2728,7 @@ function Agents({ db }: { db: Db }) {
                   <dt>Can use</dt>
                   <dd>
                     {gs.length === 0 ? (
-                      <span className="muted">Nothing yet. Open a secret in Secrets and grant this agent access.</span>
+                      <span className="text-muted-foreground">Nothing yet. Open a secret in Secrets and grant this agent access.</span>
                     ) : (
                       <ul className="m-0 mb-2.5 p-0 list-none">
                         {gs.map((s) => (
@@ -2737,7 +2737,7 @@ function Agents({ db }: { db: Db }) {
                             className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0"
                           >
                             <span className="mono">{s.name}</span>
-                            <span className="muted small">
+                            <span className="text-muted-foreground small">
                               {s.project} / {s.env} · {until(s.grants.find((g) => g.agent === a.name)!.expires)}
                             </span>
                             <Button

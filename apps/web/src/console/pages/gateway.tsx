@@ -199,7 +199,7 @@ function HostList({ say }: { say: Say }) {
                       ))}
                     </ul>
                   </TableCell>
-                  <TableCell className="muted">
+                  <TableCell className="text-muted-foreground">
                     {lastCall(reqs, h.host) === null ? "Never used" : ago(lastCall(reqs, h.host))}
                   </TableCell>
                   <TableCell className="num mono">{h.week.toLocaleString("en-US")}</TableCell>
@@ -400,7 +400,7 @@ function HostDetail({ host, say }: { host: string; say: Say }) {
             <TableBody>
               {mine.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell className="muted">{ago(r.at)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(r.at)}</TableCell>
                   <TableCell className="mono">{r.agent}</TableCell>
                   <TableCell className="mono">{r.name}</TableCell>
                   <TableCell>
@@ -676,12 +676,12 @@ function Grants({ say }: PageProps) {
                     <a className="mono strong" href={`#/secrets/${r.project}`}>
                       {r.name}
                     </a>
-                    <div className="muted small">
+                    <div className="text-muted-foreground small">
                       {r.project} / {r.env}
                     </div>
                   </TableCell>
                   <TableCell className={r.expires === null ? "text-(--warning-text)" : ""}>{when(r.expires)}</TableCell>
-                  <TableCell className="muted">{ago(r.last)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(r.last)}</TableCell>
                   <TableCell className="num">
                     <Button
                       variant="ghost"
@@ -726,7 +726,7 @@ function Grants({ say }: PageProps) {
                           change(r);
                         }}
                       >
-                        <label className="muted small" htmlFor={`gw-exp-${r.key}`}>
+                        <label className="text-muted-foreground small" htmlFor={`gw-exp-${r.key}`}>
                           Expires after
                         </label>
                         <Dropdown
@@ -879,7 +879,7 @@ function GatewaySettings({ say }: PageProps) {
       </Card>
       <Card className="panel danger-zone" role="region" aria-labelledby="gw-pause">
         <h2 id="gw-pause">Pause all agents</h2>
-        <p className="muted">
+        <p className="text-muted-foreground">
           Revokes every live session and stops new ones until you resume. Use it if you think an agent is doing
           something it should not. Secrets and grants are not changed, and people can still unlock and export.
         </p>

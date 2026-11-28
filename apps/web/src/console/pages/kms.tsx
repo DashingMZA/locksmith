@@ -462,19 +462,19 @@ function LogTable({ rows, kms }: { rows: Entry[]; kms: Kms }) {
         <TableBody>
           {rows.map((r, i) => (
             <TableRow key={`${r.at}-${i}`}>
-              <TableCell className="muted">{ago(r.at)}</TableCell>
+              <TableCell className="text-muted-foreground">{ago(r.at)}</TableCell>
               <TableCell>{r.kind === "op" ? kms.clientLink(r.client) : "You"}</TableCell>
               <TableCell>{r.kind === "op" ? r.op : r.text}</TableCell>
               <TableCell>
                 {r.key ? (
                   <>
                     {kms.keyLink(r.key)}
-                    {r.ver ? <span className="mono muted"> v{r.ver}</span> : null}
+                    {r.ver ? <span className="mono text-muted-foreground"> v{r.ver}</span> : null}
                   </>
                 ) : r.about ? (
                   kms.clientLink(r.about)
                 ) : (
-                  <span className="muted">Workspace</span>
+                  <span className="text-muted-foreground">Workspace</span>
                 )}
               </TableCell>
               <TableCell>
@@ -520,7 +520,7 @@ function Matrix({ client, kms }: { client: Client; kms: Kms }) {
           <TableRow key={k.id}>
             <TableHead scope="row">
               {kms.keyLink(k.name)}
-              {!k.enabled && <span className="muted"> (disabled)</span>}
+              {!k.enabled && <span className="text-muted-foreground"> (disabled)</span>}
             </TableHead>
             {OPS.map((o) => (
               <TableCell key={o} className="c">
@@ -679,7 +679,7 @@ function Keys({ say, sub }: PageProps) {
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className={kms.keyUsed(k) === null ? "muted" : undefined}>
+                    <TableCell className={kms.keyUsed(k) === null ? "text-muted-foreground" : undefined}>
                       {ago(kms.keyUsed(k))}
                     </TableCell>
                     <TableCell>
@@ -831,7 +831,7 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
 
       <Card className="panel">
         <h2>Versions</h2>
-        <p className="muted">
+        <p className="text-muted-foreground">
           New data always uses the current version. Older versions are kept only to{" "}
           {k.use === "crypt" ? "decrypt" : "verify"} what they already protected.
         </p>
@@ -839,11 +839,11 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
           {k.versions.map((x, i) => (
             <li key={x.n} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
               <span className="mono">v{x.n}</span>
-              <span className="muted">created {ago(x.created)}</span>
+              <span className="text-muted-foreground">created {ago(x.created)}</span>
               {i === 0 ? (
                 <span className="kms-cur">Current</span>
               ) : (
-                <span className="muted kms-old">{k.use === "crypt" ? "Decrypt only" : "Verify only"}</span>
+                <span className="text-muted-foreground kms-old">{k.use === "crypt" ? "Decrypt only" : "Verify only"}</span>
               )}
             </li>
           ))}
@@ -852,7 +852,7 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
 
       <Card className="panel kms-detail">
         <h2>Clients that may use it</h2>
-        <p className="muted">Tick what each client may do. This is the same setting as on the Clients page.</p>
+        <p className="text-muted-foreground">Tick what each client may do. This is the same setting as on the Clients page.</p>
         {kms.clients.length === 0 ? (
           <Empty icon="s_terminal">
             No clients yet. <a href="#/app/keys/clients">Add a client</a> first.
@@ -907,7 +907,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
   /** What would let this refused request through now, as a button, or a word when it already would pass. */
   const fix = (x: Entry) => {
     const k = kms.keyBy(x.key);
-    if (!k || !x.op) return <span className="muted">Key no longer exists</span>;
+    if (!k || !x.op) return <span className="text-muted-foreground">Key no longer exists</span>;
     if (x.why === DISABLED)
       return k.deleteAt ? (
         <Button variant="outline" size="sm" type="button" onClick={() => kms.cancelDelete(k)}>
@@ -957,7 +957,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
       </Card>
       <Card className="panel kms-detail">
         <h2>What it may do</h2>
-        <p className="muted">Tick an operation to allow it. This is the same setting as on each key.</p>
+        <p className="text-muted-foreground">Tick an operation to allow it. This is the same setting as on each key.</p>
         <Matrix client={c} kms={kms} />
       </Card>
       <div>
@@ -978,7 +978,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
               <TableBody>
                 {denied.map((x, i) => (
                   <TableRow key={`${x.at}-${i}`}>
-                    <TableCell className="muted">{ago(x.at)}</TableCell>
+                    <TableCell className="text-muted-foreground">{ago(x.at)}</TableCell>
                     <TableCell>
                       {x.op} {kms.keyLink(x.key)}
                     </TableCell>
@@ -1032,7 +1032,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
               >
                 Remove client
               </Button>
-              <span className="muted">Its permissions are deleted. Past activity stays in the log.</span>
+              <span className="text-muted-foreground">Its permissions are deleted. Past activity stays in the log.</span>
             </>
           )}
         </div>
