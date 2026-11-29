@@ -1,4 +1,27 @@
+import type { CorsOptions } from "@nestjs/common/interfaces/external/cors-options.interface.js";
 import { z } from "zod";
+
+const origins = (raw: string | undefined) =>
+  (raw ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+/** `scheme://host[:port]` with an http(s) scheme and nothing after the authority. */
+const isOrigin = (o: string) => /^https?:\/\/[^/?#*@\s]+$/.test(o) && URL.canParse(o);
+
+/**
+ * CORS for the web console's origins (`LOCKSMITH_WEB_ORIGINS`, comma-separated; the Rust control plane reads the
+ * same variable). Unset: no CORS header at all. No credentials mode: the API reads no cookie.
+ */
+export function corsFor(raw: string | undefined): CorsOptions | undefined {
+  const list = origins(raw);
+  if (!list.length) return undefined;
+  return {
+    origin: list,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["content-type", "authorization", "x-locksmith-dev-org"],
+  };
+}
 
 // No defaults for secrets: a missing DATABASE_URL fails startup.
 const envSchema = z
@@ -22,6 +45,11 @@ const envSchema = z
     // Dev header auth (Rust `LOCKSMITH_DEV_AUTH`): "1" on, unset, "" or "0" off, anything else invalid.
     LOCKSMITH_DEV_AUTH: z.enum(["", "0", "1"]).optional(),
     LOCKSMITH_ALLOW_DEV_AUTH: z.enum(["", "0", "1"]).optional(),
+    // Exact origins only: a path, a wildcard or another scheme fails startup instead of widening the rule.
+    LOCKSMITH_WEB_ORIGINS: z
+      .string()
+      .refine((v) => origins(v).every(isOrigin), "comma-separated origins (scheme://host[:port]), no path or wildcard")
+      .optional(),
   })
   .refine((e) => !(e.LOCKSMITH_DEV_AUTH === "1" && e.NODE_ENV === "production" && e.LOCKSMITH_ALLOW_DEV_AUTH !== "1"), {
     path: ["LOCKSMITH_DEV_AUTH"],
