@@ -224,6 +224,15 @@ describe("/v1/oauth/connection-grants", () => {
     expect(await count()).toBe(0);
   });
 
+  it("passes a future expiry to the ledger in Unix seconds", async () => {
+    events.length = 0;
+    const at = new Date(Date.now() + 3_600_000);
+    const made = await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn, expires_at: at.toISOString() }).expect(201);
+    expect(events[0]!.expiresAt).toBe(Math.floor(at.getTime() / 1000));
+    expect(made.body.expires_at).toBe(at.toISOString());
+    await send("delete", `/v1/oauth/connection-grants/${made.body.id}`, alice).expect(204);
+  });
+
   it("refuses another person's connection, an unknown agent, a past expiry and unknown fields", async () => {
     await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: bobConn }).expect(404);
     await send("post", "/v1/oauth/connection-grants", alice, { agent_id: "00000000-0000-4000-8000-000000000000", connection_id: aliceConn }).expect(404);
