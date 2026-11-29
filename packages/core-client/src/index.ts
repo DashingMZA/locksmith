@@ -4,7 +4,7 @@
 // handed to the caller, and the API carries no plaintext vault secret or key bytes by design
 // (the agent enrollment secret from generateEnrollmentSecret is returned once, for display).
 import createClient, { type Client } from "openapi-fetch";
-import type { components, paths } from "./schema";
+import type { components, paths } from "./schema.js";
 
 export type { components, paths };
 type S = components["schemas"];
