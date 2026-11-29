@@ -24,6 +24,16 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AgentBudgetUsage {
+  agent_id: string;
+  day: Timestamp;
+  grant_id: string | null;
+  last_granted: Generated<number>;
+  org_id: string;
+  updated_at: Generated<Timestamp>;
+  used: number;
+}
+
 export interface AgentGrants {
   agent_id: string;
   created_at: Generated<Timestamp>;
@@ -43,6 +53,18 @@ export interface Agents {
   name: string;
   org_id: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface AgentSessions {
+  agent_id: string;
+  id: Generated<string>;
+  kind: string;
+  last_seen_at: Generated<Timestamp>;
+  org_id: string;
+  revoked_at: Timestamp | null;
+  slug: string;
+  started_at: Generated<Timestamp>;
+  token_jti: string;
 }
 
 export interface AuditCheckpointJobs {
@@ -147,6 +169,19 @@ export interface GatewayBindings {
   updated_at: Generated<Timestamp>;
 }
 
+export interface Invites {
+  accepted_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  email: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  invited_by: string;
+  org_id: string;
+  revoked_at: Timestamp | null;
+  role: string;
+  token_hash: Buffer;
+}
+
 export interface McpClients {
   client_id: string;
   client_name: Generated<string>;
@@ -167,7 +202,110 @@ export interface McpToolSettings {
   updated_at: Generated<Timestamp>;
 }
 
+export interface Memberships {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  org_id: string;
+  role: string;
+  user_id: string;
+}
+
+export interface NotificationCursors {
+  last_seq: Generated<Int8>;
+  org_id: string;
+}
+
+export interface NotificationDeliveries {
+  attempts: Generated<number>;
+  channel: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  last_error_code: string | null;
+  notification_id: string;
+  org_id: string;
+  state: Generated<string>;
+}
+
+export interface NotificationRules {
+  audience: string;
+  audience_user_id: string | null;
+  channel: string;
+  enabled: Generated<boolean>;
+  kind: string;
+  org_id: string;
+}
+
+export interface Notifications {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  kind: string;
+  org_id: string;
+  payload: Json;
+  read_at: Timestamp | null;
+  user_id: string;
+}
+
+export interface OauthConnectionGrants {
+  agent_id: string;
+  connection_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  expires_at: Timestamp | null;
+  id: Generated<string>;
+  org_id: string;
+}
+
+export interface OauthConnections {
+  account_id: string;
+  account_login: Generated<string>;
+  connected_at: Generated<Timestamp>;
+  expires_at: Timestamp | null;
+  generation: Generated<number>;
+  id: Generated<string>;
+  last_error_code: string | null;
+  last_refreshed_at: Timestamp | null;
+  org_id: string;
+  provider: string;
+  scopes: Generated<string[]>;
+  status: string;
+  user_id: string;
+}
+
+export interface OauthFlows {
+  connection_id: string | null;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  org_id: string;
+  provider: string;
+  return_to: string;
+  sealed_verifier: Buffer;
+  state_hash: Buffer;
+  status: string;
+  user_id: string;
+}
+
+export interface OauthProviders {
+  connect_url: string;
+  name: string;
+  org_id: string;
+  provider: string;
+  revoke_supported: boolean;
+  scopes: Generated<string[]>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface OauthTokenMaterial {
+  ciphertext: Buffer;
+  connection_id: string;
+  generation: number;
+  key_id: string;
+  org_id: string;
+  wrapped_dek: Buffer;
+}
+
 export interface Orgs {
+  agents_paused: Generated<boolean>;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   name: string;
@@ -187,8 +325,11 @@ export interface Projects {
 export interface Secrets {
   created_at: Generated<Timestamp>;
   description: Generated<string>;
+  disabled_at: Timestamp | null;
   environment_id: string;
+  honey_template: string | null;
   id: Generated<string>;
+  kind: Generated<string>;
   name: string;
   org_id: string;
   project_id: string;
@@ -230,7 +371,9 @@ export interface WorkloadIdentities {
 }
 
 export interface DB {
+  agent_budget_usage: AgentBudgetUsage;
   agent_grants: AgentGrants;
+  agent_sessions: AgentSessions;
   agents: Agents;
   audit_checkpoint_jobs: AuditCheckpointJobs;
   audit_checkpoints: AuditCheckpoints;
@@ -242,8 +385,19 @@ export interface DB {
   environments: Environments;
   gateway_audit: GatewayAudit;
   gateway_bindings: GatewayBindings;
+  invites: Invites;
   mcp_clients: McpClients;
   mcp_tool_settings: McpToolSettings;
+  memberships: Memberships;
+  notification_cursors: NotificationCursors;
+  notification_deliveries: NotificationDeliveries;
+  notification_rules: NotificationRules;
+  notifications: Notifications;
+  oauth_connection_grants: OauthConnectionGrants;
+  oauth_connections: OauthConnections;
+  oauth_flows: OauthFlows;
+  oauth_providers: OauthProviders;
+  oauth_token_material: OauthTokenMaterial;
   orgs: Orgs;
   projects: Projects;
   secret_versions: SecretVersions;

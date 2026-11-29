@@ -20,6 +20,7 @@ import {
   type Layer,
   type Tool,
 } from "./platform-store";
+import { write } from "../live";
 import "../settings.css";
 import "./platform.css";
 
@@ -197,7 +198,12 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
   const mine = tools.filter((t) => t.layer === layer);
   const live = clients.filter((c) => c.layer === layer).length;
   const on = servers[layer];
-  const setTool = (id: string, v: boolean) => setTools((ts) => ts.map((t) => (t.id === id ? { ...t, on: v } : t)));
+  const setTool = (id: string, v: boolean) =>
+    write(
+      (r) => r.setTool(id, v),
+      () => setTools((ts) => ts.map((t) => (t.id === id ? { ...t, on: v } : t))),
+      say,
+    );
   const flip = (t: Tool, v: boolean) => {
     if (v && (t.kind === "change" || t.kind === "credential")) setAsk(t.id);
     else {
@@ -205,12 +211,17 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
       setAsk(null);
     }
   };
-  const turnOff = () => {
-    setServers((s) => ({ ...s, [layer]: false }));
-    setClients((cs) => cs.filter((c) => c.layer !== layer));
-    setOffAsk(false);
-    say(`${NAME[layer]} is off`);
-  };
+  const turnOff = () =>
+    write(
+      (r) => r.unsupported("Turning a whole MCP layer off"),
+      () => {
+        setServers((s) => ({ ...s, [layer]: false }));
+        setClients((cs) => cs.filter((c) => c.layer !== layer));
+        setOffAsk(false);
+        say(`${NAME[layer]} is off`);
+      },
+      say,
+    );
   return (
     <>
       <Head title={NAME[layer]} sub={LEDE[layer]} />
@@ -537,10 +548,16 @@ function Clients({ say }: { say: PageProps["say"] }) {
   const drop = (id: string) => {
     const c = clients.find((x) => x.id === id);
     if (!c) return;
-    setClients((cs) => cs.filter((x) => x.id !== id));
-    say(`Disconnected ${c.app} on ${c.host}`);
-    setNote(
-      `${c.app} on ${c.host} is disconnected. Its next call fails with "session ended" and it has to sign in again.`,
+    write(
+      (r) => r.revokeClient(id),
+      () => {
+        setClients((cs) => cs.filter((x) => x.id !== id));
+        say(`Disconnected ${c.app} on ${c.host}`);
+        setNote(
+          `${c.app} on ${c.host} is disconnected. Its next call fails with "session ended" and it has to sign in again.`,
+        );
+      },
+      say,
     );
   };
   return (

@@ -82,8 +82,53 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
     ),
     (
         17,
+        "agent budget usage",
+        include_str!("../migrations/0017_agent_budget_usage.sql"),
+    ),
+    (
+        18,
         "audit stream",
-        include_str!("../migrations/0017_audit_stream.sql"),
+        include_str!("../migrations/0018_audit_stream.sql"),
+    ),
+    (
+        19,
+        "oauth connections",
+        include_str!("../migrations/0019_oauth_connections.sql"),
+    ),
+    (
+        20,
+        "notifications",
+        include_str!("../migrations/0020_notifications.sql"),
+    ),
+    (
+        21,
+        "honey tokens",
+        include_str!("../migrations/0021_honey_tokens.sql"),
+    ),
+    (
+        22,
+        "honey notification defaults",
+        include_str!("../migrations/0022_honey_notification_defaults.sql"),
+    ),
+    (
+        23,
+        "memberships",
+        include_str!("../migrations/0023_memberships.sql"),
+    ),
+    (
+        24,
+        "org member read",
+        include_str!("../migrations/0024_org_member_read.sql"),
+    ),
+    (
+        25,
+        "member emails",
+        include_str!("../migrations/0025_member_emails.sql"),
+    ),
+    (
+        26,
+        "agent sessions",
+        include_str!("../migrations/0026_agent_sessions.sql"),
     ),
 ];
 
@@ -178,7 +223,8 @@ mod tests {
             for banned in ["value ", "plaintext"] {
                 assert!(!code.contains(banned), "migration defines `{banned}`");
             }
-            if version != 3 {
+            // 19: C1 `oauth_token_material`, sealed OAuth token sets (gateway role only).
+            if version != 3 && version != 19 {
                 assert!(!code.contains("ciphertext"), "migration {version}");
             }
         }

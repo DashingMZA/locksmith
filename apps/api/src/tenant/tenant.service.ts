@@ -9,6 +9,7 @@ export type Tx = Transaction<DB>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CLS_ORG = "tenant.orgId";
 const CLS_TX = "tenant.tx";
+const CLS_USER = "tenant.userId";
 
 /**
  * Request-scoped tenant transactions (decision A0-5). Every query for an org runs inside a
@@ -30,6 +31,15 @@ export class TenantService {
 
   orgId(): string | undefined {
     return this.cls.get<string | undefined>(CLS_ORG);
+  }
+
+  /** The signed-in person, set by the org-binding guard for a bearer token; undefined with the dev header. */
+  setUserId(userId: string): void {
+    this.cls.set(CLS_USER, userId);
+  }
+
+  userId(): string | undefined {
+    return this.cls.get<string | undefined>(CLS_USER);
   }
 
   /** The request's open transaction; throws outside a tenant-scoped request. */
