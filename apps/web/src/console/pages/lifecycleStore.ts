@@ -1,6 +1,6 @@
 // Shared sample data for the lifecycle pages: one store per project, so dynamic secrets, history, rotation and syncs agree.
 import { createStore, NOW, MIN, HOUR, DAY, plural, projects, secrets, agents, type IconName } from "../kit";
-import { connections, type Connection } from "../data";
+import { connections, live, type Connection } from "../data";
 
 const ME = "Tomer Levy";
 export const pid = (p?: string) => p ?? "acme-api";
@@ -262,7 +262,9 @@ const SYNCS: Record<string, SyncSeed[]> = {
   ],
 };
 
+const BLANK: P = { defs: [], leases: [], hist: [], rules: [], syncs: [] };
 function seed(p: string): P {
+  if (live.on) return BLANK;
   const leases = (LEASES[p] ?? []).map(([id, def, who, c, e]): Lease => ({
     id,
     def,
@@ -294,7 +296,6 @@ function seed(p: string): P {
   return { defs: DEFS[p] ?? [], leases, hist, rules, syncs };
 }
 
-const BLANK: P = { defs: [], leases: [], hist: [], rules: [], syncs: [] };
 const useStore = createStore<Record<string, P>>(Object.fromEntries(projects.map((x) => [x.id, seed(x.id)])));
 /** This project's shared state and an updater that takes a pure `(P) => P`. */
 export function useP(p: string) {

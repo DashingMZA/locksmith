@@ -2,6 +2,9 @@
 import type { IconName } from "./kit";
 import { NOW } from "./time";
 
+/** Set by live.ts when the console shows a real organization: per-project sample rows are then not made up. */
+export const live = { on: false };
+
 const m = 60,
   h = 3600,
   d = 86400;

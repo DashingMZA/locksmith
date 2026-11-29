@@ -4,6 +4,7 @@ import { Button } from "@locksmith-hq/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { useState } from "react";
 import { Empty, Head, Icon, SectionHead, NOW, DAY, ago, plural, projects, type PageProps, type Pages } from "../kit";
+import { write } from "../live";
 import { useSecrets, type Secret } from "./gateway-data";
 import "./lobby.css";
 
@@ -63,13 +64,22 @@ function Overview({ say }: PageProps) {
           size="sm"
           type="button"
           aria-label={`Set expiry to 7 days for ${where}`}
-          onClick={() => {
-            edit(s.id, (x) => ({
-              ...x,
-              grants: x.grants.map((g) => (g.expires === null ? { ...g, expires: NOW + 7 * DAY } : g)),
-            }));
-            say(`Grants on ${s.name} now expire in 7 days`);
-          }}
+          onClick={() =>
+            write(
+              (r) =>
+                Promise.all(
+                  s.grants.filter((g) => g.expires === null).map((g) => r.regrant(s.id, g.agent, NOW + 7 * DAY)),
+                ),
+              () => {
+                edit(s.id, (x) => ({
+                  ...x,
+                  grants: x.grants.map((g) => (g.expires === null ? { ...g, expires: NOW + 7 * DAY } : g)),
+                }));
+                say(`Grants on ${s.name} now expire in 7 days`);
+              },
+              say,
+            )
+          }
         >
           Set expiry to 7 days
         </Button>
