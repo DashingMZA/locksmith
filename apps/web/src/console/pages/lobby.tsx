@@ -116,9 +116,9 @@ function Overview({ say }: PageProps) {
           <b>Nothing needs attention.</b> New items appear here as secrets age or are shared.
         </Empty>
       ) : (
-        <ul className="list">
+        <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
           {open.map((a) => (
-            <li key={a.id} className="row lb-row">
+            <li key={a.id} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border lb-row">
               <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                 <Icon name={a.kind === "unused" ? "search" : a.kind === "stale" ? "clock" : "alert"} />
               </span>

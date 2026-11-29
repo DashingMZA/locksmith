@@ -250,12 +250,12 @@ function Sources({ say }: PageProps) {
                 {g}
                 <span className="n">{list.length}</span>
               </h2>
-              <ul className="list">
+              <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
                 {list.map((s) => {
                   const reason = offReason(s, w.settings);
                   const n = openCount(w, s.id);
                   return (
-                    <li key={s.id} className="row sec-row">
+                    <li key={s.id} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border sec-row">
                       <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                         <Icon name={g === "Repositories" ? "git" : g === "CI logs" ? "run" : "s_terminal"} />
                       </span>
@@ -402,11 +402,11 @@ function Rules({ say }: PageProps) {
           sample data.
         </Empty>
       ) : (
-        <ul className="list">
+        <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
           {w.paths.map((p) => {
             const n = w.findings.filter((f) => ignored([p], f)).length;
             return (
-              <li key={p} className="row sc-prow">
+              <li key={p} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border sc-prow">
                 <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                   <Icon name="doc" />
                 </span>

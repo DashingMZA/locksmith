@@ -19,9 +19,6 @@
 
 /* Cards and lists */
 
-.list { margin: 0; padding: 0; list-style: none; border-radius: 14px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-xs); }
-.list .row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 16px; }
-.list .row + .row { border-top: 1px solid var(--border); }
 
 
 
