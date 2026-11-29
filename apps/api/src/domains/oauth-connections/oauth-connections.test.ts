@@ -16,6 +16,7 @@ import { TokenRefused, type HumanIdentity } from "../../platform/auth/token-veri
 import { ProblemFilter } from "../../platform/problem/problem.filter.js";
 import { AUDIT_SINK } from "../../platform/session/audit-sink.js";
 import { UsersService } from "../../platform/session/users.service.js";
+import { GRANT_AUDIT, type GrantAudit, type GrantAuditInput } from "./grant-audit.js";
 import { OauthConnectionsController } from "./oauth-connections.controller.js";
 import { OauthConnectionsService } from "./oauth-connections.service.js";
 
@@ -44,6 +45,20 @@ const stubVerifier = {
   },
 };
 
+const events: GrantAuditInput[] = [];
+let auditFails = false;
+const fakeAudit: GrantAudit = {
+  async append(e) {
+    if (auditFails) throw new Error("grant audit unreachable");
+    events.push(e);
+  },
+};
+
+const send = (method: "post" | "delete", path: string, token: string, body?: object) => {
+  const r = request(app.getHttpServer())[method](path).set("authorization", `Bearer ${token}`);
+  return body ? r.send(body) : r;
+};
+
 const get = (path: string, token?: string) => {
   const r = request(app.getHttpServer()).get(path);
   return token ? r.set("authorization", `Bearer ${token}`) : r;
@@ -53,6 +68,9 @@ let alice: string;
 let bob: string;
 let aliceId: string;
 let orgId: string;
+let aliceConn: string;
+let bobConn: string;
+let agentId: string;
 
 beforeAll(async () => {
   container = await new GenericContainer("postgres:18.7")
@@ -78,6 +96,7 @@ beforeAll(async () => {
       UsersService,
       OauthConnectionsService,
       { provide: AUDIT_SINK, useValue: null },
+      { provide: GRANT_AUDIT, useValue: fakeAudit },
       { provide: TOKEN_VERIFIER, useValue: stubVerifier },
       { provide: APP_GUARD, useClass: AuthGuard },
       { provide: APP_FILTER, useClass: ProblemFilter },
@@ -110,10 +129,16 @@ beforeAll(async () => {
       "insert into oauth_connections (org_id, user_id, provider, account_id, account_login, scopes, status, last_error_code) values ($1,$2,$3,$4,$4,'{read}',$5,$6) returning id",
       [orgId, user, provider, account, status, err],
     );
-  await conn(aliceId, "slack", "alice-slack", "connected", null);
+  aliceConn = (await conn(aliceId, "slack", "alice-slack", "connected", null)).rows[0].id;
   const failed = await conn(aliceId, "github", "alice-gh", "refresh_failed", "refresh_denied");
   await conn(aliceId, "slack", "alice-pending", "pending_confirm", null);
-  await conn(bobId, "slack", "bob-slack", "connected", null);
+  bobConn = (await conn(bobId, "slack", "bob-slack", "connected", null)).rows[0].id;
+  agentId = (
+    await admin.query(
+      "insert into agents (org_id, name, enrollment_hash) values ($1,'bot','$argon2id$test') returning id",
+      [orgId],
+    )
+  ).rows[0].id;
   await admin.query(
     "insert into oauth_token_material (org_id, connection_id, generation, ciphertext, wrapped_dek, key_id) values ($1,$2,1,$3,$3,'k')",
     [orgId, failed.rows[0].id, Buffer.from(CANARY)],
@@ -176,5 +201,51 @@ describe("token material", () => {
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts") && !n.endsWith(".test.ts"))) {
       expect(readFileSync(new URL(f, dir), "utf8")).not.toMatch(/oauth_token_material|oauth_flows/);
     }
+  });
+});
+
+describe("/v1/oauth/connection-grants", () => {
+  const count = async () => (await admin.query("select count(*)::int as n from oauth_connection_grants")).rows[0].n as number;
+
+  it("creates, lists and revokes a grant on the caller's own connection, with a ledger event each", async () => {
+    events.length = 0;
+    const made = await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(201);
+    expect(made.body).toMatchObject({ agent_id: agentId, connection_id: aliceConn, provider: "slack" });
+    expect(events).toEqual([
+      expect.objectContaining({ kind: "created", userId: aliceId, grantId: made.body.id, connectionId: aliceConn, agentId, provider: "slack" }),
+    ]);
+    const list = await get("/v1/oauth/connection-grants", alice).expect(200);
+    expect(list.body.items).toHaveLength(1);
+    expect((await get("/v1/oauth/connection-grants", bob).expect(200)).body.items).toEqual([]);
+    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(409);
+    await send("delete", `/v1/oauth/connection-grants/${made.body.id}`, bob).expect(404);
+    await send("delete", `/v1/oauth/connection-grants/${made.body.id}`, alice).expect(204);
+    expect(events.at(-1)).toMatchObject({ kind: "revoked", grantId: made.body.id });
+    expect(await count()).toBe(0);
+  });
+
+  it("refuses another person's connection, an unknown agent, a past expiry and unknown fields", async () => {
+    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: bobConn }).expect(404);
+    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: "00000000-0000-4000-8000-000000000000", connection_id: aliceConn }).expect(404);
+    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn, expires_at: "2020-01-01T00:00:00Z" }).expect(400);
+    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn, extra: 1 }).expect(400);
+    expect(await count()).toBe(0);
+  });
+
+  it("fails closed: no ledger entry means no grant on create and the grant stays on revoke", async () => {
+    auditFails = true;
+    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(503);
+    expect(await count()).toBe(0);
+    auditFails = false;
+    const made = await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(201);
+    auditFails = true;
+    await send("delete", `/v1/oauth/connection-grants/${made.body.id}`, alice).expect(503);
+    expect(await count()).toBe(1);
+    auditFails = false;
+    await send("delete", `/v1/oauth/connection-grants/${made.body.id}`, alice).expect(204);
+  });
+
+  it("is 401 without a bearer token", async () => {
+    await get("/v1/oauth/connection-grants").expect(401);
   });
 });

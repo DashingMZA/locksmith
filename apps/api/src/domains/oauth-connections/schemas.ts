@@ -23,3 +23,21 @@ export const connectionSummary = z.object({
 
 export const providerList = z.object({ items: z.array(providerSummary) });
 export const connectionList = z.object({ items: z.array(connectionSummary) });
+
+export const grantSummary = z.object({
+  id: z.uuid(),
+  agent_id: z.uuid(),
+  connection_id: z.uuid(),
+  provider: z.string(),
+  created_at: z.iso.datetime({ offset: true }),
+  expires_at: z.iso.datetime({ offset: true }).optional(),
+});
+
+export const newGrant = z.strictObject({
+  agent_id: z.uuid(),
+  connection_id: z.uuid(),
+  expires_at: z.iso.datetime({ offset: true }).optional(),
+});
+
+export const grantList = z.object({ items: z.array(grantSummary) });
+export const grantIdParams = z.object({ id: z.uuid() });

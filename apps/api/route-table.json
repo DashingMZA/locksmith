@@ -163,6 +163,21 @@
     },
     {
       "method": "GET",
+      "path": "/v1/oauth/connection-grants",
+      "owner": "nest"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/oauth/connection-grants",
+      "owner": "nest"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/oauth/connection-grants/{id}",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
       "path": "/v1/oauth/connections",
       "owner": "nest"
     },
