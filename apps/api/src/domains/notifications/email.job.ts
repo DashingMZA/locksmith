@@ -86,7 +86,14 @@ export class EmailDeliveryJob implements OnModuleInit {
 
   configure(cfg: EmailConfig): void {
     this.cfg = cfg;
-    this.transport = createTransport({ host: cfg.host, port: cfg.port, secure: false, ignoreTLS: true, connectionTimeout: 5000, socketTimeout: 5000 });
+    this.transport = createTransport({
+      host: cfg.host,
+      port: cfg.port,
+      secure: false,
+      ignoreTLS: true,
+      connectionTimeout: 5000,
+      socketTimeout: 5000,
+    });
   }
 
   async onModuleInit(): Promise<void> {
@@ -177,9 +184,19 @@ export class EmailDeliveryJob implements OnModuleInit {
     return out;
   }
 
-  private record(orgId: string, id: string, state: "pending" | "sent" | "failed", attempts: number, code: EmailErrorCode | null) {
+  private record(
+    orgId: string,
+    id: string,
+    state: "pending" | "sent" | "failed",
+    attempts: number,
+    code: EmailErrorCode | null,
+  ) {
     return this.tenant.run(orgId, (tx) =>
-      tx.updateTable("notification_deliveries").set({ state, attempts, last_error_code: code }).where("id", "=", id).execute(),
+      tx
+        .updateTable("notification_deliveries")
+        .set({ state, attempts, last_error_code: code })
+        .where("id", "=", id)
+        .execute(),
     );
   }
 }

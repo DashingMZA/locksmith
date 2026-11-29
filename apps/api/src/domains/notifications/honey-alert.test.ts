@@ -120,9 +120,16 @@ describe("honey.triggered alert", () => {
         console_link: `/projects/${PROJ}/environments/${ENV}/honey-tokens`,
       },
     });
-    expect(Object.keys((items[0]!.payload as { honey: object }).honey).sort()).toEqual(
-      ["agent", "binding", "console_link", "occurred_at", "path", "peer_address", "template", "token"],
-    );
+    expect(Object.keys((items[0]!.payload as { honey: object }).honey).sort()).toEqual([
+      "agent",
+      "binding",
+      "console_link",
+      "occurred_at",
+      "path",
+      "peer_address",
+      "template",
+      "token",
+    ]);
     expect(JSON.stringify(items[0]!.payload)).not.toContain(CANARY);
 
     const job = new EmailDeliveryJob(db, tenant, {} as never, { get: () => undefined } as never);
@@ -150,7 +157,9 @@ describe("honey.triggered alert", () => {
       [ORG, `agent:${AGENT}`, `secret:${SECRET}`, JSON.stringify(attrs)],
     );
     expect(await new FanoutJob(db, tenant, {} as never).runOnce()).toBe(1);
-    const items = await tenant.run(ORG, (tx) => tx.selectFrom("notifications").selectAll().orderBy("created_at", "desc").execute());
+    const items = await tenant.run(ORG, (tx) =>
+      tx.selectFrom("notifications").selectAll().orderBy("created_at", "desc").execute(),
+    );
     expect(items[0]!.payload).toMatchObject({ honey: { path: null, peer_address: null, binding: null } });
     expect(JSON.stringify(items.map((i) => i.payload))).not.toContain(CANARY);
   });

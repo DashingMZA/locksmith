@@ -86,7 +86,12 @@ describe("honey tokens service", () => {
     expect(Object.keys(t).sort()).toEqual(
       ["created_at", "disabled_at", "id", "last_triggered_at", "name", "template"].sort(),
     );
-    expect(t).toMatchObject({ name: "aws-decoy", template: "aws_access_key", disabled_at: null, last_triggered_at: null });
+    expect(t).toMatchObject({
+      name: "aws-decoy",
+      template: "aws_access_key",
+      disabled_at: null,
+      last_triggered_at: null,
+    });
     expect(minter.calls.at(-1)).toEqual({ orgId: ORG_A, secretId: t.id, template: "aws_access_key" });
     const { rows } = await admin.query("select kind, honey_template, disabled_at from secrets where id = $1", [t.id]);
     expect(rows).toEqual([{ kind: "honey", honey_template: "aws_access_key", disabled_at: null }]);
@@ -171,7 +176,11 @@ describe("honey tokens service", () => {
     expect(await problem(svc.remove(asB, a.id))).toBe("not-found");
     // B naming A's project is not even an environment B can see.
     expect(await problem(svc.list({ orgId: ORG_B, projectId: PROJ_A, environmentId: ENV_A }))).toBe("not-found");
-    expect(await problem(svc.create({ orgId: ORG_B, projectId: PROJ_A, environmentId: ENV_A }, { name: "x", template: "slack_token" }))).toBe("not-found");
+    expect(
+      await problem(
+        svc.create({ orgId: ORG_B, projectId: PROJ_A, environmentId: ENV_A }, { name: "x", template: "slack_token" }),
+      ),
+    ).toBe("not-found");
     expect((await svc.list(scopeA)).some((t) => t.id === a.id)).toBe(true);
   });
 

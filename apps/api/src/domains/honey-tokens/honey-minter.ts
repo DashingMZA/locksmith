@@ -33,7 +33,11 @@ export class CoreHoneyMinter extends HoneyMinter {
     try {
       res = await fetch(this.url, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${this.token}`, "x-locksmith-org": orgId },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${this.token}`,
+          "x-locksmith-org": orgId,
+        },
         body: JSON.stringify({ template, secret_id: secretId }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });

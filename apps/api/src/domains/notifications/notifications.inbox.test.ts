@@ -105,7 +105,10 @@ beforeAll(async () => {
   @Module({ imports: [TestDb, TenantModule, NotificationsModule] })
   class TestApp {}
   app = (
-    await Test.createTestingModule({ imports: [TestApp] }).overrideGuard(OrgBindingGuard).useClass(TestAuthGuard).compile()
+    await Test.createTestingModule({ imports: [TestApp] })
+      .overrideGuard(OrgBindingGuard)
+      .useClass(TestAuthGuard)
+      .compile()
   ).createNestApplication();
   await app.init();
 }, 180_000);

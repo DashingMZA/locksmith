@@ -10,7 +10,14 @@ const TOKEN = "svc-token-test-only";
 
 describe("CoreHoneyMinter", () => {
   let status = 201;
-  const seen: { url: string | undefined; method: string | undefined; auth: string | undefined; org: string | undefined; ctype: string | undefined; body: string }[] = [];
+  const seen: {
+    url: string | undefined;
+    method: string | undefined;
+    auth: string | undefined;
+    org: string | undefined;
+    ctype: string | undefined;
+    body: string;
+  }[] = [];
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -59,7 +66,13 @@ describe("CoreHoneyMinter", () => {
 
   it("maps 404 and 409, and every other failure to unavailable,", async () => {
     const m = new CoreHoneyMinter(base, TOKEN);
-    for (const [s, k] of [[404, "not-found"], [409, "conflict"], [401, "unavailable"], [500, "unavailable"], [503, "unavailable"]] as const) {
+    for (const [s, k] of [
+      [404, "not-found"],
+      [409, "conflict"],
+      [401, "unavailable"],
+      [500, "unavailable"],
+      [503, "unavailable"],
+    ] as const) {
       status = s;
       expect(await kind(m.mint(ORG, SECRET, "slack_token"))).toBe(k);
     }

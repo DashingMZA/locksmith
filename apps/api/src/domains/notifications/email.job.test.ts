@@ -48,7 +48,9 @@ async function seed(n: number, extra: Record<string, unknown> = {}): Promise<str
 }
 
 const deliveries = (ids: string[]) =>
-  admin.query(`select id, state, attempts, last_error_code from notification_deliveries where id = any($1::uuid[])`, [ids]).then((r) => r.rows);
+  admin
+    .query(`select id, state, attempts, last_error_code from notification_deliveries where id = any($1::uuid[])`, [ids])
+    .then((r) => r.rows);
 
 async function mailpitMessages(): Promise<{ total: number; messages: { ID: string; Subject: string }[] }> {
   const res = await fetch(`http://${mail.getHost()}:${mail.getMappedPort(8025)}/api/v1/messages`);
@@ -109,7 +111,9 @@ describe("email delivery", () => {
     expect((await deliveries(ids))[0]).toMatchObject({ state: "sent", attempts: 1, last_error_code: null });
     const list = await mailpitMessages();
     expect(list.total).toBe(1);
-    const full = await (await fetch(`http://${mail.getHost()}:${mail.getMappedPort(8025)}/api/v1/message/${list.messages[0]!.ID}`)).text();
+    const full = await (
+      await fetch(`http://${mail.getHost()}:${mail.getMappedPort(8025)}/api/v1/message/${list.messages[0]!.ID}`)
+    ).text();
     expect(full).not.toContain(CANARY);
     expect(full).toContain("owner@example.test");
     expect((await job.runOnce()).sent).toBe(0);
@@ -120,10 +124,18 @@ describe("email delivery", () => {
     const job = makeJob("127.0.0.1", 1); // nothing listens on port 1
     for (let i = 1; i < MAX_ATTEMPTS; i++) {
       expect((await job.runOnce()).retried).toBe(1);
-      expect((await deliveries(ids))[0]).toMatchObject({ state: "pending", attempts: i, last_error_code: "email.smtp_unreachable" });
+      expect((await deliveries(ids))[0]).toMatchObject({
+        state: "pending",
+        attempts: i,
+        last_error_code: "email.smtp_unreachable",
+      });
     }
     expect((await job.runOnce()).failed).toBe(1);
-    expect((await deliveries(ids))[0]).toMatchObject({ state: "failed", attempts: MAX_ATTEMPTS, last_error_code: "email.smtp_unreachable" });
+    expect((await deliveries(ids))[0]).toMatchObject({
+      state: "failed",
+      attempts: MAX_ATTEMPTS,
+      last_error_code: "email.smtp_unreachable",
+    });
     const none = await job.runOnce();
     expect(none).toMatchObject({ sent: 0, retried: 0, failed: 0 });
   });

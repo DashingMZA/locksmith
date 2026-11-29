@@ -31,7 +31,14 @@ describe("honey tokens controller", () => {
   const ENVI = "0192f3a0-0000-7000-8000-0000000000a4";
   const TOKEN = "0192f3a0-0000-7000-8000-0000000000a5";
   const base = `/v1/projects/${PROJ}/environments/${ENVI}/honey-tokens`;
-  const view = { id: TOKEN, name: "n", template: "slack_token", created_at: "t", disabled_at: null, last_triggered_at: null };
+  const view = {
+    id: TOKEN,
+    name: "n",
+    template: "slack_token",
+    created_at: "t",
+    disabled_at: null,
+    last_triggered_at: null,
+  };
   const calls: unknown[][] = [];
   const service = {
     list: async (...a: unknown[]) => (calls.push(["list", ...a]), []),
@@ -83,7 +90,9 @@ describe("honey tokens controller", () => {
 
   it("scopes every call to the bound org, never a path or body value", async () => {
     expect((await request(app.getHttpServer()).get(base)).body).toEqual({ items: [] });
-    const created = await request(app.getHttpServer()).post(base).send({ name: "n", template: "slack_token", org_id: "x" });
+    const created = await request(app.getHttpServer())
+      .post(base)
+      .send({ name: "n", template: "slack_token", org_id: "x" });
     expect(created.status).toBe(201);
     expect((await request(app.getHttpServer()).post(`${base}/${TOKEN}/disable`)).status).toBe(200);
     expect((await request(app.getHttpServer()).delete(`${base}/${TOKEN}`)).status).toBe(204);
@@ -101,7 +110,9 @@ describe("honey tokens controller", () => {
       expect((await request(app.getHttpServer()).post(base).send(body)).status).toBe(422);
     }
     expect((await request(app.getHttpServer()).delete(`${base}/not-a-uuid`)).status).toBe(404);
-    expect((await request(app.getHttpServer()).get(`/v1/projects/x/environments/${ENVI}/honey-tokens`)).status).toBe(404);
+    expect((await request(app.getHttpServer()).get(`/v1/projects/x/environments/${ENVI}/honey-tokens`)).status).toBe(
+      404,
+    );
     expect(calls).toEqual([]);
   });
 });

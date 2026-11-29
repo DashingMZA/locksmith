@@ -70,7 +70,9 @@ describe("notification tables (app role, row-level security)", () => {
         .sort(),
     ).toEqual(
       [
-        ...["relay.denied", "git.denied", "grant.revoked", "agent.deleted", "honey.triggered"].map((k) => `${k}:inbox:owner`),
+        ...["relay.denied", "git.denied", "grant.revoked", "agent.deleted", "honey.triggered"].map(
+          (k) => `${k}:inbox:owner`,
+        ),
         "honey.triggered:email:owner",
       ].sort(),
     );

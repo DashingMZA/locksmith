@@ -233,7 +233,8 @@ export class FanoutJob implements OnModuleInit {
       .where("s.org_id", "=", orgId)
       .where("s.id", "=", target.id)
       .executeTakeFirst();
-    const template = attr(ev.attrs, "honey_template", ["code"], (v) => HONEY_TEMPLATES.has(v)) ?? secret?.honey_template ?? null;
+    const template =
+      attr(ev.attrs, "honey_template", ["code"], (v) => HONEY_TEMPLATES.has(v)) ?? secret?.honey_template ?? null;
     if (!template || !HONEY_TEMPLATES.has(template)) return null;
     const name = await agentName(actor);
     return {
@@ -244,7 +245,9 @@ export class FanoutJob implements OnModuleInit {
       path: attr(ev.attrs, "path", ["code"], (v) => PATH_CODE.test(v)),
       peer_address: attr(ev.attrs, "peer_address", ["host", "code"], (v) => PEER.test(v)),
       occurred_at: new Date(ev.at).toISOString(),
-      console_link: secret ? `/projects/${secret.project_id}/environments/${secret.environment_id}/honey-tokens` : "/audit",
+      console_link: secret
+        ? `/projects/${secret.project_id}/environments/${secret.environment_id}/honey-tokens`
+        : "/audit",
     };
   }
 }

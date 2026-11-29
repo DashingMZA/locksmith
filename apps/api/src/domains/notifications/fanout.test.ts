@@ -66,8 +66,11 @@ afterAll(async () => {
 
 const inbox = (org: string) => tenant.run(org, (tx) => tx.selectFrom("notifications").selectAll().execute());
 const cursor = async (org: string) =>
-  (await tenant.run(org, (tx) => tx.selectFrom("notification_cursors").select("last_seq").where("org_id", "=", org).executeTakeFirstOrThrow()))
-    .last_seq;
+  (
+    await tenant.run(org, (tx) =>
+      tx.selectFrom("notification_cursors").select("last_seq").where("org_id", "=", org).executeTakeFirstOrThrow(),
+    )
+  ).last_seq;
 
 describe("fan-out job", () => {
   it("routes a notifiable event to the org owner's inbox and ignores other kinds", async () => {
@@ -90,9 +93,13 @@ describe("fan-out job", () => {
 
   it("never copies a non-allow-listed ledger field (canary) into a payload", async () => {
     expect(JSON.stringify(await inbox(ORG_A))).not.toContain(CANARY);
-    expect(Object.keys((await inbox(ORG_A))[0]!.payload as object).sort()).toEqual(
-      ["actor", "kind", "link", "object_name", "occurred_at"],
-    );
+    expect(Object.keys((await inbox(ORG_A))[0]!.payload as object).sort()).toEqual([
+      "actor",
+      "kind",
+      "link",
+      "object_name",
+      "occurred_at",
+    ]);
   });
 
   it("a rerun creates no duplicates", async () => {
@@ -124,7 +131,12 @@ describe("fan-out job", () => {
     const d = await tenant.run(ORG_B, (tx) =>
       tx.selectFrom("notification_deliveries").select(["channel", "state"]).orderBy("created_at", "desc").execute(),
     );
-    expect(d.slice(0, 2).map((x) => `${x.channel}:${x.state}`).sort()).toEqual(["email:pending", "inbox:sent"]);
+    expect(
+      d
+        .slice(0, 2)
+        .map((x) => `${x.channel}:${x.state}`)
+        .sort(),
+    ).toEqual(["email:pending", "inbox:sent"]);
     expect(await cursor(ORG_B)).toBe("4");
   });
 });
