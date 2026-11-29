@@ -25,16 +25,16 @@ path = "src/bin/migrate.rs"
 axum = "0.8.9"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["request-id", "timeout", "limit", "trace", "cors"] }
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
-tracing = "0.1"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tracing = { workspace = true }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tracing-log = "0.2.0"
 secrecy = "0.10"
 time = { version = "0.3.55", features = ["serde", "formatting"] }
-uuid = { version = "1.29", features = ["v4", "v5", "v7", "serde"] }
+uuid = { workspace = true, features = ["v4", "v5", "v7", "serde"] }
 http = "1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
 base64 = "0.22"
 # Not the sqlx facade: it pulls sqlx-sqlite into resolution, which conflicts with ls-vault's
 # rusqlite (see crates/a0-spikes/Cargo.toml). `_rt-tokio` is the facade's `runtime-tokio`.
