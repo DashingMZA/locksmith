@@ -581,7 +581,7 @@ function Keys({ say, sub }: PageProps) {
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Create key">
             <h2>Create a key</h2>
-            <div className="add share">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus placeholder="order-data" autoComplete="off" spellCheck={false} />
@@ -1077,7 +1077,7 @@ function Clients({ say, sub }: PageProps) {
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add client">
             <h2>Add a client</h2>
-            <div className="add share">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input

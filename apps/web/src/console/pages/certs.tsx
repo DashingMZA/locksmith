@@ -374,7 +374,7 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
     <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
       <form className="contents" onSubmit={submit} aria-label="Issue certificate">
         <h2>Issue a certificate</h2>
-        <div className="add certs">
+        <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 certs">
           <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Authority
             <Dropdown
@@ -1110,7 +1110,7 @@ function AuthList({ say }: { say: Say }) {
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Create intermediate authority">
             <h2>Create an intermediate authority</h2>
-            <div className="add certs">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 certs">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus autoComplete="off" placeholder="Acme Edge CA" />
@@ -1503,7 +1503,7 @@ function ProfileList({ say }: { say: Say }) {
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add profile">
             <h2>Add a profile</h2>
-            <div className="add certs">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 certs">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus autoComplete="off" placeholder="Edge TLS" />

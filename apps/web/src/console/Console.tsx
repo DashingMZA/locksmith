@@ -268,7 +268,7 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
       <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
         <form className="contents" onSubmit={(e) => e.preventDefault()}>
           <h2>Profile</h2>
-          <div className="add">
+          <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
             <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               Name
               <Input defaultValue={me.name} autoComplete="name" />
@@ -1054,7 +1054,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add connection">
             <h2>Add a connection</h2>
-            <div className="add share">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Kind
                 <Dropdown value={newKind} onChange={(e) => setNewKind(e as seed.Kind)}>
@@ -1226,7 +1226,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Share a secret">
             <h2>Share a secret</h2>
-            <div className="add share">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 What it is
                 <Input
@@ -1433,7 +1433,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
             <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
               <form className="contents" onSubmit={invite} aria-label="Invite user">
                 <h2>Invite a user</h2>
-                <div className="add share">
+                <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
                   <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                     Email
                     <Input
@@ -1721,7 +1721,10 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <div className="add" style={{ margin: "16px 0 20px", gridTemplateColumns: "auto 1fr" }}>
+      <div
+        className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4"
+        style={{ margin: "16px 0 20px", gridTemplateColumns: "auto 1fr" }}
+      >
         <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
           {who === 0 ? "Workspace name" : "Organization name"}
           <Input
@@ -2208,7 +2211,10 @@ function ProjectSettings({ p }: { p: seed.Project }) {
       <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
         <form className="contents" onSubmit={(e) => e.preventDefault()}>
           <h2>Description</h2>
-          <div className="add" style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
+          <div
+            className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4"
+            style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}
+          >
             <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               What this project is
               <Input defaultValue={p.description} style={{ width: "100%" }} />
@@ -2427,7 +2433,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add secret">
             <h2>Add a secret to {env}</h2>
-            <div className="add">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
@@ -2685,7 +2691,7 @@ function Agents({ db }: { db: Db }) {
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="New agent">
             <h2>New agent</h2>
-            <div className="add">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input

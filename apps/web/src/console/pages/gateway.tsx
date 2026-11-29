@@ -116,7 +116,7 @@ function HostList({ say }: { say: Say }) {
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={submit} aria-label="Allow a host">
             <h2>Allow a host</h2>
-            <div className="add">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Host name
                 <Input
@@ -570,7 +570,7 @@ function Grants({ say }: PageProps) {
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={give} aria-label="Give an agent access">
             <h2>Give an agent access</h2>
-            <div className="add">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Agent
                 <Dropdown name="agent" value={addAgent} onChange={(e) => setAddAgent(e)}>
