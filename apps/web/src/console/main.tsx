@@ -47,14 +47,21 @@ async function open(): Promise<boolean> {
   }
   // A session that ends later (expiry, Sign out) goes back to the sign-in page.
   auth.subscribe((n) => n.status === "signed-out" && page(n.notice));
-  await load(
-    createClient("", base, () => auth.token()),
-    "current",
-    {
-      name: s.user.name ?? s.user.email ?? "",
-      email: s.user.email ?? "",
-    },
-  );
+  const api = createClient("", base, () => auth.token());
+  // An invite link is #/invite/<token>. The token is spent here and leaves the address bar either way.
+  const invite = /^#\/invite\/([\w-]+)$/.exec(location.hash)?.[1];
+  if (invite) {
+    history.replaceState(null, "", `${location.pathname}#/members`);
+    try {
+      await api.acceptInvite(invite);
+    } catch {
+      throw new Error("This invite link does not work any more. Ask the person who invited you for a new one.");
+    }
+  }
+  await load(api, "current", {
+    name: s.user.name ?? s.user.email ?? "",
+    email: s.user.email ?? "",
+  });
   return true;
 }
 
@@ -74,7 +81,7 @@ try {
   // Never fall back to sample data here: it would look like the organization's own.
   root.render(
     <Alert variant="destructive" className="m-6 w-auto">
-      <AlertTitle>The console could not read the control plane</AlertTitle>
+      <AlertTitle>The console could not open</AlertTitle>
       <AlertDescription>{e instanceof Error ? e.message : String(e)}</AlertDescription>
     </Alert>,
   );
