@@ -147,6 +147,13 @@ pub mod kind {
     /// A person disconnected an OAuth connection; the outcome says whether the provider revoked
     /// the grant.
     pub const OAUTH_DISCONNECTED: Code = Code::new("oauth.disconnected");
+    /// A person granted an agent use of one of their OAuth connections (c1-oauth-connections,
+    /// decision C1-1). Records the grant id, the connection id, the agent id, the provider id and
+    /// the expiry, if any; never a token, code or secret.
+    pub const OAUTH_GRANT_CREATED: Code = Code::new("oauth.grant_created");
+    /// A person revoked an agent's grant on one of their OAuth connections; same attributes as
+    /// [`OAUTH_GRANT_CREATED`] without the expiry.
+    pub const OAUTH_GRANT_REVOKED: Code = Code::new("oauth.grant_revoked");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -183,6 +190,8 @@ pub mod kind {
         OAUTH_CONNECT_FAILED,
         OAUTH_REFRESH_FAILED,
         OAUTH_DISCONNECTED,
+        OAUTH_GRANT_CREATED,
+        OAUTH_GRANT_REVOKED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
@@ -721,6 +730,8 @@ mod tests {
         assert_eq!(kind::OAUTH_CONNECT_FAILED.as_str(), "oauth.connect_failed");
         assert_eq!(kind::OAUTH_REFRESH_FAILED.as_str(), "oauth.refresh_failed");
         assert_eq!(kind::OAUTH_DISCONNECTED.as_str(), "oauth.disconnected");
+        assert_eq!(kind::OAUTH_GRANT_CREATED.as_str(), "oauth.grant_created");
+        assert_eq!(kind::OAUTH_GRANT_REVOKED.as_str(), "oauth.grant_revoked");
         let j = Attrs::new().id(attr::PERSON, AGENT).stored().to_json();
         assert_eq!(
             j.to_string(),

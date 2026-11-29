@@ -20,6 +20,10 @@
 //! 5). The body is typed end to end: kinds, outcomes and methods are closed enums mapped to static codes, ids are UUIDs, the
 //! host is validated as a bare host name or IP, and unknown fields are refused. There is no field
 //! for a URL, path, query, header or body, so none of them can reach the ledger.
+//!
+//! `POST /internal/v1/audit/oauth-grant-events` appends `oauth.grant_created` or
+//! `oauth.grant_revoked` for the NestJS API (decision C1-1): ids, a provider id and an expiry
+//! only, never a token, code or secret.
 
 use axum::Json;
 use axum::extract::State;
@@ -947,6 +951,117 @@ pub async fn append_human_event(
             crate::audit::org_personal_created(input.user_id, org_id, issuer)
         }
     };
+    let a = state
+        .db()
+        .with_org(org_id, move |c| {
+            Box::pin(async move { crate::audit::append(c, org_id, &event).await })
+        })
+        .await
+        .map_err(ApiError::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(AppendedEvent {
+            id: a.id,
+            seq: a.seq,
+        }),
+    ))
+}
+
+/// The kind of an OAuth grant event the NestJS API appends (decision C1-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OauthGrantEventKind {
+    /// `oauth.grant_created`: a person granted an agent use of their connection.
+    Created,
+    /// `oauth.grant_revoked`: a person revoked that grant.
+    Revoked,
+}
+
+/// One OAuth grant event. Ids, the provider id and the expiry only: no token, code or secret
+/// text can reach the ledger.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewOauthGrantEvent {
+    pub kind: OauthGrantEventKind,
+    /// The person who granted or revoked (the event's actor).
+    pub user_id: Uuid,
+    /// The grant (the event's target).
+    pub grant_id: Uuid,
+    /// The person's OAuth connection the grant is on.
+    pub connection_id: Uuid,
+    /// The agent the grant is for.
+    pub agent_id: Uuid,
+    /// The provider id from the provider registry.
+    #[schema(min_length = 1, max_length = 32, pattern = "^[a-z0-9-]+$")]
+    pub provider: String,
+    /// When the grant expires, Unix seconds (`created` only; omit for no expiry).
+    pub expires_at: Option<i64>,
+}
+
+impl NewOauthGrantEvent {
+    /// The ledger event, or a `400` when the fields do not fit together. The only caller text that
+    /// reaches the event is `provider` (pattern-checked); errors never echo a value.
+    fn into_event(self) -> Result<Event, ApiError> {
+        let provider = Some(self.provider.as_str())
+            .filter(|p| valid_upstream_name(p))
+            .and_then(|p| Text::parse(p).ok())
+            .ok_or_else(|| ApiError::validation("`provider` must match [a-z0-9-]{1,32}"))?;
+        Ok(match self.kind {
+            OauthGrantEventKind::Created => {
+                let expires_at = self
+                    .expires_at
+                    .map(OffsetDateTime::from_unix_timestamp)
+                    .transpose()
+                    .map_err(|_| ApiError::validation("`expires_at` is out of range"))?;
+                crate::audit::oauth_grant_created(
+                    self.user_id,
+                    self.grant_id,
+                    self.connection_id,
+                    self.agent_id,
+                    provider,
+                    expires_at,
+                )
+            }
+            OauthGrantEventKind::Revoked => {
+                if self.expires_at.is_some() {
+                    return Err(ApiError::validation("`expires_at` is for `created` only"));
+                }
+                crate::audit::oauth_grant_revoked(
+                    self.user_id,
+                    self.grant_id,
+                    self.connection_id,
+                    self.agent_id,
+                    provider,
+                )
+            }
+        })
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/internal/v1/audit/oauth-grant-events",
+    operation_id = "append_oauth_grant_audit_event",
+    tag = "internal",
+    summary = "Append an OAuth grant created or revoked event (NestJS API only)",
+    description = "Appends `oauth.grant_created` or `oauth.grant_revoked` (decision C1-1) to the org's audit ledger, built by the same constructors the control plane uses itself: the user as actor, the grant as target, and `connection_id`, `agent_id`, `provider` and, for `created`, `expires_at` (Unix seconds) as attributes. A provider outside `[a-z0-9-]{1,32}`, a non-UUID id, `expires_at` on `revoked`, and unknown fields and kinds are a `400`.",
+    params(
+        ("X-Locksmith-Org" = Uuid, Header, description = "The org the event belongs to"),
+    ),
+    request_body = NewOauthGrantEvent,
+    responses(
+        (status = 201, description = "Appended", body = AppendedEvent),
+        InternalWriteErrors,
+    ),
+    security(("service_token" = []))
+)]
+pub async fn append_oauth_grant_event(
+    State(state): State<AppState>,
+    org: ServiceOrgBinding,
+    ApiJson(input): ApiJson<NewOauthGrantEvent>,
+) -> Result<(StatusCode, Json<AppendedEvent>), ApiError> {
+    let event = input.into_event()?;
+    let org_id = org.org_id;
     let a = state
         .db()
         .with_org(org_id, move |c| {
