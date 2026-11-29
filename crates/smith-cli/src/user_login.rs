@@ -129,55 +129,44 @@ fn build_client(cfg: &Config) -> Result<DeviceClient, Fail> {
     ))
 }
 
-/// `oauth2`'s own `ureq` client treats every 4xx as a transport error, which hides RFC 8628
-/// answers such as `authorization_pending` and `access_denied` (the poll would then loop until
-/// the timeout). This wrapper hands status responses, with their bodies, to `oauth2` to parse.
-/// Redirects are not followed on issuer endpoints (RFC 6749 section 3.2 and SSRF).
-struct Http(oauth2::ureq::Agent);
+/// `oauth2` must see every status answer, with its body, to parse RFC 8628 results such as
+/// `authorization_pending` and `access_denied` (a transport error would hide them and the poll
+/// would loop until the timeout). This wrapper hands status responses to `oauth2` as they are.
+/// Redirects are not followed on issuer endpoints (RFC 6749 section 3.2 and SSRF): `ls-http`
+/// builds the client with redirects off and the shared TLS policy.
+struct Http(reqwest::blocking::Client);
 
 impl Http {
-    fn new() -> Self {
-        Self(
-            oauth2::ureq::AgentBuilder::new()
-                .redirects(0)
-                .timeout(Duration::from_secs(20))
-                .build(),
-        )
+    fn new() -> Result<Self, Fail> {
+        let client = ls_http::blocking_builder()
+            .map_err(|_| fail("could not set up a secure connection"))?
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|_| fail("could not set up a secure connection"))?;
+        Ok(Self(client))
     }
 }
 
 impl oauth2::SyncHttpClient for Http {
-    type Error = oauth2::HttpClientError<oauth2::ureq::Error>;
+    type Error = oauth2::HttpClientError<reqwest::Error>;
 
     fn call(&self, request: oauth2::HttpRequest) -> Result<oauth2::HttpResponse, Self::Error> {
         use std::io::Read;
-        let mut req = self.0.post(&request.uri().to_string());
+        let mut req = self.0.post(request.uri().to_string());
         for (name, value) in request.headers() {
-            let v = value
-                .to_str()
-                .map_err(|_| oauth2::HttpClientError::Other("invalid header value".into()))?;
-            req = req.set(name.as_ref(), v);
+            req = req.header(name.as_str(), value.as_bytes());
         }
-        let response = match req.send_bytes(request.body()) {
-            Ok(r) | Err(oauth2::ureq::Error::Status(_, r)) => r,
-            Err(e) => return Err(Box::new(e).into()),
-        };
-        let mut builder = oauth2::http::Response::builder().status(
-            oauth2::http::StatusCode::from_u16(response.status())
-                .map_err(oauth2::http::Error::from)?,
-        );
-        if let Some(ct) = response.header("content-type") {
-            builder = builder.header(
-                oauth2::http::header::CONTENT_TYPE,
-                oauth2::http::HeaderValue::from_str(ct).map_err(oauth2::http::Error::from)?,
-            );
+        let response = req.body(request.body().clone()).send().map_err(Box::new)?;
+        let mut builder = oauth2::http::Response::builder().status(response.status().as_u16());
+        if let Some(ct) = response.headers().get(reqwest::header::CONTENT_TYPE) {
+            builder = builder.header(oauth2::http::header::CONTENT_TYPE, ct.as_bytes());
         }
         let mut body = Vec::new();
         // Bounded: an issuer answer is small.
         response
-            .into_reader()
             .take(1 << 20)
-            .read_to_end(&mut body)?;
+            .read_to_end(&mut body)
+            .map_err(|e| oauth2::HttpClientError::Other(e.to_string()))?;
         builder.body(body).map_err(oauth2::HttpClientError::Http)
     }
 }
@@ -197,7 +186,7 @@ pub fn sign_in(
     sleep: &dyn Fn(Duration),
 ) -> Result<(), Fail> {
     let client = build_client(cfg)?;
-    let http = Http::new();
+    let http = Http::new()?;
     let details: StandardDeviceAuthorizationResponse = client
         .exchange_device_code()
         .add_scope(Scope::new("openid".into()))

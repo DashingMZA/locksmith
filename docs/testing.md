@@ -17,7 +17,6 @@ One row per component directory. `just test <name>` runs the row's test command,
 | `crates/ls-crypto` | Rust lib | `just test ls-crypto` | no | `just test-rust` | Secrets path: tests must not print values |
 | `crates/ls-diag` | Rust lib | `just test ls-diag` | no | `just test-rust` |  |
 | `crates/ls-entitlements` | Rust lib | `just test ls-entitlements` | no | `just test-rust` |  |
-| `ee/crates/ls-ee-license` | Rust lib | `cargo test -p ls-ee-license` | no | `just test-rust` | Source-available (`ee/LICENSE`); bad or lapsed license falls back to free |
 | `crates/ls-envelope` | Rust lib | `just test ls-envelope` | no | `just test-rust` | Envelope crypto |
 | `crates/ls-http` | Rust lib | `just test ls-http` | no | `just test-rust` | Shared outbound TLS client policy |
 | `crates/ls-hooks` | Rust lib | `just test ls-hooks` | no | `just test-rust` |  |
@@ -65,6 +64,7 @@ One row per component directory. `just test <name>` runs the row's test command,
 The local stack (Postgres, Grafana LGTM, OpenBao, WireMock) is described in [dev-harness.md](dev-harness.md).
 
 - `just up` starts the stack, `just down` stops it and `just reset` wipes it.
+- Behind a TLS-intercepting proxy (cloud VMs), `just up` and `just up-lite` pass the CA bundle named by `SSL_CERT_FILE` (or `CREW_EXTRA_CA`) to the core image build as the `extra_ca` BuildKit secret; it is never stored in an image layer.
 - `just ps` and `just logs` show what runs.
 - `just psql` opens a database shell.
 - `just api` and `just gateway` run the services against the stack.
