@@ -289,7 +289,7 @@
     {
       "method": "POST",
       "path": "/v1/workload-tokens",
-      "owner": "rust"
+      "owner": "nest"
     }
   ]
 }

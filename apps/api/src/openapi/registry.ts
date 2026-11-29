@@ -15,6 +15,7 @@ import { AuditEventSchema, AuditStatusSchema } from "../audit/audit.schemas.js";
 import {
   NewWorkloadIdentity,
   WorkloadIdentityParams,
+  WorkloadTokenRequest,
   WorkloadIdentitySchema,
 } from "../workload-identities/workload-identities.schemas.js";
 import { NewSecret, Secret, SecretParams, SecretVersionListSchema } from "../secrets/secrets.schemas.js";
@@ -301,3 +302,13 @@ const agentRoutes: RouteDef[] = [
   defineRoute({ method: "POST", path: "/v1/auth/sign-out", responses: { 204: null, ...E(401, 403, 404, 503) } }),
 ];
 routes.push(...agentRoutes);
+
+/** Workload token exchange (task 6.5): returns the same agent token as `POST /v1/agent-tokens`. */
+routes.push(
+  defineRoute({
+    method: "POST",
+    path: "/v1/workload-tokens",
+    body: WorkloadTokenRequest,
+    responses: { 200: AgentTokenSchema, ...E(400, 401, 403, 413, 415, 503) },
+  }),
+);
