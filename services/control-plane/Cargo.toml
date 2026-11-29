@@ -17,20 +17,24 @@ path = "src/lib.rs"
 name = "locksmith-api"
 path = "src/main.rs"
 
+[[bin]]
+name = "locksmith-migrate"
+path = "src/bin/migrate.rs"
+
 [dependencies]
 axum = "0.8.9"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["request-id", "timeout", "limit", "trace", "cors"] }
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
-tracing = "0.1"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tracing = { workspace = true }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tracing-log = "0.2.0"
 secrecy = "0.10"
 time = { version = "0.3.55", features = ["serde", "formatting"] }
-uuid = { version = "1.29", features = ["v4", "v5", "v7", "serde"] }
+uuid = { workspace = true, features = ["v4", "v5", "v7", "serde"] }
 http = "1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
 base64 = "0.22"
 # Not the sqlx facade: it pulls sqlx-sqlite into resolution, which conflicts with ls-vault's
 # rusqlite (see crates/a0-spikes/Cargo.toml). `_rt-tokio` is the facade's `runtime-tokio`.
@@ -55,6 +59,8 @@ jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast", "pkcs8", "zeroize"] }
 sha2 = "0.10"
 ls-crypto = { path = "../../crates/ls-crypto" }
+ls-agent-token = { path = "../../crates/ls-agent-token" }
+ls-oidc-verify = { path = "../../crates/ls-oidc-verify" }
 # S5: the audit ledger (hash chain) and its Postgres store, appended inside tenant transactions.
 ls-audit = { path = "../../crates/ls-audit", features = ["postgres"] }
 # T1: human JWT verification. `jsonwebtoken` (above) verifies; this fetches the issuer's JWKS.
