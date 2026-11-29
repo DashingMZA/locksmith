@@ -177,7 +177,7 @@ test("write calls the API with the API's ids and changes the page only when the 
   );
   await settle();
   expect(done).toBe(2);
-  expect(said.toSorted()).toEqual([
+  expect([...said].sort()).toEqual([
     "Adding a secret from the console is not connected to the control plane yet.",
     "agent is in use",
   ]);
