@@ -174,9 +174,6 @@ export interface Client {
   listBindings(): Promise<BindingSummary[]>;
   /** Revoke a client by its row `id` (not the OAuth `client_id`). Idempotent. */
   revokeMcpClient(id: string): Promise<McpClient>;
-  /** Record that the person signed in (an audit event). Needs a bearer token. */
-  signIn(): Promise<void>;
-  signOut(): Promise<void>;
 }
 
 /**
@@ -302,7 +299,5 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     listMcpClients: () => all((cursor) => run(c.GET("/v1/mcp/clients", { params: { query: q(cursor) } }))),
     revokeMcpClient: (client_row_id) =>
       run(c.POST("/v1/mcp/clients/{client_row_id}/revoke", { params: { path: { client_row_id } } })),
-    signIn: () => run(c.POST("/v1/auth/sign-in")),
-    signOut: () => run(c.POST("/v1/auth/sign-out")),
   };
 }

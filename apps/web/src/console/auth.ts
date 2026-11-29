@@ -1,55 +1,225 @@
-// Sign-in for the console: the OpenID Connect code flow with PKCE (oidc-client-ts), against any issuer
-// (Keycloak in the dev stack, Cognito in AWS). The tokens stay in memory: a reload signs in again, which the
-// issuer's own session makes silent. Nothing here logs a token.
+// OIDC sign-in for the web console: authorization code + PKCE (design decision 4), via
+// oidc-client-ts. Tokens live in memory only (decision 5): the user store is an
+// InMemoryWebStorage, so a reload signs the user in again through the issuer's own session.
+// Only the transient PKCE state (state id, code verifier, return-to) survives the redirect, in
+// sessionStorage; it holds no token. Nothing here logs a token.
+import {
+  InMemoryWebStorage,
+  UserManager,
+  WebStorageStateStore,
+  type CreateSigninRequestArgs,
+  type CreateSignoutRequestArgs,
+  type IWindow,
+  type User,
+} from "oidc-client-ts";
 
-interface Session {
-  /** The current access token; renewed in the background, so read it per request. */
-  token: () => string | undefined;
-  name: string;
-  email: string;
+/** Hands the request URL to `navigate` instead of oidc-client-ts's own redirect, so tests can observe it. */
+class Manager extends UserManager {
+  constructor(
+    settings: ConstructorParameters<typeof UserManager>[0],
+    private go: (url: string) => void,
+  ) {
+    super(settings);
+  }
+  private win = (): IWindow => ({
+    navigate: async (p) => {
+      this.go(p.url);
+      return { url: p.url };
+    },
+    close() {},
+  });
+  redirectToSignin(args: Omit<CreateSigninRequestArgs, "request_type">) {
+    return this._signinStart({ request_type: "si:r", ...args }, this.win());
+  }
+  redirectToSignout(args: CreateSignoutRequestArgs) {
+    return this._signoutStart({ request_type: "so:r", ...args }, this.win());
+  }
 }
 
-let end: (() => Promise<void>) | undefined;
-/** Ends the browser's session at the issuer. On sample data there is none, and this does nothing. */
-export const signOut = () => void end?.();
+export type Provider = "github" | "google" | "email";
+type AuthState =
+  | { status: "loading" }
+  | { status: "signed-out"; notice?: string }
+  | { status: "signed-in"; user: SignedInUser };
+interface SignedInUser {
+  accessToken: string;
+  email?: string;
+  name?: string;
+}
 
-/**
- * Returns the signed-in person. With no sign-in in progress it sends the browser to the issuer and never
- * returns. `hostedDomain` is Cognito's sign-in domain, which its metadata does not name as a sign-out endpoint.
- */
-export async function signIn(issuer: string, clientId: string, hostedDomain?: string): Promise<Session> {
-  const { InMemoryWebStorage, UserManager, WebStorageStateStore } = await import("oidc-client-ts");
-  const here = location.origin + location.pathname;
-  const um = new UserManager({
-    authority: issuer,
-    client_id: clientId,
-    redirect_uri: here,
-    post_logout_redirect_uri: here,
-    scope: "openid email profile",
-    userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
-  });
-  if (!new URLSearchParams(location.search).has("code")) {
-    await um.signinRedirect({ state: location.hash }); // the page to come back to
-    return new Promise(() => {}); // the browser is leaving
-  }
-  const user = await um.signinCallback();
-  if (!user) throw new Error("Sign-in did not complete.");
-  // Drop the one-time code from the address bar and go back to the page the person asked for.
-  history.replaceState(null, "", location.pathname + (typeof user.state === "string" ? user.state : ""));
+export interface AuthService {
+  /** Sign-in choices this deployment offers; all three when omitted. Cognito has no GitHub provider. */
+  providers?: Provider[];
+  /** Handles a redirect callback if the URL carries one, then reports the state. */
+  start(): Promise<void>;
+  signIn(provider: Provider): Promise<void>;
+  signOut(): Promise<void>;
+  /** Current access token, or undefined when signed out or expired. */
+  token(): string | undefined;
+  getState(): AuthState;
+  subscribe(fn: (s: AuthState) => void): () => void;
+}
 
-  let token: string | undefined = user.access_token;
-  um.events.addUserLoaded((u) => void (token = u.access_token));
-  um.events.addUserUnloaded(() => void (token = undefined));
-  end = async () => {
-    // With the id token as a hint the issuer signs out without asking; signoutRedirect forgets the user itself.
-    if ((await um.metadataService.getMetadata()).end_session_endpoint) return um.signoutRedirect();
-    await um.removeUser();
-    location.assign(
-      hostedDomain
-        ? `https://${hostedDomain}/logout?client_id=${encodeURIComponent(clientId)}&logout_uri=${encodeURIComponent(here)}`
-        : here,
-    );
+interface AuthConfig {
+  issuer: string;
+  clientId: string;
+  redirectUri: string;
+  /** Cognito hosted-UI origin. Set, the Cognito endpoint layout is used instead of Keycloak's. */
+  hostedDomain?: string;
+  apiBase?: string;
+  /** Page navigation; injectable for tests. */
+  navigate?: (url: string) => void;
+}
+
+/** Same-origin path only: anything else (absolute URL, `//host`, `/\host`) falls back to `/`. */
+export function safeReturnTo(v: unknown): string {
+  return typeof v === "string" && /^\/(?![/\\])/.test(v) && !/[\r\n]/.test(v) ? v : "/";
+}
+
+let current: AuthService | undefined;
+/** Ends the console's own session, for its Sign out buttons. On sample data there is none, and this does nothing. */
+export const signOut = () => void current?.signOut();
+
+const IDP_HINTS: Partial<Record<Provider, string>> = { github: "github", google: "google" };
+const COGNITO_IDPS: Partial<Record<Provider, string>> = { google: "Google" };
+
+export function createAuth(cfg: AuthConfig): AuthService {
+  const base = cfg.issuer.replace(/\/$/, "");
+  const oidc = `${base}/protocol/openid-connect`;
+  const host = cfg.hostedDomain?.replace(/\/$/, "");
+  const navigate = cfg.navigate ?? ((u: string) => window.location.assign(u));
+  const mgr = new Manager(
+    {
+      authority: base,
+      client_id: cfg.clientId,
+      redirect_uri: cfg.redirectUri,
+      post_logout_redirect_uri: cfg.redirectUri,
+      response_type: "code",
+      scope: "openid email profile",
+      // Static metadata: no discovery round trip. Keycloak path layout.
+      metadata: host
+        ? // Cognito: tokens are issued by `base` but served from the hosted-UI domain.
+          {
+            issuer: base,
+            authorization_endpoint: `${host}/oauth2/authorize`,
+            token_endpoint: `${host}/oauth2/token`,
+            end_session_endpoint: `${host}/logout`,
+            jwks_uri: `${base}/.well-known/jwks.json`,
+          }
+        : {
+            issuer: base,
+            authorization_endpoint: `${oidc}/auth`,
+            token_endpoint: `${oidc}/token`,
+            end_session_endpoint: `${oidc}/logout`,
+            jwks_uri: `${oidc}/certs`,
+          },
+      userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
+      stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
+      automaticSilentRenew: true, // refresh-token renewal; no iframe
+      loadUserInfo: false,
+    },
+    navigate,
+  );
+
+  let state: AuthState = { status: "loading" };
+  let user: User | null = null;
+  const subs = new Set<(s: AuthState) => void>();
+  const set = (s: AuthState) => {
+    state = s;
+    subs.forEach((f) => f(s));
   };
-  const email = user.profile.email ?? "";
-  return { token: () => token, name: user.profile.name ?? email, email };
+  const expire = (notice: string) => {
+    user = null;
+    void mgr.removeUser();
+    set({ status: "signed-out", notice });
+  };
+  const adopt = (u: User) => {
+    user = u;
+    set({ status: "signed-in", user: { accessToken: u.access_token, email: u.profile.email, name: u.profile.name } });
+  };
+
+  mgr.events.addUserLoaded((u) => {
+    if (user) adopt(u);
+  }); // silent renewal replaced the tokens
+  mgr.events.addAccessTokenExpired(() => expire("Your session expired. Sign in again."));
+  mgr.events.addSilentRenewError(() => expire("Your session expired. Sign in again."));
+
+  const api = (path: string, token: string) =>
+    fetch(`${cfg.apiBase ?? ""}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+
+  const service: AuthService = {
+    providers: host ? ["google", "email"] : ["github", "google", "email"],
+    async start() {
+      const q = new URLSearchParams(window.location.search);
+      if (!(q.has("code") || q.has("error")) || !q.has("state")) {
+        set({ status: "signed-out" });
+        return;
+      }
+      try {
+        const u = await mgr.signinCallback(window.location.href);
+        const returnTo = safeReturnTo((u?.state as { returnTo?: string } | undefined)?.returnTo);
+        window.history.replaceState(null, "", returnTo); // drop code and state from the URL
+        if (!u) {
+          set({ status: "signed-out" });
+          return;
+        }
+        user = u; // held in memory only; the UI stays signed out until the API accepts the sign-in
+        // Records auth.sign_in and creates the user and personal org on first sign-in.
+        const r = await api("/v1/auth/sign-in", u.access_token);
+        if (!r.ok) {
+          user = null;
+          await mgr.removeUser();
+          set({
+            status: "signed-out",
+            notice:
+              r.status === 403 ? "Verify your email address, then sign in again." : "Sign-in was rejected. Try again.",
+          });
+          return;
+        }
+        adopt(u);
+      } catch {
+        user = null;
+        window.history.replaceState(null, "", "/");
+        set({ status: "signed-out", notice: "Sign-in failed. Try again." });
+      }
+    },
+    async signIn(provider) {
+      const hint = host ? COGNITO_IDPS[provider] : IDP_HINTS[provider];
+      await mgr.redirectToSignin({
+        state: { returnTo: safeReturnTo(window.location.pathname + window.location.search + window.location.hash) },
+        extraQueryParams: hint ? { [host ? "identity_provider" : "kc_idp_hint"]: hint } : undefined,
+      });
+    },
+    async signOut() {
+      const u = user;
+      user = null;
+      set({ status: "signed-out" });
+      if (!u) return;
+      try {
+        await api("/v1/auth/sign-out", u.access_token);
+      } catch {
+        /* the audit marker is best effort */
+      }
+      await mgr.removeUser();
+      // Cognito's /logout wants client_id and logout_uri instead of the OIDC post_logout params.
+      await mgr.redirectToSignout({
+        id_token_hint: u.id_token,
+        extraQueryParams: host ? { client_id: cfg.clientId, logout_uri: cfg.redirectUri } : undefined,
+      });
+    },
+    token: () => (user && !user.expired ? user.access_token : undefined),
+    getState: () => state,
+    subscribe(fn) {
+      subs.add(fn);
+      return () => {
+        subs.delete(fn);
+      };
+    },
+  };
+  current = service;
+  return service;
 }
