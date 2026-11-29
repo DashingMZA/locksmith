@@ -78,7 +78,10 @@ export const AgentSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
 });
-export const AgentEnrollmentSchema = z.object({ agent: AgentSchema, enrollment_secret: z.string().meta({ readOnly: true }) });
+export const AgentEnrollmentSchema = z.object({
+  agent: AgentSchema,
+  enrollment_secret: z.string().meta({ readOnly: true }),
+});
 const GrantScopeSchema = z.object({
   actions: z.array(z.string()).optional(),
   resources: z.array(z.string()).optional(),
