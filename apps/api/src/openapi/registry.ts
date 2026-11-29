@@ -162,8 +162,8 @@ export const auditRoutes: RouteDef[] = [
 ];
 
 /**
- * Secret metadata routes (task 6.5 slice): held to the frozen contract by `secrets.contract.test.ts`; not in `routes`
- * until the flip. `POST .../versions` seals a value, so it stays on the Rust core and is not listed here.
+ * Secret metadata routes (task 6.5): held to the frozen contract by `secrets.contract.test.ts` and owned by nest in the
+ * route table. `POST .../versions` seals a value, so it stays on the Rust core and is not listed here.
  */
 const secretsPath = `${envPath}/{environment_id}/secrets`;
 export const secretRoutes: RouteDef[] = [
@@ -207,3 +207,4 @@ export const secretRoutes: RouteDef[] = [
     responses: { 200: SecretVersionListSchema, ...E(401, 403, 404, 503) },
   }),
 ];
+routes.push(...secretRoutes);
