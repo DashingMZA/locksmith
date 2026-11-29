@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { ProblemException } from "../../platform/problem/problem.js";
+import { ProblemException } from "../../platform/problem.js";
 import { GRANT_AUDIT, type GrantAudit } from "./grant-audit.js";
 import { TenantService } from "../../tenant/tenant.service.js";
 import type { z } from "zod";
@@ -20,7 +20,7 @@ const iso = (d: Date | null): string | undefined => (d ? d.toISOString() : undef
 export class OauthConnectionsService {
   constructor(
     @Inject(TenantService) private readonly tenant: TenantService,
-    @Inject(GRANT_AUDIT) private readonly audit: GrantAudit | null,
+    @Inject(GRANT_AUDIT) private readonly audit: GrantAudit,
   ) {}
 
   providers(orgId: string): Promise<Provider[]> {
@@ -97,7 +97,6 @@ export class OauthConnectionsService {
    * and the call is a 503, so a grant never exists without its ledger entry.
    */
   async createGrant(orgId: string, userId: string, input: NewGrant): Promise<Grant> {
-    if (!this.audit) throw new ProblemException("unavailable");
     const expires = input.expires_at ? new Date(input.expires_at) : null;
     if (expires && expires.getTime() <= Date.now()) throw new ProblemException("validation");
     const grant = await this.tenant.run(orgId, async (tx) => {
@@ -120,7 +119,13 @@ export class OauthConnectionsService {
       if (dup) throw new ProblemException("conflict");
       const row = await tx
         .insertInto("oauth_connection_grants")
-        .values({ org_id: orgId, agent_id: input.agent_id, connection_id: input.connection_id, expires_at: expires, created_by: userId })
+        .values({
+          org_id: orgId,
+          agent_id: input.agent_id,
+          connection_id: input.connection_id,
+          expires_at: expires,
+          created_by: userId,
+        })
         .returning(["id", "agent_id", "connection_id", "created_at", "expires_at"])
         .executeTakeFirstOrThrow();
       return toGrant({ ...row, provider: conn.provider });
@@ -137,7 +142,9 @@ export class OauthConnectionsService {
         expiresAt: expires ? Math.floor(expires.getTime() / 1000) : undefined,
       });
     } catch {
-      await this.tenant.run(orgId, (tx) => tx.deleteFrom("oauth_connection_grants").where("id", "=", grant.id).execute());
+      await this.tenant.run(orgId, (tx) =>
+        tx.deleteFrom("oauth_connection_grants").where("id", "=", grant.id).execute(),
+      );
       throw new ProblemException("unavailable");
     }
     return grant;
@@ -145,8 +152,6 @@ export class OauthConnectionsService {
 
   /** Append first, then delete: a revoked grant always has its ledger entry (a failed append leaves the grant). */
   async revokeGrant(orgId: string, userId: string, grantId: string): Promise<void> {
-    if (!this.audit) throw new ProblemException("unavailable");
-    const audit = this.audit;
     const grant = await this.tenant.run(orgId, (tx) =>
       tx
         .selectFrom("oauth_connection_grants as g")
@@ -160,7 +165,7 @@ export class OauthConnectionsService {
     );
     if (!grant) throw new ProblemException("not-found");
     try {
-      await audit.append({
+      await this.audit.append({
         orgId,
         kind: "revoked",
         userId,

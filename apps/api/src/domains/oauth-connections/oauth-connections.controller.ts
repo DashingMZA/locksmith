@@ -1,15 +1,20 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, UseGuards } from "@nestjs/common";
 import type { Request } from "express";
-import type { HumanIdentity } from "../../platform/auth/token-verifier.js";
-import { ProblemException } from "../../platform/problem/problem.js";
-import { UsersService } from "../../platform/session/users.service.js";
+import { AuthGuard } from "../../auth/auth.guard.js";
+import type { HumanIdentity } from "../../auth/human-auth.js";
+import { ProblemException } from "../../platform/problem.js";
+import { UsersService } from "../../users/users.service.js";
 import { grantIdParams, newGrant } from "./schemas.js";
 import { OauthConnectionsService } from "./oauth-connections.service.js";
 
 type RequestWithIdentity = Request & { identity?: HumanIdentity };
 
-/** Both routes need a verified human bearer token (the global AuthGuard) and answer metadata only. */
+/**
+ * Every route needs a verified human bearer token (`AuthGuard`; never the dev org header, since a
+ * connection belongs to a person) and answers metadata only. The org and user come from `UsersService`.
+ */
 @Controller("v1/oauth")
+@UseGuards(AuthGuard)
 export class OauthConnectionsController {
   constructor(
     @Inject(UsersService) private readonly users: UsersService,

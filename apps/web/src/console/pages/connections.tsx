@@ -38,7 +38,7 @@ const WHY: Record<string, string> = {
 };
 
 /** What to tell the person about a failed call: a 403 is a permission problem, everything else a retry. */
-export function problem(e: unknown): { forbidden: boolean; text: string } {
+function problem(e: unknown): { forbidden: boolean; text: string } {
   if (e instanceof OAuthError) {
     if (e.status === 403 && !e.slug) return { forbidden: true, text: "You do not have access to connections." };
     return { forbidden: false, text: (e.slug && WHY[e.slug]) || "Something went wrong. Try again." };

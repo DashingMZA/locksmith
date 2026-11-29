@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { CoreGrantAudit } from "./grant-audit.js";
+import { ServiceUnavailableException } from "@nestjs/common";
+import { describe, expect, it } from "vitest";
+import type { AdminAuditEvent, AuditSink } from "../../audit/audit-sink.js";
+import { LedgerGrantAudit } from "./grant-audit.js";
 
 const base = {
   orgId: "11111111-1111-4111-8111-111111111111",
@@ -10,34 +12,55 @@ const base = {
   provider: "slack",
 };
 
-afterEach(() => vi.unstubAllGlobals());
+function recordingSink(fail = false): AuditSink & { events: AdminAuditEvent[] } {
+  const events: AdminAuditEvent[] = [];
+  return {
+    events,
+    async append() {
+      throw new Error("not an auth event");
+    },
+    async appendAdmin(e) {
+      if (fail) throw new ServiceUnavailableException();
+      events.push(e);
+    },
+  };
+}
 
-describe("CoreGrantAudit", () => {
-  it("posts the exact wire body and headers, expires_at in Unix seconds on created", async () => {
-    const fetchMock = vi.fn(async () => new Response("{}", { status: 201 }));
-    vi.stubGlobal("fetch", fetchMock);
-    const sink = new CoreGrantAudit("http://core.test/", "svc-token");
-    await sink.append({ ...base, kind: "created", expiresAt: 1_900_000_000 });
-    await sink.append({ ...base, kind: "revoked" });
-    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
-    expect(calls[0]![0]).toBe("http://core.test/internal/v1/audit/oauth-grant-events");
-    expect(calls[0]![1].headers).toMatchObject({ authorization: "Bearer svc-token", "x-locksmith-org": base.orgId });
-    expect(JSON.parse(calls[0]![1].body as string)).toEqual({
-      kind: "created",
-      user_id: base.userId,
-      grant_id: base.grantId,
-      connection_id: base.connectionId,
-      agent_id: base.agentId,
-      provider: "slack",
-      expires_at: 1_900_000_000,
-    });
-    expect(Object.keys(JSON.parse(calls[1]![1].body as string))).not.toContain("expires_at");
+describe("LedgerGrantAudit", () => {
+  it("appends the control plane's oauth grant events: user actor, grant target, expires_at on created only", async () => {
+    const sink = recordingSink();
+    const audit = new LedgerGrantAudit(sink);
+    await audit.append({ ...base, kind: "created", expiresAt: 1_900_000_000 });
+    await audit.append({ ...base, kind: "revoked", expiresAt: 1_900_000_000 });
+    expect(sink.events).toEqual([
+      {
+        kind: "oauth.grant_created",
+        orgId: base.orgId,
+        actor: { type: "user", id: base.userId },
+        target: { type: "grant", id: base.grantId },
+        attrs: {
+          connection_id: base.connectionId,
+          agent_id: base.agentId,
+          provider: "slack",
+          expires_at: 1_900_000_000,
+        },
+      },
+      {
+        kind: "oauth.grant_revoked",
+        orgId: base.orgId,
+        actor: { type: "user", id: base.userId },
+        target: { type: "grant", id: base.grantId },
+        attrs: { connection_id: base.connectionId, agent_id: base.agentId, provider: "slack" },
+      },
+    ]);
   });
 
-  it("throws a static error on a rejection and on an unreachable core", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("secret-body", { status: 500 })));
-    await expect(new CoreGrantAudit("http://c", "t").append({ ...base, kind: "revoked" })).rejects.toThrow("grant audit rejected");
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("boom t"); }));
-    await expect(new CoreGrantAudit("http://c", "t").append({ ...base, kind: "revoked" })).rejects.toThrow("grant audit unreachable");
+  it("omits expires_at when the grant does not expire, and fails when the sink does", async () => {
+    const sink = recordingSink();
+    await new LedgerGrantAudit(sink).append({ ...base, kind: "created" });
+    expect(Object.keys(sink.events[0]!.attrs)).not.toContain("expires_at");
+    await expect(new LedgerGrantAudit(recordingSink(true)).append({ ...base, kind: "revoked" })).rejects.toThrow(
+      ServiceUnavailableException,
+    );
   });
 });

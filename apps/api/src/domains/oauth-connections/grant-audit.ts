@@ -1,3 +1,6 @@
+import { Inject, Injectable } from "@nestjs/common";
+import { AUDIT_SINK, type AuditSink } from "../../audit/audit-sink.js";
+
 /** Appends `oauth.grant_created` / `oauth.grant_revoked` to the org ledger through the Rust core (C1-1). */
 export type GrantAuditInput = {
   orgId: string;
@@ -18,46 +21,29 @@ export abstract class GrantAudit {
 
 export const GRANT_AUDIT = Symbol("GRANT_AUDIT");
 
-const TIMEOUT_MS = 5_000;
-
-/** `POST /internal/v1/audit/oauth-grant-events`: service token plus `X-Locksmith-Org`; ids and provider only. */
-export class CoreGrantAudit extends GrantAudit {
-  private readonly url: string;
-
-  constructor(
-    baseUrl: string,
-    private readonly token: string,
-  ) {
+/**
+ * Through the API's audit sink (the Rust core's `POST /v1/audit/events`, fail closed): the same event
+ * as the control plane's `audit::oauth_grant_created` / `oauth_grant_revoked`. The user is the actor,
+ * the grant the target; ids, the provider id and the expiry only, never a token, code or secret.
+ */
+@Injectable()
+export class LedgerGrantAudit extends GrantAudit {
+  constructor(@Inject(AUDIT_SINK) private readonly sink: AuditSink) {
     super();
-    this.url = `${baseUrl.replace(/\/+$/, "")}/internal/v1/audit/oauth-grant-events`;
   }
 
   async append(e: GrantAuditInput): Promise<void> {
-    const body = {
-      kind: e.kind,
-      user_id: e.userId,
-      grant_id: e.grantId,
-      connection_id: e.connectionId,
-      agent_id: e.agentId,
-      provider: e.provider,
-      ...(e.expiresAt === undefined ? {} : { expires_at: e.expiresAt }),
-    };
-    let res: Response;
-    try {
-      res = await fetch(this.url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${this.token}`,
-          "x-locksmith-org": e.orgId,
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch {
-      throw new Error("grant audit unreachable");
-    }
-    await res.body?.cancel().catch(() => {});
-    if (!res.ok) throw new Error("grant audit rejected");
+    await this.sink.appendAdmin({
+      kind: e.kind === "created" ? "oauth.grant_created" : "oauth.grant_revoked",
+      orgId: e.orgId,
+      actor: { type: "user", id: e.userId },
+      target: { type: "grant", id: e.grantId },
+      attrs: {
+        connection_id: e.connectionId,
+        agent_id: e.agentId,
+        provider: e.provider,
+        ...(e.kind === "created" && e.expiresAt !== undefined ? { expires_at: e.expiresAt } : {}),
+      },
+    });
   }
 }

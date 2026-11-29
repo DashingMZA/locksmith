@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ConfigModule } from "@nestjs/config";
 import { type INestApplication } from "@nestjs/common";
-import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { APP_FILTER } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
 import pg from "pg";
 import request from "supertest";
@@ -11,11 +11,11 @@ import { GenericContainer, Wait, type StartedTestContainer } from "testcontainer
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DbModule } from "../../db/db.module.js";
 import { TenantModule } from "../../tenant/tenant.module.js";
-import { AuthGuard, TOKEN_VERIFIER } from "../../platform/auth/auth.guard.js";
-import { TokenRefused, type HumanIdentity } from "../../platform/auth/token-verifier.js";
-import { ProblemFilter } from "../../platform/problem/problem.filter.js";
-import { AUDIT_SINK } from "../../platform/session/audit-sink.js";
-import { UsersService } from "../../platform/session/users.service.js";
+import { AUDIT_SINK, FailClosedAuditSink } from "../../audit/audit-sink.js";
+import { AuthGuard, HUMAN_AUTH } from "../../auth/auth.guard.js";
+import { Refused, type HumanIdentity } from "../../auth/human-auth.js";
+import { ProblemFilter } from "../../platform/problem.js";
+import { UsersService } from "../../users/users.service.js";
 import { GRANT_AUDIT, type GrantAudit, type GrantAuditInput } from "./grant-audit.js";
 import { OauthConnectionsController } from "./oauth-connections.controller.js";
 import { OauthConnectionsService } from "./oauth-connections.service.js";
@@ -34,13 +34,13 @@ let app: INestApplication;
 const identities = new Map<string, HumanIdentity>();
 function login(email: string, subject: string): string {
   const token = `fake-bearer-${subject}`;
-  identities.set(token, { issuer: ISSUER, subject, email, emailVerified: true, clientId: null, authTime: null });
+  identities.set(token, { issuer: ISSUER, subject, email, emailVerified: true });
   return token;
 }
 const stubVerifier = {
   async verify(token: string): Promise<HumanIdentity> {
     const id = identities.get(token);
-    if (!id) throw new TokenRefused("invalid");
+    if (!id) throw new Refused("invalid");
     return id;
   },
 };
@@ -82,7 +82,9 @@ beforeAll(async () => {
   appUrl = `postgres://locksmith_app:locksmith-app-dev-only@${hostPort}/postgres`;
   admin = new pg.Client({ connectionString: `postgres://postgres:${ADMIN_PASSWORD}@${hostPort}/postgres` });
   await admin.connect();
-  const files = readdirSync(MIGRATION_DIR).filter((f) => f.endsWith(".sql")).sort();
+  const files = readdirSync(MIGRATION_DIR)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
   for (const f of files) await admin.query(readFileSync(fileURLToPath(new URL(f, MIGRATION_DIR)), "utf8"));
 
   const mod = await Test.createTestingModule({
@@ -95,10 +97,11 @@ beforeAll(async () => {
     providers: [
       UsersService,
       OauthConnectionsService,
-      { provide: AUDIT_SINK, useValue: null },
+      // Users already exist, so `UsersService` appends nothing; the grant ledger is the fake below.
+      { provide: AUDIT_SINK, useClass: FailClosedAuditSink },
       { provide: GRANT_AUDIT, useValue: fakeAudit },
-      { provide: TOKEN_VERIFIER, useValue: stubVerifier },
-      { provide: APP_GUARD, useClass: AuthGuard },
+      { provide: HUMAN_AUTH, useValue: stubVerifier },
+      AuthGuard,
       { provide: APP_FILTER, useClass: ProblemFilter },
     ],
   }).compile();
@@ -205,19 +208,32 @@ describe("token material", () => {
 });
 
 describe("/v1/oauth/connection-grants", () => {
-  const count = async () => (await admin.query("select count(*)::int as n from oauth_connection_grants")).rows[0].n as number;
+  const count = async () =>
+    (await admin.query("select count(*)::int as n from oauth_connection_grants")).rows[0].n as number;
 
   it("creates, lists and revokes a grant on the caller's own connection, with a ledger event each", async () => {
     events.length = 0;
-    const made = await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(201);
+    const made = await send("post", "/v1/oauth/connection-grants", alice, {
+      agent_id: agentId,
+      connection_id: aliceConn,
+    }).expect(201);
     expect(made.body).toMatchObject({ agent_id: agentId, connection_id: aliceConn, provider: "slack" });
     expect(events).toEqual([
-      expect.objectContaining({ kind: "created", userId: aliceId, grantId: made.body.id, connectionId: aliceConn, agentId, provider: "slack" }),
+      expect.objectContaining({
+        kind: "created",
+        userId: aliceId,
+        grantId: made.body.id,
+        connectionId: aliceConn,
+        agentId,
+        provider: "slack",
+      }),
     ]);
     const list = await get("/v1/oauth/connection-grants", alice).expect(200);
     expect(list.body.items).toHaveLength(1);
     expect((await get("/v1/oauth/connection-grants", bob).expect(200)).body.items).toEqual([]);
-    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(409);
+    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(
+      409,
+    );
     await send("delete", `/v1/oauth/connection-grants/${made.body.id}`, bob).expect(404);
     await send("delete", `/v1/oauth/connection-grants/${made.body.id}`, alice).expect(204);
     expect(events.at(-1)).toMatchObject({ kind: "revoked", grantId: made.body.id });
@@ -227,7 +243,11 @@ describe("/v1/oauth/connection-grants", () => {
   it("passes a future expiry to the ledger in Unix seconds", async () => {
     events.length = 0;
     const at = new Date(Date.now() + 3_600_000);
-    const made = await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn, expires_at: at.toISOString() }).expect(201);
+    const made = await send("post", "/v1/oauth/connection-grants", alice, {
+      agent_id: agentId,
+      connection_id: aliceConn,
+      expires_at: at.toISOString(),
+    }).expect(201);
     expect(events[0]!.expiresAt).toBe(Math.floor(at.getTime() / 1000));
     expect(made.body.expires_at).toBe(at.toISOString());
     await send("delete", `/v1/oauth/connection-grants/${made.body.id}`, alice).expect(204);
@@ -235,18 +255,34 @@ describe("/v1/oauth/connection-grants", () => {
 
   it("refuses another person's connection, an unknown agent, a past expiry and unknown fields", async () => {
     await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: bobConn }).expect(404);
-    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: "00000000-0000-4000-8000-000000000000", connection_id: aliceConn }).expect(404);
-    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn, expires_at: "2020-01-01T00:00:00Z" }).expect(400);
-    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn, extra: 1 }).expect(400);
+    await send("post", "/v1/oauth/connection-grants", alice, {
+      agent_id: "00000000-0000-4000-8000-000000000000",
+      connection_id: aliceConn,
+    }).expect(404);
+    await send("post", "/v1/oauth/connection-grants", alice, {
+      agent_id: agentId,
+      connection_id: aliceConn,
+      expires_at: "2020-01-01T00:00:00Z",
+    }).expect(400);
+    await send("post", "/v1/oauth/connection-grants", alice, {
+      agent_id: agentId,
+      connection_id: aliceConn,
+      extra: 1,
+    }).expect(400);
     expect(await count()).toBe(0);
   });
 
   it("fails closed: no ledger entry means no grant on create and the grant stays on revoke", async () => {
     auditFails = true;
-    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(503);
+    await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(
+      503,
+    );
     expect(await count()).toBe(0);
     auditFails = false;
-    const made = await send("post", "/v1/oauth/connection-grants", alice, { agent_id: agentId, connection_id: aliceConn }).expect(201);
+    const made = await send("post", "/v1/oauth/connection-grants", alice, {
+      agent_id: agentId,
+      connection_id: aliceConn,
+    }).expect(201);
     auditFails = true;
     await send("delete", `/v1/oauth/connection-grants/${made.body.id}`, alice).expect(503);
     expect(await count()).toBe(1);
