@@ -117,6 +117,25 @@ pub mod kind {
     pub const AUTH_VERIFY_FAILED: Code = Code::new("auth.verify_failed");
     /// A first sign-in created the user's personal org.
     pub const ORG_PERSONAL_CREATED: Code = Code::new("org.personal_created");
+    /// A signed-in user created a team org and became its owner (T6).
+    pub const ORG_CREATED: Code = Code::new("org.created");
+    /// An owner or admin renamed the org (T6). The name itself is not recorded.
+    pub const ORG_RENAMED: Code = Code::new("org.renamed");
+    /// An owner deleted the org (T6).
+    pub const ORG_DELETED: Code = Code::new("org.deleted");
+    /// An owner or admin invited an email address (T6). Records the invite id and role, never
+    /// the token, the link or the address.
+    pub const MEMBER_INVITED: Code = Code::new("member.invited");
+    /// A verified user accepted an invite and joined the org (T6).
+    pub const INVITE_ACCEPTED: Code = Code::new("invite.accepted");
+    /// An open invite was revoked (T6).
+    pub const INVITE_REVOKED: Code = Code::new("invite.revoked");
+    /// A member's role changed (T6).
+    pub const MEMBER_ROLE_CHANGED: Code = Code::new("member.role_changed");
+    /// A member was removed by an owner or admin (T6).
+    pub const MEMBER_REMOVED: Code = Code::new("member.removed");
+    /// A member left the org themselves (T6).
+    pub const MEMBER_LEFT: Code = Code::new("member.left");
     /// A remote MCP tool call (allowed, refused or failed). Records the layer, the tool name and
     /// the outcome only, never the call's arguments or result.
     pub const MCP_CALL: Code = Code::new("mcp.call");
@@ -162,6 +181,15 @@ pub mod kind {
         AUTH_SIGN_OUT,
         AUTH_VERIFY_FAILED,
         ORG_PERSONAL_CREATED,
+        ORG_CREATED,
+        ORG_RENAMED,
+        ORG_DELETED,
+        MEMBER_INVITED,
+        INVITE_ACCEPTED,
+        INVITE_REVOKED,
+        MEMBER_ROLE_CHANGED,
+        MEMBER_REMOVED,
+        MEMBER_LEFT,
         MCP_CALL,
         MCP_UPSTREAM_CALL,
         MCP_UPSTREAM_OUTCOME,
@@ -238,6 +266,12 @@ pub mod attr {
     /// The `name=value` pairs of the verified external-token claims a workload identity policy
     /// names (a [`Text`](super::Text)); nothing else from the token.
     pub const CLAIMS: Code = Code::new("claims");
+    /// The user a member event is about (T6).
+    pub const MEMBER_ID: Code = Code::new("member_id");
+    /// The id of an invite (never its token).
+    pub const INVITE_ID: Code = Code::new("invite_id");
+    /// A member role (`owner`, `admin`, `member`).
+    pub const ROLE: Code = Code::new("role");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -265,6 +299,9 @@ pub mod attr {
         UPSTREAM,
         DECISION,
         CLAIMS,
+        MEMBER_ID,
+        INVITE_ID,
+        ROLE,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
