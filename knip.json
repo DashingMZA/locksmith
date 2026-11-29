@@ -6,25 +6,13 @@
       "project": []
     },
     "apps/web": {
-      "entry": [
-        "src/console/main.tsx",
-        "src/**/*.test.{ts,tsx}"
-      ],
       "project": [
         "src/**/*.{ts,tsx}"
-      ],
-      "ignoreDependencies": [
-        "tailwindcss",
-        "tw-animate-css"
       ]
     },
     "apps/desktop": {
       "project": [
         "src/**/*.{ts,tsx}"
-      ],
-      "ignoreDependencies": [
-        "tailwindcss",
-        "tw-animate-css"
       ]
     },
     "packages/control-plane-client": {
@@ -94,9 +82,7 @@
         "src/db/types.ts"
       ],
       "ignoreDependencies": [
-        "kysely-codegen",
-        "@nestjs/platform-express",
-        "pino-http"
+        "kysely-codegen"
       ]
     },
     "design-system/ui": {
@@ -110,8 +96,6 @@
         "*.mjs"
       ],
       "ignoreDependencies": [
-        "@fontsource/azeret-mono",
-        "@fontsource/chakra-petch",
         "tailwindcss",
         "tw-animate-css"
       ]
@@ -121,18 +105,12 @@
         "src/**/*.{ts,tsx}",
         "*.mjs"
       ],
-      "ignoreDependencies": [
-        "tailwindcss",
-        "tw-animate-css"
-      ],
       "entry": [
-        "src/**/*.test.tsx",
-        "src/setup.ts"
+        "src/**/*.test.tsx"
       ]
     },
     "design-system/mcp": {
       "entry": [
-        "server.mjs",
         "*.test.mjs"
       ],
       "project": [
