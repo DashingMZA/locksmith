@@ -8,7 +8,6 @@ import { Loader } from "@locksmith-hq/ui/loader";
 import {
   OAuthError,
   parseCallback,
-  sampleConnectionsApi,
   type CallbackResult,
   type ConnectionGrantSummary,
   type ConnectionsApi,
@@ -18,11 +17,9 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { Dropdown, Option } from "../../Dropdown";
 import { agents } from "../data";
+import { consoleConnectionsApi } from "../connections-api";
 import { Empty, Head, type PageProps } from "../kit";
 import "../settings.css";
-
-/** The console runs on sample data until the API is wired in; a build with real endpoints passes its own. */
-const sample = sampleConnectionsApi();
 
 const WHY: Record<string, string> = {
   unknown_provider: "That provider is not available here.",
@@ -285,7 +282,7 @@ export function ConnectionsView({
 
 /** "Use my connection" on the Grants page: let one of your agents use one of your connected accounts. */
 export function UseMyConnection({
-  api = sample,
+  api,
   say,
   onClose,
 }: {
@@ -293,7 +290,9 @@ export function UseMyConnection({
   say: (note: string) => void;
   onClose: () => void;
 }) {
-  const [st, load] = useConnections(api);
+  const [fallback] = useState(() => api ?? consoleConnectionsApi());
+  const use = api ?? fallback;
+  const [st, load] = useConnections(use);
   const [agent, setAgent] = useState(agents[0]?.name ?? "");
   const [conn, setConn] = useState("");
   const [fail, setFail] = useState<string | null>(null);
@@ -305,7 +304,7 @@ export function UseMyConnection({
     e.preventDefault();
     setFail(null);
     try {
-      const g = await api.createGrant({ agent_id: agent, connection_id: pick });
+      const g = await use.createGrant({ agent_id: agent, connection_id: pick });
       setGiven((x) => [...x, g]);
       say(`${agent} can now use your ${nameOf(st.s === "ready" ? st.providers : [], g.provider)} connection`);
       onClose();
@@ -377,6 +376,7 @@ export function UseMyConnection({
 /** The page at `#/settings/connections`. The provider redirects back with `?flow=...&result=...`. */
 export function Connections({ say }: PageProps) {
   const [callback] = useState(() => parseCallback(location.hash.split("?")[1] ?? ""));
+  const [api] = useState(() => consoleConnectionsApi());
   const returnTo = `${location.origin}${location.pathname}#/settings/connections`;
-  return <ConnectionsView api={sample} returnTo={returnTo} callback={callback} say={say} />;
+  return <ConnectionsView api={api} returnTo={returnTo} callback={callback} say={say} />;
 }
