@@ -9,6 +9,7 @@ import { UsersService } from "./users.service.js";
 
 @Module({
   controllers: [SessionController],
+  exports: [UsersService],
   providers: [
     UsersService,
     SessionService,

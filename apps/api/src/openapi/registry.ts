@@ -1,3 +1,4 @@
+import { connectionList, providerList } from "../domains/oauth-connections/schemas.js";
 import { defineRoute, type RouteDef } from "./build.js";
 
 // Error responses are `application/problem+json` in the frozen document, which the comparison
@@ -10,4 +11,9 @@ const authRoute = (path: string) =>
  * that flips its path to `nest` in `apps/api/route-table.json`; `openapi.contract.test.ts` then holds the
  * generated operation to the frozen `services/control-plane/openapi.json`.
  */
-export const routes: RouteDef[] = [authRoute("/v1/auth/sign-in"), authRoute("/v1/auth/sign-out")];
+export const routes: RouteDef[] = [
+  authRoute("/v1/auth/sign-in"),
+  authRoute("/v1/auth/sign-out"),
+  defineRoute({ method: "GET", path: "/v1/oauth/providers", responses: { 200: providerList, 401: null, 403: null } }),
+  defineRoute({ method: "GET", path: "/v1/oauth/connections", responses: { 200: connectionList, 401: null, 403: null } }),
+];

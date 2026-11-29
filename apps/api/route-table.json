@@ -38,16 +38,6 @@
     },
     {
       "method": "POST",
-      "path": "/internal/v1/mcp/upstream-calls",
-      "owner": "rust"
-    },
-    {
-      "method": "POST",
-      "path": "/internal/v1/audit/human-events",
-      "owner": "rust"
-    },
-    {
-      "method": "POST",
       "path": "/internal/v1/mcp/agent-clients",
       "owner": "rust"
     },
@@ -59,6 +49,11 @@
     {
       "method": "GET",
       "path": "/internal/v1/mcp/revoked-agent-clients",
+      "owner": "rust"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/v1/mcp/upstream-calls",
       "owner": "rust"
     },
     {
@@ -160,6 +155,16 @@
       "method": "PUT",
       "path": "/v1/mcp/tools/{layer}/{tool}",
       "owner": "rust"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/oauth/connections",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/oauth/providers",
+      "owner": "nest"
     },
     {
       "method": "POST",

@@ -148,6 +148,65 @@ export interface McpToolSettings {
   updated_at: Generated<Timestamp>;
 }
 
+export interface OauthConnectionGrants {
+  agent_id: string;
+  connection_id: string;
+  created_at: Generated<Timestamp>;
+  created_by: string;
+  expires_at: Timestamp | null;
+  id: Generated<string>;
+  org_id: string;
+}
+
+export interface OauthConnections {
+  account_id: string;
+  account_login: Generated<string>;
+  connected_at: Generated<Timestamp>;
+  expires_at: Timestamp | null;
+  generation: Generated<number>;
+  id: Generated<string>;
+  last_error_code: string | null;
+  last_refreshed_at: Timestamp | null;
+  org_id: string;
+  provider: string;
+  scopes: Generated<string[]>;
+  status: string;
+  user_id: string;
+}
+
+export interface OauthFlows {
+  connection_id: string | null;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  org_id: string;
+  provider: string;
+  return_to: string;
+  sealed_verifier: Buffer;
+  state_hash: Buffer;
+  status: string;
+  user_id: string;
+}
+
+export interface OauthProviders {
+  connect_url: string;
+  name: string;
+  org_id: string;
+  provider: string;
+  revoke_supported: boolean;
+  scopes: Generated<string[]>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface OauthTokenMaterial {
+  ciphertext: Buffer;
+  connection_id: string;
+  generation: number;
+  key_id: string;
+  org_id: string;
+  wrapped_dek: Buffer;
+}
+
 export interface Orgs {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -223,6 +282,11 @@ export interface DB {
   gateway_bindings: GatewayBindings;
   mcp_clients: McpClients;
   mcp_tool_settings: McpToolSettings;
+  oauth_connection_grants: OauthConnectionGrants;
+  oauth_connections: OauthConnections;
+  oauth_flows: OauthFlows;
+  oauth_providers: OauthProviders;
+  oauth_token_material: OauthTokenMaterial;
   orgs: Orgs;
   projects: Projects;
   secret_versions: SecretVersions;
