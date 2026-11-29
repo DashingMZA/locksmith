@@ -73,15 +73,15 @@ function Machines({ project, say }: PageProps) {
         </span>
       </div>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Add machine">
             <h2>Add a machine</h2>
-            <div className="add share">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus autoComplete="off" spellCheck={false} placeholder="release-job" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Proves who it is with
                 <Dropdown value={kind} onChange={(e) => setKind(e as Kind)}>
                   <Option>GitHub Actions</Option>
@@ -90,7 +90,7 @@ function Machines({ project, say }: PageProps) {
                 </Dropdown>
               </Label>
               {kind !== "Token" && (
-                <Label className="field">
+                <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                   {kind === "Kubernetes" ? "Service account" : "Repository"}
                   <Input
                     key={kind}
@@ -102,16 +102,18 @@ function Machines({ project, say }: PageProps) {
                 </Label>
               )}
               {kind === "GitHub Actions" && (
-                <Label className="field">
+                <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                   Branch
                   <Input name="branch" autoComplete="off" placeholder="main" />
                 </Label>
               )}
               <fieldset className="ac-fs">
-                <legend className="field ac-leg">May read</legend>
-                <div className="inline-form">
+                <legend className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full ac-leg">
+                  May read
+                </legend>
+                <div className="flex flex-wrap items-center gap-2">
                   {a.envs.map((e) => (
-                    <label key={e} className="inline-form ac-chk">
+                    <label key={e} className="flex flex-wrap items-center gap-2 ac-chk">
                       <Checkbox name="env" value={e} defaultChecked={e !== a.prod} />
                       {e}
                     </label>
@@ -132,7 +134,10 @@ function Machines({ project, say }: PageProps) {
         </Card>
       )}
       {once && (
-        <Card className="panel once" role="status">
+        <Card
+          className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+          role="status"
+        >
           <h2>Copy the token for {once} now</h2>
           <p>It is shown once and cannot be retrieved again. Store it only in the machine's own secret store.</p>
           <code className="block">lsm_sample_not_real</code>
@@ -169,18 +174,18 @@ function Machines({ project, say }: PageProps) {
                       </Badge>
                     )}
                     <br />
-                    <span className="muted small">
+                    <span className="text-muted-foreground small">
                       {m.cond.map(([k, v]) => `${k} ${v}`).join(", ") || `Token ending ${m.tail}`}. {HOW[m.kind]}.
                     </span>
                   </TableCell>
                   <TableCell className="mono">{m.envs.join(", ")}</TableCell>
-                  <TableCell className={m.last === null ? "muted" : undefined}>
+                  <TableCell className={m.last === null ? "text-muted-foreground" : undefined}>
                     {m.last === null ? "Not yet" : ago(m.last)}
                   </TableCell>
                   <TableCell className="num nowrap">
                     {ask === m.name ? (
                       <>
-                        <span className="muted small">Its next request fails.</span>{" "}
+                        <span className="text-muted-foreground small">Its next request fails.</span>{" "}
                         <Button
                           variant="destructive"
                           size="sm"

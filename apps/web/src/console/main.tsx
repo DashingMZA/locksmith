@@ -4,7 +4,6 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../app.css";
 import "./kit-compat.css";
-import "./legacy.css";
 import "./console.css";
 import { Console } from "./Console";
 

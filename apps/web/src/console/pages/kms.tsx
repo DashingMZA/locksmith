@@ -426,7 +426,7 @@ function Row({ title, about, children }: { title: string; about: string; childre
         <b>{title}</b>
         <p>{about}</p>
       </div>
-      <div className="set-ctl">{children}</div>
+      <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
     </div>
   );
 }
@@ -462,19 +462,19 @@ function LogTable({ rows, kms }: { rows: Entry[]; kms: Kms }) {
         <TableBody>
           {rows.map((r, i) => (
             <TableRow key={`${r.at}-${i}`}>
-              <TableCell className="muted">{ago(r.at)}</TableCell>
+              <TableCell className="text-muted-foreground">{ago(r.at)}</TableCell>
               <TableCell>{r.kind === "op" ? kms.clientLink(r.client) : "You"}</TableCell>
               <TableCell>{r.kind === "op" ? r.op : r.text}</TableCell>
               <TableCell>
                 {r.key ? (
                   <>
                     {kms.keyLink(r.key)}
-                    {r.ver ? <span className="mono muted"> v{r.ver}</span> : null}
+                    {r.ver ? <span className="mono text-muted-foreground"> v{r.ver}</span> : null}
                   </>
                 ) : r.about ? (
                   kms.clientLink(r.about)
                 ) : (
-                  <span className="muted">Workspace</span>
+                  <span className="text-muted-foreground">Workspace</span>
                 )}
               </TableCell>
               <TableCell>
@@ -520,7 +520,7 @@ function Matrix({ client, kms }: { client: Client; kms: Kms }) {
           <TableRow key={k.id}>
             <TableHead scope="row">
               {kms.keyLink(k.name)}
-              {!k.enabled && <span className="muted"> (disabled)</span>}
+              {!k.enabled && <span className="text-muted-foreground"> (disabled)</span>}
             </TableHead>
             {OPS.map((o) => (
               <TableCell key={o} className="c">
@@ -578,15 +578,15 @@ function Keys({ say, sub }: PageProps) {
         </span>
       </p>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Create key">
             <h2>Create a key</h2>
-            <div className="add share">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus placeholder="order-data" autoComplete="off" spellCheck={false} />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Used for
                 <Dropdown name="use">
                   <Option value="crypt">{USE.crypt} (AES 256)</Option>
@@ -617,8 +617,8 @@ function Keys({ say, sub }: PageProps) {
           </form>
         </Card>
       )}
-      <div className="toolbar">
-        <label className="search">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full">
           <span className="sr-only">Find a key by name</span>
           <Icon name="search" />
           <Input type="search" placeholder="Find a key" value={q} onChange={(x) => setQ(x.target.value)} />
@@ -679,7 +679,7 @@ function Keys({ say, sub }: PageProps) {
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className={kms.keyUsed(k) === null ? "muted" : undefined}>
+                    <TableCell className={kms.keyUsed(k) === null ? "text-muted-foreground" : undefined}>
                       {ago(kms.keyUsed(k))}
                     </TableCell>
                     <TableCell>
@@ -732,7 +732,7 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
         )}
       </div>
 
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Details</h2>
         <dl className="kms-facts">
           <div>
@@ -829,30 +829,34 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
         </Row>
       </Card>
 
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Versions</h2>
-        <p className="muted">
+        <p className="text-muted-foreground">
           New data always uses the current version. Older versions are kept only to{" "}
           {k.use === "crypt" ? "decrypt" : "verify"} what they already protected.
         </p>
-        <ul className="plain">
+        <ul className="m-0 mb-2.5 p-0 list-none">
           {k.versions.map((x, i) => (
-            <li key={x.n}>
+            <li key={x.n} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
               <span className="mono">v{x.n}</span>
-              <span className="muted">created {ago(x.created)}</span>
+              <span className="text-muted-foreground">created {ago(x.created)}</span>
               {i === 0 ? (
                 <span className="kms-cur">Current</span>
               ) : (
-                <span className="muted kms-old">{k.use === "crypt" ? "Decrypt only" : "Verify only"}</span>
+                <span className="text-muted-foreground kms-old">
+                  {k.use === "crypt" ? "Decrypt only" : "Verify only"}
+                </span>
               )}
             </li>
           ))}
         </ul>
       </Card>
 
-      <Card className="panel kms-detail">
+      <Card className="panel kms-detail p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Clients that may use it</h2>
-        <p className="muted">Tick what each client may do. This is the same setting as on the Clients page.</p>
+        <p className="text-muted-foreground">
+          Tick what each client may do. This is the same setting as on the Clients page.
+        </p>
         {kms.clients.length === 0 ? (
           <Empty icon="s_terminal">
             No clients yet. <a href="#/app/keys/clients">Add a client</a> first.
@@ -907,7 +911,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
   /** What would let this refused request through now, as a button, or a word when it already would pass. */
   const fix = (x: Entry) => {
     const k = kms.keyBy(x.key);
-    if (!k || !x.op) return <span className="muted">Key no longer exists</span>;
+    if (!k || !x.op) return <span className="text-muted-foreground">Key no longer exists</span>;
     if (x.why === DISABLED)
       return k.deleteAt ? (
         <Button variant="outline" size="sm" type="button" onClick={() => kms.cancelDelete(k)}>
@@ -938,7 +942,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
         <Crumbs trail={[["Clients", back], [c.name]]} />
         <Head title={c.name} sub={c.about} />
       </div>
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>About</h2>
         <dl className="kms-facts">
           <div>
@@ -955,9 +959,9 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
           </div>
         </dl>
       </Card>
-      <Card className="panel kms-detail">
+      <Card className="panel kms-detail p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>What it may do</h2>
-        <p className="muted">Tick an operation to allow it. This is the same setting as on each key.</p>
+        <p className="text-muted-foreground">Tick an operation to allow it. This is the same setting as on each key.</p>
         <Matrix client={c} kms={kms} />
       </Card>
       <div>
@@ -978,7 +982,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
               <TableBody>
                 {denied.map((x, i) => (
                   <TableRow key={`${x.at}-${i}`}>
-                    <TableCell className="muted">{ago(x.at)}</TableCell>
+                    <TableCell className="text-muted-foreground">{ago(x.at)}</TableCell>
                     <TableCell>
                       {x.op} {kms.keyLink(x.key)}
                     </TableCell>
@@ -996,7 +1000,7 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
           </div>
         )}
       </div>
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Remove client</h2>
         <div className="kms-acts">
           {removing ? (
@@ -1032,7 +1036,9 @@ function ClientDetail({ name, say }: { name: string; say: (n: string) => void })
               >
                 Remove client
               </Button>
-              <span className="muted">Its permissions are deleted. Past activity stays in the log.</span>
+              <span className="text-muted-foreground">
+                Its permissions are deleted. Past activity stays in the log.
+              </span>
             </>
           )}
         </div>
@@ -1068,11 +1074,11 @@ function Clients({ say, sub }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add client">
             <h2>Add a client</h2>
-            <div className="add share">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -1083,7 +1089,7 @@ function Clients({ say, sub }: PageProps) {
                   spellCheck={false}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Kind
                 <Dropdown name="kind">
                   <Option>Service</Option>
@@ -1115,9 +1121,12 @@ function Clients({ say, sub }: PageProps) {
       {kms.clients.length === 0 ? (
         <Empty icon="s_terminal">No clients yet. Add one, then choose which keys it may use.</Empty>
       ) : (
-        <ul className="list">
+        <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
           {kms.clients.map((c) => (
-            <li key={c.name} className="row kms-client">
+            <li
+              key={c.name}
+              className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border kms-client"
+            >
               <div className="row-head">
                 <span className="pic">
                   <Icon name={c.icon} />
@@ -1161,7 +1170,7 @@ function Activity({ say }: PageProps) {
         title="Activity"
         sub="Every encrypt, decrypt, sign and verify request, and every change made in this console."
       />
-      <div className="toolbar">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
         <Sel
           label="Filter by result"
           value={res}
@@ -1172,7 +1181,7 @@ function Activity({ say }: PageProps) {
             ["denied", "Denied"],
           ]}
         />
-        <label className="search push">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full max-[860px]:flex-1 max-[860px]:basis-full">
           <span className="sr-only">Find by key or client</span>
           <Icon name="search" />
           <Input type="search" placeholder="Find a key or client" value={q} onChange={(x) => setQ(x.target.value)} />
@@ -1240,7 +1249,11 @@ function Settings({ say }: PageProps) {
           <p className="lede">Rules that apply to every key in this workspace.</p>
         </div>
       </div>
-      <Card className="panel" role="region" aria-labelledby="kms-keys">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="kms-keys"
+      >
         <h2 id="kms-keys">Keys</h2>
         <Row
           title="Default rotation"
@@ -1265,7 +1278,11 @@ function Settings({ say }: PageProps) {
           />
         </Row>
       </Card>
-      <Card className="panel" role="region" aria-labelledby="kms-root">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="kms-root"
+      >
         <h2 id="kms-root">Root key</h2>
         <Row
           title="Where the root key lives"
