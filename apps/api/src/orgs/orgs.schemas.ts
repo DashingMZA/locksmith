@@ -15,4 +15,12 @@ export const Org = z.object({
 });
 export type Org = z.infer<typeof Org>;
 
+/** T6 decision 6: roles are data. Only member management reads them until T2. */
+export const OrgRole = z.enum(["owner", "admin", "member"]);
+export type OrgRole = z.infer<typeof OrgRole>;
+
+/** One org of `GET /v1/orgs`: `personal` marks the caller's own default org, `role` is the caller's role in it. */
+export const OrgListItem = z.object({ id: z.string(), name: z.string(), personal: z.boolean(), role: OrgRole });
+export type OrgListItem = z.infer<typeof OrgListItem>;
+
 export const OrgParams = z.object({ org_id: z.string() });

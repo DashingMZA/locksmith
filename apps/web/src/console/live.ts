@@ -98,13 +98,14 @@ export function write<T>(
 /** `orgId` is "current" for a signed-in person: the control plane takes the organization from the token. */
 export async function load(client: Client, orgId: string, viewer?: { name: string; email: string }): Promise<void> {
   const api = client;
-  const [org, projects, agents, audit, tools, clients] = await Promise.all([
+  const [org, projects, agents, audit, tools, clients, members] = await Promise.all([
     api.getOrg(orgId),
     api.listProjects(),
     api.listAgents(),
     api.listAuditEvents({ limit: 100 }),
     api.listMcpTools(),
     api.listMcpClients(),
+    api.listMembers(),
   ]);
   const envs = await Promise.all(projects.map((p) => api.listEnvironments(p.id)));
   const grants = (await Promise.all(agents.map((a) => api.listGrants(a.id)))).flat();
@@ -172,9 +173,26 @@ export async function load(client: Client, orgId: string, viewer?: { name: strin
     })),
   );
   put(seed.workspaces, [{ name: org.name, org: true, sub: org.region }]);
-  // shortcut: the API has no members route, so the one member is the viewer (a placeholder with the dev org
-  // header, which names no person), and the role shown is not read from anywhere.
-  put(seed.members, [{ name: viewer?.name || "You", email: viewer?.email ?? "", role: "Owner", team: "", seen: NOW }]);
+  // The viewer first: the console reads the first member as "me". The API names nobody, so a member is shown
+  // by email, and the viewer by the name in their token. With the dev org header nobody is the viewer.
+  const mine = (m: { email?: string | null }) => Boolean(viewer?.email) && m.email === viewer?.email;
+  const people = [...members]
+    .sort((x, y) => Number(mine(y)) - Number(mine(x)))
+    .map((m) => ({
+      name: (mine(m) && viewer?.name) || m.email || "Unknown",
+      email: m.email ?? "",
+      role: m.role[0]!.toUpperCase() + m.role.slice(1),
+      team: "",
+      seen: NOW,
+      joined: secs(m.created_at),
+    }));
+  // An organization with no membership rows yet (created before memberships existed) still needs a viewer.
+  put(
+    seed.members,
+    people.length
+      ? people
+      : [{ name: viewer?.name || "You", email: viewer?.email ?? "", role: "Owner", team: "", seen: NOW }],
+  );
   put(seed.sessions, []);
   put(seed.shares, []);
   put(seed.connections, []);

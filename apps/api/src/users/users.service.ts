@@ -76,6 +76,8 @@ export class UsersService {
         .values({ issuer, subject, email: email ?? null, email_verified: true, personal_org_id: orgId })
         .returning("id")
         .executeTakeFirstOrThrow();
+      // As the 0023 backfill does for older users: every user is an owner of their personal org.
+      await tx.insertInto("memberships").values({ org_id: orgId, user_id: user.id, role: "owner" }).execute();
       if (!linked) {
         await this.audit.append({
           kind: "org.personal_created",
