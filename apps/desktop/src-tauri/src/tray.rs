@@ -156,8 +156,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     let mut shown = glyph(&status);
     let tray = TrayIconBuilder::with_id("main")
         .tooltip("Locksmith")
-        .icon(shown.image()?)
-        .icon_as_template(true)
+        .icon_templated(shown.image()?)
         .menu(&build_menu(&handle, &model(&status, now()))?)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
@@ -170,8 +169,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             let g = glyph(&status);
             if g != shown {
                 if let Ok(img) = g.image() {
-                    let _ = tray.set_icon(Some(img));
-                    let _ = tray.set_icon_as_template(true);
+                    let _ = tray.set_icon_templated(Some(img));
                 }
                 shown = g;
             }
