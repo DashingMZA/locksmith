@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { renderHook } from "@testing-library/react";
 import type { Client } from "@locksmith/control-plane-client";
 import * as seed from "./data";
 import { load } from "./live";
@@ -34,6 +35,45 @@ test("load replaces the sample rows with the control plane's and drops what it c
         },
       ],
     }),
+    listMcpTools: async () => [
+      {
+        layer: "hub",
+        tool: "list_projects",
+        description: "Lists projects.",
+        enabled: false,
+        default_enabled: true,
+        overridden: true,
+      },
+      {
+        layer: "agent",
+        tool: "brand_new",
+        description: "Not in the catalog.",
+        enabled: true,
+        default_enabled: true,
+        overridden: false,
+      },
+    ],
+    listMcpClients: async () => [
+      {
+        id: "c1",
+        client_id: "x",
+        client_name: "Cursor",
+        layer: "hub",
+        principal: "dana",
+        first_seen_at: at,
+        last_seen_at: at,
+      },
+      {
+        id: "c2",
+        client_id: "y",
+        client_name: "Zed",
+        layer: "agent",
+        principal: "ci",
+        first_seen_at: at,
+        last_seen_at: at,
+        revoked_at: at,
+      },
+    ],
   } as unknown as Client;
 
   await load(api, "o1");
@@ -63,4 +103,19 @@ test("load replaces the sample rows with the control plane's and drops what it c
     [],
   ]);
   expect(seed.members).toHaveLength(1);
+
+  const platform = await import("./pages/platform-store");
+  const { useHosts } = await import("./pages/gateway-data");
+  const { result } = renderHook(
+    () => [platform.useTools()[0], platform.useClients()[0], platform.useNotices()[0], useHosts()[0]] as const,
+  );
+  const [toolList, clientList, notices, hosts] = result.current;
+  // The switch comes from the API, the kind from the catalog; the local layer's rows stay.
+  expect(toolList.find((t) => t.id === "hub.list_projects")).toMatchObject({ on: false, kind: "read" });
+  expect(toolList.find((t) => t.id === "agent.brand_new")).toMatchObject({ on: true, kind: "act" });
+  expect(toolList.filter((t) => t.layer !== "local")).toHaveLength(2);
+  expect(toolList.some((t) => t.layer === "local")).toBe(true);
+  // A revoked client is not listed; an app the console does not know reads "Other".
+  expect(clientList).toMatchObject([{ id: "c1", app: "Cursor", as: "dana" }]);
+  expect([notices, hosts]).toEqual([[], []]);
 });

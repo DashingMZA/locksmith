@@ -1,6 +1,6 @@
 // Sample data for the Machines and Approvals pages, one copy per project, so both keep their changes while you move between pages.
 import { createStore, secrets, projects, members, MIN, HOUR, DAY, NOW } from "../kit";
-import { projectMembers } from "../data";
+import { live, projectMembers } from "../data";
 
 const ME = "Tomer Levy"; // organization owner
 export type Kind = "GitHub Actions" | "Kubernetes" | "Token";
@@ -54,6 +54,7 @@ function perProject<T>(seed: (p: string) => T) {
 }
 
 const seedMachines = (project: string): Mach[] => {
+  if (live.on) return [];
   const e = envsOf(project),
     at = (i: number) => e[Math.max(0, Math.min(i < 0 ? e.length + i : i, e.length - 1))]!,
     repo = `acme/${project}`;
@@ -82,6 +83,7 @@ const seedMachines = (project: string): Mach[] => {
 };
 
 const seedReqs = (project: string): Req[] => {
+  if (live.on) return [];
   const e = envsOf(project),
     prod = e.at(-1)!,
     stg = e[Math.max(0, e.length - 2)]!,

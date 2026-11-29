@@ -11,11 +11,13 @@ const secs = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 const put = <T>(into: T[], rows: T[]) => void into.splice(0, into.length, ...rows);
 
 export async function load(api: Client, orgId: string): Promise<void> {
-  const [org, projects, agents, audit] = await Promise.all([
+  const [org, projects, agents, audit, tools, clients] = await Promise.all([
     api.getOrg(orgId),
     api.listProjects(),
     api.listAgents(),
     api.listAuditEvents({ limit: 100 }),
+    api.listMcpTools(),
+    api.listMcpClients(),
   ]);
   const envs = await Promise.all(projects.map((p) => api.listEnvironments(p.id)));
   const grants = (await Promise.all(agents.map((a) => api.listGrants(a.id)))).flat();
@@ -42,6 +44,7 @@ export async function load(api: Client, orgId: string): Promise<void> {
     ),
   );
 
+  seed.live.on = true;
   // The API has no organization-wide environments: every environment belongs to its project.
   put(seed.defaults.envs, []);
   put(
@@ -83,4 +86,43 @@ export async function load(api: Client, orgId: string): Promise<void> {
   put(seed.connections, []);
   put(seed.groups, []);
   for (const k of Object.keys(seed.projectMembers)) delete seed.projectMembers[k];
+
+  // The stores copy ./data when their modules are first evaluated, so they are imported only now.
+  const [platform, gateway] = await Promise.all([import("./pages/platform-store"), import("./pages/gateway-data")]);
+  // The API reports each tool's switch; what kind of tool it is comes from the console's own catalog. The local
+  // layer runs in the desktop app and is not in the API, so its catalog rows stay.
+  platform.useTools.set((catalog) => [
+    ...tools.map((t) => {
+      const id = `${t.layer}.${t.tool}`;
+      const known = catalog.find((c) => c.id === id);
+      return {
+        ...known,
+        id,
+        layer: t.layer,
+        name: t.tool,
+        about: t.description,
+        kind: known?.kind ?? "act",
+        on: t.enabled,
+      };
+    }),
+    ...catalog.filter((c) => c.layer === "local"),
+  ]);
+  platform.useClients.set(
+    clients
+      .filter((c) => !c.revoked_at)
+      .map((c) => ({
+        id: c.id,
+        app: platform.APPS.find((a) => a === c.client_name) ?? "Other",
+        host: "",
+        layer: c.layer,
+        as: c.principal,
+        last: secs(c.last_seen_at),
+      })),
+  );
+  // No endpoint serves these yet. shortcut: allowed hosts stay empty although GET /v1/bindings exists: a binding
+  // has no secret names or call counts, which the page shows. Upgrade when the page shows bindings as they are.
+  platform.useNotices.set([]);
+  platform.useChannels.set([]);
+  gateway.useHosts.set([]);
+  gateway.useReqs.set([]);
 }
