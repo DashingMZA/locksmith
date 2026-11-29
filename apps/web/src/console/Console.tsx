@@ -1528,7 +1528,9 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                           Invited
                         </Badge>
                       ) : (
-                        <span className="text-muted-foreground">Active {ago(u.seen)}</span>
+                        <span className="text-muted-foreground">
+                          {u.joined ? `Joined ${ago(u.joined)}` : `Active ${ago(u.seen)}`}
+                        </span>
                       )}
                     </TableCell>
                     <TableCell className="num nowrap">

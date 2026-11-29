@@ -53,6 +53,10 @@ test("load replaces the sample rows with the control plane's and drops what it c
         overridden: false,
       },
     ],
+    listMembers: async () => [
+      { user_id: "u2", email: "dana@real.example", role: "admin", created_at: at },
+      { user_id: "u1", email: "ada@real.example", role: "owner", created_at: at },
+    ],
     listMcpClients: async () => [
       {
         id: "c1",
@@ -76,7 +80,7 @@ test("load replaces the sample rows with the control plane's and drops what it c
     ],
   } as unknown as Client;
 
-  await load(api, "o1");
+  await load(api, "o1", { name: "Ada Lovelace", email: "ada@real.example" });
 
   expect(seed.workspaces).toEqual([{ name: "Real Org", org: true, sub: "eu" }]);
   expect(seed.projects.map((p) => [p.id, p.description, p.envs])).toEqual([["shop", "The shop", ["prod"]]]);
@@ -102,7 +106,11 @@ test("load replaces the sample rows with the control plane's and drops what it c
     [],
     [],
   ]);
-  expect(seed.members).toHaveLength(1);
+  // The viewer comes first, under the name in their token; other members are shown by email.
+  expect(seed.members.map((m) => [m.name, m.email, m.role, m.joined])).toEqual([
+    ["Ada Lovelace", "ada@real.example", "Owner", 1793491200],
+    ["dana@real.example", "dana@real.example", "Admin", 1793491200],
+  ]);
 
   const platform = await import("./pages/platform-store");
   const { useHosts } = await import("./pages/gateway-data");
@@ -135,6 +143,7 @@ test("write calls the API with the API's ids and changes the page only when the 
     listAuditEvents: async () => ({ items: [] }),
     listMcpTools: async () => [],
     listMcpClients: async () => [],
+    listMembers: async () => [],
     createEnvironment: async (...a: unknown[]) => (calls.push(["createEnvironment", ...a]), { id: "e2" }),
     revokeGrant: async (...a: unknown[]) => void calls.push(["revokeGrant", ...a]),
     createGrant: async (...a: unknown[]) => (calls.push(["createGrant", ...a]), { id: "g2" }),
