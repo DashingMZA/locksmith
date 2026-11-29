@@ -16,7 +16,7 @@
     "format:check": "oxfmt --check -c ../../.oxfmtrc.json ."
   },
   "devDependencies": {
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.0",
     "typescript": "^5.7.0"
   },
   "dependencies": {
