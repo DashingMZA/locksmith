@@ -157,6 +157,11 @@
       "owner": "rust"
     },
     {
+      "method": "POST",
+      "path": "/v1/invites/accept",
+      "owner": "nest"
+    },
+    {
       "method": "GET",
       "path": "/v1/orgs",
       "owner": "nest"
@@ -173,7 +178,32 @@
     },
     {
       "method": "GET",
+      "path": "/v1/orgs/current/invites",
+      "owner": "nest"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/orgs/current/invites",
+      "owner": "nest"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/orgs/current/invites/{invite_id}",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
       "path": "/v1/orgs/current/members",
+      "owner": "nest"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/orgs/current/members/{user_id}",
+      "owner": "nest"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/orgs/current/members/{user_id}",
       "owner": "nest"
     },
     {
