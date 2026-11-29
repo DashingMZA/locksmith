@@ -145,7 +145,7 @@ export const workloadIdentityRoutes: RouteDef[] = [
   }),
 ];
 
-/** Audit read routes (task 6.5 slice): held to the frozen contract by `audit.contract.test.ts`; not in `routes` until the flip. */
+/** Audit read routes (task 6.5 slice): held to the frozen contract by `audit.contract.test.ts` and owned by nest in the route table. */
 export const auditRoutes: RouteDef[] = [
   defineRoute({
     method: "GET",
@@ -208,3 +208,4 @@ export const secretRoutes: RouteDef[] = [
 ];
 routes.push(...secretRoutes);
 routes.push(...workloadIdentityRoutes);
+routes.push(...auditRoutes);
