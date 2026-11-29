@@ -77,12 +77,15 @@ export function ConnectionsView({
   callback,
   say,
   open = (url) => void (location.href = url),
+  clear = () => history.replaceState(null, "", location.pathname + location.search + "#/settings/connections"),
 }: {
   api: ConnectionsApi;
   returnTo: string;
   callback?: { flow: string; result: CallbackResult } | null;
   say: (note: string) => void;
   open?: (url: string) => void;
+  /** Drops `?flow=...&result=...` from the address once read, so a reload never replays a used flow. */
+  clear?: () => void;
 }) {
   const [st, load] = useConnections(api);
   const [busy, setBusy] = useState<string | null>(null);
@@ -90,6 +93,10 @@ export function ConnectionsView({
   const [asked, setAsked] = useState<string | null>(null);
   const [left, setLeft] = useState<ConnectionSummary | null>(null);
   const [pending, setPending] = useState(callback?.result === "pending_confirm" ? callback.flow : null);
+  const [cb] = useState(callback);
+  useEffect(() => {
+    if (cb) clear();
+  }, [cb, clear]);
 
   const run = async (key: string, f: () => Promise<void>) => {
     setBusy(key);
@@ -123,7 +130,7 @@ export function ConnectionsView({
       await load();
     });
 
-  const callbackError = callback && callback.result !== "pending_confirm" ? (WHY[callback.result] ?? null) : null;
+  const callbackError = cb && cb.result !== "pending_confirm" ? (WHY[cb.result] ?? null) : null;
 
   return (
     <section>
@@ -292,7 +299,7 @@ export function UseMyConnection({
   const [fail, setFail] = useState<string | null>(null);
   const [given, setGiven] = useState<ConnectionGrantSummary[]>([]);
   const usable = st.s === "ready" ? st.conns.filter((c) => c.status === "connected") : [];
-  const pick = conn || usable[0]?.id || "";
+  const pick = usable.some((c) => c.id === conn) ? conn : (usable[0]?.id ?? "");
 
   const give = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -369,7 +376,7 @@ export function UseMyConnection({
 
 /** The page at `#/settings/connections`. The provider redirects back with `?flow=...&result=...`. */
 export function Connections({ say }: PageProps) {
-  const search = location.hash.split("?")[1] ?? "";
+  const [callback] = useState(() => parseCallback(location.hash.split("?")[1] ?? ""));
   const returnTo = `${location.origin}${location.pathname}#/settings/connections`;
-  return <ConnectionsView api={sample} returnTo={returnTo} callback={parseCallback(search)} say={say} />;
+  return <ConnectionsView api={sample} returnTo={returnTo} callback={callback} say={say} />;
 }

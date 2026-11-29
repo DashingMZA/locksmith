@@ -55,6 +55,27 @@ describe("Connections page", () => {
     expect(screen.queryByRole("button", { name: "Confirm connection" })).toBeNull();
   });
 
+  it("clears the callback from the address once read", async () => {
+    const clear = vi.fn();
+    view(sampleConnectionsApi(), { callback: { flow: "f", result: "pending_confirm" }, clear });
+    await screen.findByText(/alice-dev/);
+    expect(clear).toHaveBeenCalledOnce();
+  });
+
+  it("Reconnect starts a new flow for the provider", async () => {
+    const open = vi.fn();
+    view(sampleConnectionsApi(), { open });
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(open.mock.calls[0]![0]).toContain("slack.example/authorize"));
+  });
+
+  it("Disconnect on a revocable provider drops the connection", async () => {
+    view(sampleConnectionsApi());
+    fireEvent.click((await screen.findAllByRole("button", { name: "Disconnect" }))[0]!);
+    fireEvent.click(screen.getByRole("button", { name: /Disconnect alice-dev/ }));
+    await waitFor(() => expect(screen.queryByText(/alice-dev/)).toBeNull());
+  });
+
   it("shows why a callback failed", async () => {
     view(sampleConnectionsApi(), { callback: { flow: "f", result: "wrong_person" } });
     expect(await screen.findByText(/started by someone else/)).toBeInTheDocument();
@@ -82,6 +103,12 @@ describe("Use my connection", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect((await api.grants()).length).toBe(1);
     expect(say.mock.calls[0]![0]).toMatch(/can now use your GitHub connection/);
+  });
+
+  it("explains a 403", async () => {
+    const api = { ...sampleConnectionsApi(), connections: async () => Promise.reject(new OAuthError(403, null)) };
+    render(<UseMyConnection api={api} say={() => {}} onClose={() => {}} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("do not have access");
   });
 
   it("points to Connections when you have none", async () => {
