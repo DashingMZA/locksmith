@@ -65,8 +65,8 @@ function FindingList() {
       <p className="sec-status" role="status">
         {open.length === 0 ? "No open findings." : `${plural(open.length, "open finding")}, ${crit} critical.`}
       </p>
-      <div className="toolbar">
-        <Label className="field sc-search">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
+        <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full sc-search">
           Search
           <Input
             type="search"
@@ -111,16 +111,16 @@ function FindingList() {
                       {f.kind}
                     </a>
                     {f.secret && (
-                      <div className="muted small">
+                      <div className="text-muted-foreground small">
                         Matches <span className="mono">{f.secret}</span>
                       </div>
                     )}
                   </TableCell>
                   <TableCell>
                     {where(f)}
-                    <div className="mono muted">{f.spot}</div>
+                    <div className="mono text-muted-foreground">{f.spot}</div>
                   </TableCell>
-                  <TableCell className="muted">{ago(f.first)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(f.first)}</TableCell>
                   <TableCell>
                     <span className="sev" data-sev={f.sev.toLowerCase()}>
                       {sevLabel(f)}
@@ -129,7 +129,9 @@ function FindingList() {
                   <TableCell className={f.status === "Open" ? "st-open" : "st-done"}>
                     {f.status}
                     {f.status === "Open" && f.rotationOpened && <div className="small">Rotation opened</div>}
-                    {f.reason && f.status === "Not a secret" && <div className="small muted">{f.reason}</div>}
+                    {f.reason && f.status === "Not a secret" && (
+                      <div className="small text-muted-foreground">{f.reason}</div>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -200,11 +202,11 @@ function Sources({ say }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add a source">
             <h2>Add a source</h2>
-            <div className="add share">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Repository
                 <Dropdown name="repo" autoFocus>
                   {free.map((r) => (
@@ -212,7 +214,7 @@ function Sources({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Scan
                 <Dropdown name="what">
                   <Option value="code">The code</Option>
@@ -248,13 +250,16 @@ function Sources({ say }: PageProps) {
                 {g}
                 <span className="n">{list.length}</span>
               </h2>
-              <ul className="list">
+              <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
                 {list.map((s) => {
                   const reason = offReason(s, w.settings);
                   const n = openCount(w, s.id);
                   return (
-                    <li key={s.id} className="row sec-row">
-                      <span className="ic">
+                    <li
+                      key={s.id}
+                      className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border sec-row"
+                    >
+                      <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                         <Icon name={g === "Repositories" ? "git" : g === "CI logs" ? "run" : "s_terminal"} />
                       </span>
                       <div>
@@ -348,7 +353,7 @@ function Rules({ say }: PageProps) {
             {w.det.map((d) => (
               <TableRow key={d.id}>
                 <TableCell className="strong">{d.name}</TableCell>
-                <TableCell className="muted">{d.about}</TableCell>
+                <TableCell className="text-muted-foreground">{d.about}</TableCell>
                 <TableCell className="num mono">{count(d.id)}</TableCell>
                 <TableCell>
                   <Switch
@@ -369,7 +374,7 @@ function Rules({ say }: PageProps) {
         Ignored paths<span className="n">{w.paths.length}</span>
       </h2>
       <form
-        className="inline-form sc-pathform"
+        className="flex flex-wrap items-center gap-2 sc-pathform"
         onSubmit={(e) => {
           e.preventDefault();
           const p = path.trim();
@@ -400,17 +405,20 @@ function Rules({ say }: PageProps) {
           sample data.
         </Empty>
       ) : (
-        <ul className="list">
+        <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
           {w.paths.map((p) => {
             const n = w.findings.filter((f) => ignored([p], f)).length;
             return (
-              <li key={p} className="row sc-prow">
-                <span className="ic">
+              <li
+                key={p}
+                className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border sc-prow"
+              >
+                <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                   <Icon name="doc" />
                 </span>
                 <span>
                   <span className="mono">{p}</span>{" "}
-                  <span className="muted small">
+                  <span className="text-muted-foreground small">
                     {n === 0 ? "No findings in these files" : `${plural(n, "finding")} in these files`}
                   </span>
                 </span>
@@ -445,7 +453,7 @@ const Row = ({ title, about, children }: { title: string; about: string; childre
       <b>{title}</b>
       <p>{about}</p>
     </div>
-    <div className="set-ctl">{children}</div>
+    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
   </div>
 );
 
@@ -473,14 +481,21 @@ function SecuritySettings({ say }: PageProps) {
         sub={
           <>
             Choose when scans run and what happens automatically. Who is alerted about a finding is set in{" "}
-            <a className="link" href="#/notifications/rules">
+            <a
+              className="ml-auto cursor-pointer rounded-sm py-0.5 text-[13px] font-semibold text-[var(--brand-text)] underline decoration-1 underline-offset-[3px] hover:decoration-2"
+              href="#/notifications/rules"
+            >
               Notification rules
             </a>
             .
           </>
         }
       />
-      <Card className="panel" role="region" aria-labelledby="sec-when">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="sec-when"
+      >
         <h2 id="sec-when">When to scan</h2>
         <Row title="Scan on every push" about="Checks the new commits on every branch as soon as they arrive.">
           {sw("onPush", "Scan on every push")}
@@ -502,7 +517,11 @@ function SecuritySettings({ say }: PageProps) {
           {sw("transcripts", "Scan agent transcripts")}
         </Row>
       </Card>
-      <Card className="panel" role="region" aria-labelledby="sec-after">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="sec-after"
+      >
         <h2 id="sec-after">After a finding</h2>
         <Row
           title="Open a rotation automatically"
