@@ -420,7 +420,8 @@ export function Console() {
   const [agents, setAgents] = useState(seed.agents);
   const [paused, setPaused] = useState(false);
   const [note, say] = useState("");
-  const [at, setAt] = useState(1);
+  // The sample data opens on its organization (the second workspace); a real one is the only workspace.
+  const [at, setAt] = useState(seed.workspaces.length > 1 ? 1 : 0);
   const ws = seed.workspaces[at]!;
   const live = sessions.filter((s) => s.state === "active");
   const page = route[0] ?? "home";

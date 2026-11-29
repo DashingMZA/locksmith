@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@locksmith-hq/ui": "*",
+    "@locksmith/control-plane-client": "*",
     "cn": "^0.5.2",
     "lucide-react": "^1.82.0",
     "react": "^19.0.0",
