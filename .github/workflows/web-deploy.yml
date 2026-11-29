@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths:
       - apps/web/**
-      - packages/ui/**
+      - design-system/ui/**
       - packages/control-plane-client/**
       - packages/api-types/**
       - package-lock.json
