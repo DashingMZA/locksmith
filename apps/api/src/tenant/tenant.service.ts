@@ -29,15 +29,6 @@ export class TenantService {
     this.cls.set(CLS_ORG, orgId);
   }
 
-  /** Called by the auth guard (task 4.1) with the authenticated user's id. */
-  setUserId(userId: string): void {
-    this.cls.set(CLS_USER, userId);
-  }
-
-  userId(): string | undefined {
-    return this.cls.get<string | undefined>(CLS_USER);
-  }
-
   orgId(): string | undefined {
     return this.cls.get<string | undefined>(CLS_ORG);
   }
