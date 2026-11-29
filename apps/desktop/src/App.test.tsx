@@ -69,8 +69,15 @@ const go = (name: string) => userEvent.click(screen.getByRole("button", { name }
 /** Sidebar items carry a count after the label, e.g. "Tokens 1". */
 const nav = (tab: string) =>
   userEvent.click(
-    within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: new RegExp(`^${tab}\\b`) }),
+    within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", {
+      name: new RegExp(`^${tab}(?![A-Za-z])`),
+    }),
   );
+/** Opens a kit Select by its label and picks the option with this text. */
+const choose = async (label: string, option: string) => {
+  await userEvent.click(screen.getByRole("combobox", { name: label }));
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+};
 
 test("overview lists sessions, revoke and revoke all", async () => {
   const { container } = render(<App />);
@@ -249,7 +256,7 @@ test("vault header states the vault, offers one primary action and turns the sid
   const { container } = render(<App />);
   const vault = await screen.findByRole("banner", { name: "Vault" });
   await waitFor(() => expect(vault).toHaveTextContent("Unlocked"));
-  const dial = () => container.querySelector(".logo .vault-mark")!;
+  const dial = () => container.querySelector('.logo [data-slot="mark"]')!;
   expect(dial()).toHaveAttribute("data-open", "true");
   expect(screen.queryByRole("switch")).toBeNull();
   await go("Lock vault");
@@ -304,7 +311,7 @@ test("sessions: tab count, source, host, badges, reported model, unknown source,
   });
   render(<App />);
   expect(
-    await within(screen.getByRole("navigation", { name: "Main" })).findByRole("button", { name: "Sessions 3" }),
+    await within(screen.getByRole("navigation", { name: "Main" })).findByRole("button", { name: /^Sessions\s*3$/ }),
   ).toBeInTheDocument();
   await nav("Sessions");
   const a1 = (await screen.findByRole("button", { name: "Claude Code session A1" })).closest("li")!;
@@ -457,11 +464,10 @@ test("org audit: outcome filter narrows to denied and redaction_failed events", 
   render(<App />);
   await nav("Org audit");
   expect(await screen.findByText("agent.created")).toBeInTheDocument();
-  const sel = screen.getByRole("combobox", { name: "Outcome filter" });
-  await userEvent.selectOptions(sel, "denied");
+  await choose("Outcome filter", "Denied");
   expect(screen.getByText("relay.denied")).toBeInTheDocument();
   expect(screen.queryByText("agent.created")).toBeNull();
-  await userEvent.selectOptions(sel, "redaction_failed");
+  await choose("Outcome filter", "Redaction failed");
   expect(screen.getByText("relay.outcome")).toBeInTheDocument();
   expect(screen.queryByText("relay.denied")).toBeNull();
 });
@@ -699,7 +705,7 @@ test("workload identities: list, prefix warning, create, delete with confirm, no
   });
   expect(JSON.stringify(sent)).not.toMatch(/token|secret|password/i);
 
-  await userEvent.selectOptions(screen.getByLabelText("Issuer preset"), "kubernetes");
+  await choose("Issuer preset", "Kubernetes");
   await userEvent.type(screen.getByLabelText("Policy name"), "k1");
   await userEvent.type(screen.getByLabelText("Agent id"), "a1");
   await userEvent.type(screen.getByLabelText("Audience"), "https://cp.example");
@@ -983,4 +989,94 @@ test("notifications: inbox with mark read, owner rules matrix, and the 403 and n
   render(<App />);
   await nav("Notifications");
   expect(await screen.findByText(/Connect a control plane/)).toBeInTheDocument();
+});
+
+const honeyTok = (id: string, name: string, over = {}) => ({
+  id,
+  name,
+  template: "aws_access_key" as const,
+  created_at: "2026-11-25T10:00:00Z",
+  disabled_at: null,
+  last_triggered_at: null,
+  ...over,
+});
+
+function honeyClient(items: ReturnType<typeof honeyTok>[]) {
+  return {
+    listProjects: vi.fn().mockResolvedValue([{ id: "p1", name: "web" }]),
+    listEnvironments: vi.fn().mockResolvedValue([{ id: "e1", name: "prod" }]),
+    listHoneyTokens: vi.fn().mockImplementation(() => Promise.resolve({ items })),
+    createHoneyToken: vi.fn().mockResolvedValue(honeyTok("h9", "new-decoy")),
+    disableHoneyToken: vi.fn().mockResolvedValue(honeyTok("h1", "decoy-a")),
+    deleteHoneyToken: vi.fn().mockResolvedValue(undefined),
+  };
+}
+
+test("honey tokens: create, copy the plant command, disable and delete; metadata only", async () => {
+  const client = honeyClient([
+    honeyTok("h1", "decoy-a"),
+    honeyTok("h2", "decoy-b", { last_triggered_at: "2026-11-26T02:15:00Z" }),
+  ]);
+  m.agentsClient.mockReturnValue(client as never);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  render(<App />);
+  await nav("Honey tokens");
+  expect(await screen.findByText("decoy-a")).toBeInTheDocument();
+  expect(screen.getByText("2026-11-26T02:15:00Z")).toBeInTheDocument();
+  expect(screen.getByText("never")).toBeInTheDocument();
+
+  await userEvent.type(screen.getByLabelText("Honey token name"), "new-decoy");
+  await userEvent.selectOptions(screen.getByLabelText("Honey token template"), "github_pat");
+  await userEvent.click(screen.getByRole("button", { name: "Create honey token" }));
+  expect(client.createHoneyToken).toHaveBeenCalledWith("p1", "e1", { name: "new-decoy", template: "github_pat" });
+
+  await userEvent.click(screen.getByRole("button", { name: "Copy plant command: decoy-a" }));
+  expect(writeText).toHaveBeenCalledWith("smith honey plant decoy-a --into .env");
+
+  await userEvent.click(screen.getByRole("button", { name: "Disable decoy-a" }));
+  expect(client.disableHoneyToken).toHaveBeenCalledWith("p1", "e1", "h1");
+
+  await userEvent.click(screen.getByRole("button", { name: "Delete decoy-b" }));
+  await userEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+  expect(client.deleteHoneyToken).toHaveBeenCalledWith("p1", "e1", "h2");
+  expect(document.body.textContent).not.toMatch(/AKIA/);
+});
+
+test("honey tokens: a 403 for a non-owner shows the error and no control plane means a hint", async () => {
+  const client = honeyClient([]);
+  client.listHoneyTokens.mockRejectedValue(new Error("only an org owner can manage honey tokens"));
+  m.agentsClient.mockReturnValue(client as never);
+  const r = render(<App />);
+  await nav("Honey tokens");
+  expect(await screen.findByRole("alert")).toHaveTextContent("only an org owner");
+  r.unmount();
+  m.agentsClient.mockReturnValue(null as never);
+  render(<App />);
+  await nav("Honey tokens");
+  expect(await screen.findByText(/Connect a control plane/)).toBeInTheDocument();
+});
+
+test("org audit: a honey.triggered event shows its allow-listed fields, other kinds do not", async () => {
+  const e = (seq: number, kind: string) => ({
+    id: `e${seq}`,
+    seq,
+    at: "2026-11-26T02:15:00Z",
+    kind,
+    actor: "agent:a1",
+    target: "secret:s1",
+    outcome: "denied",
+    attrs: { path: "relay", host: "api.example.com" },
+    digest: "d",
+    prev_digest: "p",
+  });
+  m.agentsClient.mockReturnValue({
+    auditStatus: vi.fn().mockResolvedValue({ head_seq: 2, latest_checkpoint: null, latest_verify: null }),
+    listAuditEvents: vi.fn().mockResolvedValue({ items: [e(2, "honey.triggered"), e(1, "relay.outcome")] }),
+  } as never);
+  render(<App />);
+  await nav("Org audit");
+  expect(await screen.findByText("honey.triggered")).toBeInTheDocument();
+  expect(screen.getByText("path=relay host=api.example.com")).toBeInTheDocument();
+  expect(screen.getAllByText(/host=api\.example\.com/)).toHaveLength(1);
 });
