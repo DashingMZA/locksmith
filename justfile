@@ -1,6 +1,6 @@
 set positional-arguments
 
-ci: fmt lint test-rust test-web tree-check public-check migration-guard
+ci: fmt lint test-rust test-web tree-check public-check migration-guard api-types-check
 
 # Fast local check: fmt + lint only for files committed on this branch since `base`.
 # The full `just ci` runs in GitHub Actions on every PR.
@@ -61,10 +61,18 @@ apps-build: desktop-test
 apps-build-test:
     scripts/apps-build.test.sh
 
-# Regenerate packages/api-types from crates/ls-ipc (ts-rs).
+# Regenerate packages/api-types from crates/ls-ipc (ts-rs). CI runs this one.
 api-types:
     cargo test -p ls-ipc --features ts export_bindings
     npx --yes oxfmt@0.79.0 -c .oxfmtrc.json packages/api-types/src
+
+# Regenerate apps/api/src/db/types.ts: throwaway Postgres (docker), the Rust `locksmith-migrate`, kysely-codegen.
+api-types-db:
+    scripts/api-types.sh
+
+# Fail if apps/api/src/db/types.ts differs from the migrated schema (needs docker).
+api-types-check:
+    scripts/api-types.sh --check
 
 tree-check:
     scripts/tree-check.sh
@@ -105,10 +113,12 @@ compose := "docker compose -f infra/compose/compose.yaml --env-file infra/compos
 # `up` also writes the audit checkpoint public key to the verifier config (S5 task 4.1).
 # Includes the Keycloak issuer and mail catcher (compose profile `auth`, T1); `up-lite` skips them.
 up:
+    if [ -z "${CREW_EXTRA_CA:-}" ] && [ -r "${SSL_CERT_FILE:-}" ] && [ -f "${SSL_CERT_FILE:-}" ]; then export CREW_EXTRA_CA="$SSL_CERT_FILE"; fi; \
     {{compose}} --profile auth up -d --wait
     bash scripts/audit-verifier-config.sh
 
 up-lite:
+    if [ -z "${CREW_EXTRA_CA:-}" ] && [ -r "${SSL_CERT_FILE:-}" ] && [ -f "${SSL_CERT_FILE:-}" ]; then export CREW_EXTRA_CA="$SSL_CERT_FILE"; fi; \
     {{compose}} up -d --wait
     bash scripts/audit-verifier-config.sh
 
@@ -230,6 +240,10 @@ audit-smoke:
     just audit-verify
     just leak-scan --explain --require-coverage --dir "$dir"
 
+# B2 smoke check of the core service in `just up` (health, audit append, token mint and verify, DEK wrap and unwrap).
+core-check:
+    bash scripts/core-check.sh
+
 # Run locksmith-api against `just up`: dev auth on, loopback bind, OTLP to the LGTM container.
 api:
     #!/usr/bin/env bash
@@ -244,18 +258,10 @@ api:
 api-contract *args:
     bash scripts/api-contract.sh {{args}}
 
-# T3 console e2e: Playwright drives the web console against `just up` (auth profile) and `just api`.
-# Set PW_CHROMIUM to a Chromium binary when the Playwright browsers are not installed.
-web-e2e *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if ! curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
-      just up
-      (just api >/tmp/locksmith-api.log 2>&1 &)
-      for _ in $(seq 1 360); do curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 && break; sleep 2; done
-      curl -fsS http://127.0.0.1:8080/healthz >/dev/null || { echo "api did not start; see /tmp/locksmith-api.log" >&2; exit 1; }
-    fi
-    cd apps/web && npx playwright test --trace off "$@"
+# NC-1: regenerate apps/api/openapi.nest.json from the zod registry, then check it (drift test).
+api-openapi:
+    npm run openapi:emit --workspace @locksmith/api
+    npm test --workspace @locksmith/api -- src/openapi
 
 # T1 sign-up, verify, sign-in (auth code + PKCE), reset and API calls against Keycloak (needs `just up` and `just api`).
 auth-e2e:
