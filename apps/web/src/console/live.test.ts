@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { Client } from "@locksmith/control-plane-client";
 import * as seed from "./data";
-import { load } from "./live";
+import { load, write } from "./live";
 
 const at = "2026-11-01T00:00:00Z";
 const stamp = { created_at: at, updated_at: at };
@@ -118,4 +118,67 @@ test("load replaces the sample rows with the control plane's and drops what it c
   // A revoked client is not listed; an app the console does not know reads "Other".
   expect(clientList).toMatchObject([{ id: "c1", app: "Cursor", as: "dana" }]);
   expect([notices, hosts]).toEqual([[], []]);
+});
+
+test("write calls the API with the API's ids and changes the page only when the call succeeded", async () => {
+  const calls: unknown[][] = [];
+  const said: string[] = [];
+  const api = {
+    getOrg: async () => ({ id: "o1", name: "Org", region: "eu", ...stamp }),
+    listProjects: async () => [{ id: "p1", name: "shop", description: "", ...stamp }],
+    listEnvironments: async () => [{ id: "e1", project_id: "p1", name: "prod", description: "", ...stamp }],
+    listSecrets: async () => [],
+    listAgents: async () => [{ id: "a1", name: "ci", description: "", ...stamp }],
+    listGrants: async () => [
+      { id: "g1", agent_id: "a1", secret_id: "s1", secret_name: "X", mode: "relay", created_at: at },
+    ],
+    listAuditEvents: async () => ({ items: [] }),
+    listMcpTools: async () => [],
+    listMcpClients: async () => [],
+    createEnvironment: async (...a: unknown[]) => (calls.push(["createEnvironment", ...a]), { id: "e2" }),
+    revokeGrant: async (...a: unknown[]) => void calls.push(["revokeGrant", ...a]),
+    createGrant: async (...a: unknown[]) => (calls.push(["createGrant", ...a]), { id: "g2" }),
+    deleteAgent: async () => {
+      throw new Error("agent is in use");
+    },
+  } as unknown as Client;
+  await load(api, "o1");
+  const settle = () => new Promise((r) => setTimeout(r));
+  let done = 0;
+
+  write(
+    (r) => r.createEnv("shop", "dev"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.regrant("s1", "ci", 1793491200),
+    () => done++,
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(calls).toEqual([
+    ["createEnvironment", "p1", { name: "dev" }],
+    ["revokeGrant", "a1", "g1"],
+    ["createGrant", "a1", { secret_id: "s1", mode: "relay", expires_at: "2026-11-01T00:00:00.000Z" }],
+  ]);
+  expect(done).toBe(2);
+
+  // A refused call and an action with no endpoint leave the page as it was and say why.
+  write(
+    (r) => r.deleteAgent("ci"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.unsupported("Adding a secret from the console"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(done).toBe(2);
+  expect(said.toSorted()).toEqual([
+    "Adding a secret from the console is not connected to the control plane yet.",
+    "agent is in use",
+  ]);
 });

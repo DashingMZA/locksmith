@@ -1,8 +1,8 @@
 // Real data for the console. `load` reads the control plane once, before the first render, and replaces the sample
 // rows in ./data with what it returns; the pages keep reading ./data. Sample rows for things the API cannot serve
 // yet (sessions, members, groups, sharing, integrations) are removed, so nothing invented sits next to real data.
-// shortcut: reads only, once per page load: creating or changing something in the console still changes only the
-// page's own copy. Upgrade when the pages call the client themselves.
+// shortcut: read once per page load. Changes go through `write`; an action that is not wired to it yet still
+// changes only the page's own copy.
 import type { Client } from "@locksmith/control-plane-client";
 import * as seed from "./data";
 import { NOW } from "./time";
@@ -10,7 +10,93 @@ import { NOW } from "./time";
 const secs = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 const put = <T>(into: T[], rows: T[]) => void into.splice(0, into.length, ...rows);
 
-export async function load(api: Client, orgId: string): Promise<void> {
+let api: Client | undefined;
+const setApi = (c: Client) => void (api = c);
+// The console names things (a project, an agent); the API wants their ids.
+const ids = {
+  project: new Map<string, string>(),
+  env: new Map<string, string>(),
+  agent: new Map<string, string>(),
+  grant: new Map<string, string>(),
+};
+const id = (kind: keyof typeof ids, key: string) => {
+  const v = ids[kind].get(key);
+  if (!v) throw new Error(`The console has no id for ${key}. Reload the page.`);
+  return v;
+};
+const iso = (ts: number | null) => (ts === null ? null : new Date(ts * 1000).toISOString());
+
+/** The changes the console can make through the API, by the names the pages use. */
+export const remote = {
+  async createProject(name: string) {
+    ids.project.set(name, (await api!.createProject({ name })).id);
+  },
+  async createEnv(project: string, env: string) {
+    ids.env.set(`${project}/${env}`, (await api!.createEnvironment(id("project", project), { name: env })).id);
+  },
+  async deleteEnv(project: string, env: string) {
+    await api!.deleteEnvironment(id("project", project), id("env", `${project}/${env}`));
+    ids.env.delete(`${project}/${env}`);
+  },
+  async grant(secretId: string, agent: string, expires: number | null) {
+    const g = await api!.createGrant(id("agent", agent), {
+      secret_id: secretId,
+      mode: "relay",
+      expires_at: iso(expires),
+    });
+    ids.grant.set(`${secretId}|${agent}`, g.id);
+  },
+  async revoke(secretId: string, agent: string) {
+    await api!.revokeGrant(id("agent", agent), id("grant", `${secretId}|${agent}`));
+    ids.grant.delete(`${secretId}|${agent}`);
+  },
+  /** A new expiry. The API cannot change a grant, so it is revoked first: a failure in between leaves less access, never more. */
+  async regrant(secretId: string, agent: string, expires: number | null) {
+    await remote.revoke(secretId, agent);
+    await remote.grant(secretId, agent, expires);
+  },
+  /** Returns the enrollment secret. It is shown once by the caller and kept nowhere else. */
+  async createAgent(name: string, description: string) {
+    const e = await api!.createAgent({ name, description });
+    ids.agent.set(name, e.agent.id);
+    return e.enrollment_secret;
+  },
+  async rotateEnrollment(name: string) {
+    return (await api!.rotateEnrollment(id("agent", name))).enrollment_secret;
+  },
+  async deleteAgent(name: string) {
+    await api!.deleteAgent(id("agent", name));
+    ids.agent.delete(name);
+  },
+  async setTool(toolId: string, on: boolean) {
+    const [layer, ...name] = toolId.split(".");
+    if (layer !== "hub" && layer !== "agent") throw new Error("Local MCP tools are switched in the desktop app.");
+    await api!.setMcpTool(layer, name.join("."), on);
+  },
+  async revokeClient(clientId: string) {
+    await api!.revokeMcpClient(clientId);
+  },
+  /** For an action no endpoint serves: it refuses, so the console never says it saved what it did not. */
+  async unsupported(what: string): Promise<never> {
+    throw new Error(`${what} is not connected to the control plane yet.`);
+  },
+};
+
+/**
+ * Make a change: with a control plane, `call` it and run `local` (the page's own update) only once it succeeded,
+ * else tell the user through `fail` and change nothing. On sample data there is no call.
+ */
+export function write<T>(
+  call: (r: typeof remote) => Promise<T>,
+  local: (result?: T) => void,
+  fail: (message: string) => void,
+) {
+  if (!api) return local();
+  call(remote).then(local, (e: unknown) => fail(e instanceof Error ? e.message : String(e)));
+}
+
+export async function load(client: Client, orgId: string): Promise<void> {
+  const api = client;
   const [org, projects, agents, audit, tools, clients] = await Promise.all([
     api.getOrg(orgId),
     api.listProjects(),
@@ -45,6 +131,12 @@ export async function load(api: Client, orgId: string): Promise<void> {
   );
 
   seed.live.on = true;
+  projects.forEach((p, i) => {
+    ids.project.set(p.name, p.id);
+    for (const e of envs[i]!) ids.env.set(`${p.name}/${e.name}`, e.id);
+  });
+  for (const a of agents) ids.agent.set(a.name, a.id);
+  for (const g of grants) ids.grant.set(`${g.secret_id}|${agentName.get(g.agent_id)}`, g.id);
   // The API has no organization-wide environments: every environment belongs to its project.
   put(seed.defaults.envs, []);
   put(
@@ -125,4 +217,5 @@ export async function load(api: Client, orgId: string): Promise<void> {
   platform.useChannels.set([]);
   gateway.useHosts.set([]);
   gateway.useReqs.set([]);
+  setApi(client);
 }
