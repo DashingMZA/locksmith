@@ -53,6 +53,9 @@ pub const ENV_WORKLOAD_JTI_ENTRIES: &str = "LOCKSMITH_WORKLOAD_JTI_CACHE_ENTRIES
 /// M1 2.1: the canonical public URL of the hub `/mcp` route (RFC 8707 resource). MCP tokens must
 /// carry it as `aud`. Needs the `LOCKSMITH_OIDC_*` issuer settings; unset leaves `/mcp` answering `401`.
 pub const ENV_MCP_RESOURCE_URL: &str = "LOCKSMITH_MCP_RESOURCE_URL";
+/// The web console's origins, comma-separated (for example `https://console.example.com`): a
+/// browser on one of them may call this API cross-origin. Unset, only the desktop app may.
+pub const ENV_WEB_ORIGINS: &str = "LOCKSMITH_WEB_ORIGINS";
 
 /// M1 4.2: the server base URL of the issuer's admin API, e.g. `http://localhost:8180` for
 /// Keycloak. It is used to revoke a person's consent for an MCP client after the database
@@ -143,6 +146,8 @@ pub struct Config {
     /// The issuer admin client for the consent revoke (M1 4.2). `None` when
     /// `LOCKSMITH_ISSUER_ADMIN_URL` is unset: the issuer step is then skipped.
     pub issuer_admin: Option<IssuerAdminConfig>,
+    /// The web console's origins allowed by CORS (`LOCKSMITH_WEB_ORIGINS`). Public values only.
+    pub web_origins: Vec<String>,
 }
 
 /// OpenBao transit settings for wrapping DEKs. No `Debug`/`Clone`: it holds the control
@@ -301,6 +306,22 @@ impl Config {
             },
         };
 
+        // Exact origins only: a path, a wildcard or another scheme is a configuration error, never
+        // a silently wider rule.
+        let web_origins = get(ENV_WEB_ORIGINS)
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|o| !o.is_empty())
+            .map(|o| {
+                if is_origin(o) {
+                    Ok(o.to_owned())
+                } else {
+                    Err(ConfigError::Invalid(ENV_WEB_ORIGINS))
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
         Ok(Self {
             database_url,
             database_owner_url,
@@ -316,6 +337,7 @@ impl Config {
             workload_limits,
             mcp_resource_url,
             issuer_admin,
+            web_origins,
         })
     }
 }
@@ -374,6 +396,15 @@ fn issuer_admin_from(
                 .ok_or(ConfigError::Missing(ENV_ISSUER_ADMIN_CLIENT_SECRET))?,
         ),
     }))
+}
+
+/// `scheme://host[:port]` with an http(s) scheme and nothing after the authority.
+fn is_origin(s: &str) -> bool {
+    s.strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+        .is_some_and(|rest| {
+            !rest.is_empty() && !rest.contains(['/', '?', '#', '*', '@', ' ']) && is_http_url(s)
+        })
 }
 
 fn is_http_url(s: &str) -> bool {
@@ -477,6 +508,34 @@ mod tests {
     fn oidc_is_off_unless_an_issuer_is_set() {
         let c = Config::from_lookup(lookup(&DB)).ok().unwrap();
         assert!(c.human_auth.is_none());
+    }
+
+    #[test]
+    fn web_origins_are_exact_origins_or_a_config_error() {
+        let c = Config::from_lookup(lookup(&DB)).ok().unwrap();
+        assert!(c.web_origins.is_empty());
+        let two = (
+            ENV_WEB_ORIGINS,
+            "https://console.example.com, http://localhost:5173,",
+        );
+        let c = Config::from_lookup(lookup(&with(&[two]))).ok().unwrap();
+        assert_eq!(
+            c.web_origins,
+            ["https://console.example.com", "http://localhost:5173"]
+        );
+        for bad in [
+            "*",
+            "https://*.example.com",
+            "https://console.example.com/app",
+            "console.example.com",
+            "ftp://console.example.com",
+            "https://user@console.example.com",
+        ] {
+            let err = Config::from_lookup(lookup(&with(&[(ENV_WEB_ORIGINS, bad)])))
+                .err()
+                .unwrap();
+            assert_eq!(err, ConfigError::Invalid(ENV_WEB_ORIGINS), "{bad}");
+        }
     }
 
     #[test]

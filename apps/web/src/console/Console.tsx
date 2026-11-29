@@ -23,7 +23,7 @@ import { Icon, Logo, SectionHead, TabBusy, TabLoader, type IconName } from "./ki
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
-import { write } from "./live";
+import { hasOlderEvents, write } from "./live";
 import { paid } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
@@ -814,13 +814,7 @@ export function Console() {
                 tab === "agents" ? (
                   <Agents db={db} />
                 ) : tab === "activity" ? (
-                  <section>
-                    <Head
-                      title="Activity"
-                      sub="Every request the gateway relayed or blocked for this workspace's agents."
-                    />
-                    <Log events={seed.events} />
-                  </section>
+                  <Activity say={say} />
                 ) : tab === "sessions" ? (
                   <Overview db={db} />
                 ) : (
@@ -1995,6 +1989,34 @@ const LOG_KIND = {
   },
 } as const;
 
+/** The gateway's activity, newest first. With a control plane, older pages load on request. */
+function Activity({ say }: { say: (note: string) => void }) {
+  const [, redraw] = useState(0);
+  return (
+    <section>
+      <Head title="Activity" sub="Every request the gateway relayed or blocked for this workspace's agents." />
+      <Log events={seed.events} />
+      {hasOlderEvents() && (
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          className="mt-3"
+          onClick={() =>
+            write(
+              (r) => r.olderEvents(),
+              () => redraw((n) => n + 1),
+              say,
+            )
+          }
+        >
+          Load older
+        </Button>
+      )}
+    </section>
+  );
+}
+
 const Log = ({ events }: { events: seed.Event[] }) =>
   events.length === 0 ? (
     <p className="m-0 border-t border-border px-2.5 py-3 text-muted-foreground">Nothing in the ledger yet.</p>
@@ -2186,13 +2208,36 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
   );
 }
 
-function ProjectSettings({ p }: { p: seed.Project }) {
+function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
   const [confirm, setConfirm] = useState("");
+  const save = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const description = String(new FormData(e.currentTarget).get("description")).trim();
+    write(
+      (r) => r.saveDescription(p.id, description),
+      () => {
+        p.description = description;
+        db.say(`Saved the description of ${p.id}`);
+      },
+      db.say,
+    );
+  };
+  const remove = () =>
+    write(
+      (r) => r.deleteProject(p.id),
+      () => {
+        seed.projects.splice(seed.projects.indexOf(p), 1);
+        db.setSecrets((ss) => ss.filter((s) => s.project !== p.id));
+        db.say(`Deleted ${p.id}`);
+        location.hash = "#/secrets";
+      },
+      db.say,
+    );
   return (
     <section>
       <Head title="Settings" sub={`The description of ${p.id}, and deleting it.`} />
       <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
-        <form className="contents" onSubmit={(e) => e.preventDefault()}>
+        <form className="contents" onSubmit={save}>
           <h2>Description</h2>
           <div
             className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4"
@@ -2200,7 +2245,7 @@ function ProjectSettings({ p }: { p: seed.Project }) {
           >
             <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               What this project is
-              <Input defaultValue={p.description} style={{ width: "100%" }} />
+              <Input name="description" defaultValue={p.description} style={{ width: "100%" }} />
             </Label>
             <Button variant="outline" type="submit">
               Save
@@ -2221,7 +2266,7 @@ function ProjectSettings({ p }: { p: seed.Project }) {
             onChange={(e) => setConfirm(e.target.value)}
             autoComplete="off"
           />
-          <Button variant="destructive" type="button" disabled={confirm !== p.id}>
+          <Button variant="destructive" type="button" disabled={confirm !== p.id} onClick={remove}>
             Delete project
           </Button>
         </div>
@@ -2361,7 +2406,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
         <Log events={seed.events.filter((e) => e.target.startsWith(`${id}/`))} />
       </section>
     );
-  if (tab === "settings") return <ProjectSettings p={p} />;
+  if (tab === "settings") return <ProjectSettings p={p} db={db} />;
   const env = envParam && p.envs.includes(envParam) ? envParam : p.envs[p.envs.length - 1]!;
   const rows = db.secrets.filter(
     (s) => s.project === id && s.env === env && s.name.toLowerCase().includes(q.toLowerCase()),
