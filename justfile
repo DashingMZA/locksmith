@@ -113,10 +113,12 @@ compose := "docker compose -f infra/compose/compose.yaml --env-file infra/compos
 # `up` also writes the audit checkpoint public key to the verifier config (S5 task 4.1).
 # Includes the Keycloak issuer and mail catcher (compose profile `auth`, T1); `up-lite` skips them.
 up:
+    if [ -z "${CREW_EXTRA_CA:-}" ] && [ -r "${SSL_CERT_FILE:-}" ] && [ -f "${SSL_CERT_FILE:-}" ]; then export CREW_EXTRA_CA="$SSL_CERT_FILE"; fi; \
     {{compose}} --profile auth up -d --wait
     bash scripts/audit-verifier-config.sh
 
 up-lite:
+    if [ -z "${CREW_EXTRA_CA:-}" ] && [ -r "${SSL_CERT_FILE:-}" ] && [ -f "${SSL_CERT_FILE:-}" ]; then export CREW_EXTRA_CA="$SSL_CERT_FILE"; fi; \
     {{compose}} up -d --wait
     bash scripts/audit-verifier-config.sh
 
@@ -260,19 +262,6 @@ api-contract *args:
 api-openapi:
     npm run openapi:emit --workspace @locksmith/api
     npm test --workspace @locksmith/api -- src/openapi
-
-# T3 console e2e: Playwright drives the web console against `just up` (auth profile) and `just api`.
-# Set PW_CHROMIUM to a Chromium binary when the Playwright browsers are not installed.
-web-e2e *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if ! curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
-      just up
-      (just api >/tmp/locksmith-api.log 2>&1 &)
-      for _ in $(seq 1 360); do curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 && break; sleep 2; done
-      curl -fsS http://127.0.0.1:8080/healthz >/dev/null || { echo "api did not start; see /tmp/locksmith-api.log" >&2; exit 1; }
-    fi
-    cd apps/web && npx playwright test --trace off "$@"
 
 # T1 sign-up, verify, sign-in (auth code + PKCE), reset and API calls against Keycloak (needs `just up` and `just api`).
 auth-e2e:
