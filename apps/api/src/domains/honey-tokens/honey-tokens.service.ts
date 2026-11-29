@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { sql } from "kysely";
-import { ProblemException } from "../../platform/problem/problem.js";
+import { ProblemException } from "../../platform/problem.js";
 import { TenantService, type Tx } from "../../tenant/tenant.service.js";
 import { HONEY_MINTER, type HoneyMinter, type HoneyTemplate } from "./honey-minter.js";
 

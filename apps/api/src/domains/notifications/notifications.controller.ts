@@ -9,7 +9,9 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from "@nestjs/common";
+import { OrgBindingGuard } from "../../auth/org-binding.guard.js";
 import { z } from "zod";
 import { NotificationsService } from "./notifications.service.js";
 
@@ -22,6 +24,7 @@ export class NotificationsController {
   constructor(@Inject(NotificationsService) private readonly notifications: NotificationsService) {}
 
   @Get("notifications")
+  @UseGuards(OrgBindingGuard)
   list(@Query("unread") unread?: string) {
     const parsed = UnreadQuery.safeParse(unread);
     if (!parsed.success) throw new BadRequestException("unread must be true or false");
@@ -29,12 +32,14 @@ export class NotificationsController {
   }
 
   @Post("notifications/read-all")
+  @UseGuards(OrgBindingGuard)
   @HttpCode(204)
   async readAll(): Promise<void> {
     await this.notifications.markAllRead();
   }
 
   @Post("notifications/:id/read")
+  @UseGuards(OrgBindingGuard)
   @HttpCode(204)
   async read(@Param("id") id: string): Promise<void> {
     if (!IdParam.safeParse(id).success) throw new BadRequestException("id must be a uuid");

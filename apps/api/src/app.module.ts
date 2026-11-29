@@ -1,17 +1,24 @@
 import { Module, type DynamicModule, type Type } from "@nestjs/common";
+import { APP_FILTER } from "@nestjs/core";
 import { ConfigModule } from "@nestjs/config";
 import { TerminusModule } from "@nestjs/terminus";
 import { LoggerModule } from "nestjs-pino";
+import { AuthModule } from "./auth/auth.module.js";
+import { UsersModule } from "./users/users.module.js";
+import { OrgsModule } from "./orgs/orgs.module.js";
+import { AgentsModule } from "./agents/agents.module.js";
+import { ProjectsModule } from "./projects/projects.module.js";
+import { SecretsModule } from "./secrets/secrets.module.js";
+import { WorkloadIdentitiesModule } from "./workload-identities/workload-identities.module.js";
+import { AuditReadsModule } from "./audit/audit.module.js";
 import { JobsModule } from "./jobs/jobs.module.js";
 import { HoneyTokensModule } from "./domains/honey-tokens/honey-tokens.module.js";
 import { NotificationsJobsModule } from "./domains/notifications/notifications-jobs.module.js";
 import { NotificationsModule } from "./domains/notifications/notifications.module.js";
+import { CoreModule } from "./core/core.module.js";
 import { DbModule } from "./db/db.module.js";
-import { AuthModule } from "./platform/auth/auth.module.js";
-import { PermissionsModule } from "./platform/permissions/permissions.module.js";
-import { SessionModule } from "./platform/session/session.module.js";
-import { ProblemModule } from "./platform/problem/problem.module.js";
 import { TenantModule } from "./tenant/tenant.module.js";
+import { ProblemFilter } from "./platform/problem.js";
 import { validateEnv } from "./env.js";
 import { HealthController } from "./health.controller.js";
 import { REDACT_PATHS, loggerFormatters, loggerSerializers } from "./logging.js";
@@ -28,18 +35,24 @@ import { REDACT_PATHS, loggerFormatters, loggerSerializers } from "./logging.js"
       },
     }),
     TerminusModule,
+    CoreModule,
     DbModule,
     TenantModule,
     AuthModule,
-    PermissionsModule,
-    ProblemModule,
-    SessionModule,
+    UsersModule,
+    OrgsModule,
+    AgentsModule,
+    ProjectsModule,
+    SecretsModule,
+    WorkloadIdentitiesModule,
+    AuditReadsModule,
     JobsModule,
     NotificationsModule,
     HoneyTokensModule,
     NotificationsJobsModule,
   ],
   controllers: [HealthController],
+  providers: [{ provide: APP_FILTER, useClass: ProblemFilter }],
 })
 export class AppModule {
   /** The app with extra modules added to it: how a build adds its paid modules (see paid.ts). */

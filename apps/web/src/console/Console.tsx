@@ -19,11 +19,11 @@ import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useLayoutEffect, useState } from "react";
 import { Bell } from "lucide-react";
-import { Icon, Logo, Switch, TabBusy, TabLoader, type IconName } from "./kit";
+import { Icon, Logo, SectionHead, TabBusy, TabLoader, type IconName } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { paid } from "./paid";
-import { EnvEditor } from "./EnvEditor";
+import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
 import { Settings } from "./Settings";
@@ -112,12 +112,20 @@ function useAppearance() {
 }
 
 const Chevrons = () => (
-  <svg className="i sel" viewBox="0 0 16 16" aria-hidden="true">
+  <svg
+    className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] sel"
+    viewBox="0 0 16 16"
+    aria-hidden="true"
+  >
     <path d="M5 6.5l3-3 3 3M5 9.5l3 3 3-3" />
   </svg>
 );
 const Check = () => (
-  <svg className="i tick" viewBox="0 0 16 16" aria-hidden="true">
+  <svg
+    className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] tick"
+    viewBox="0 0 16 16"
+    aria-hidden="true"
+  >
     <path d="M3.5 8.5l3 3 6-7" />
   </svg>
 );
@@ -257,15 +265,15 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
   return (
     <section>
       <Head title="User settings" sub="These follow you across every workspace you belong to." />
-      <Card className="panel form">
+      <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
         <form className="contents" onSubmit={(e) => e.preventDefault()}>
           <h2>Profile</h2>
-          <div className="add">
-            <Label className="field">
+          <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               Name
               <Input defaultValue={me.name} autoComplete="name" />
             </Label>
-            <Label className="field">
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               Email
               <Input defaultValue={me.email} readOnly style={{ width: 260 }} />
             </Label>
@@ -276,16 +284,16 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
           </div>
         </form>
       </Card>
-      <Card className="panel form">
+      <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
         <h2>Appearance</h2>
-        <p className="muted">System follows your computer's light or dark setting.</p>
+        <p className="text-muted-foreground">System follows your computer's light or dark setting.</p>
         <div style={{ maxWidth: 280, marginTop: 12 }}>
           <AppearanceSeg value={appearance} set={setAppearance} />
         </div>
       </Card>
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Sign out</h2>
-        <p className="muted">Ends this browser's session. Agents and their grants are not affected.</p>
+        <p className="text-muted-foreground">Ends this browser's session. Agents and their grants are not affected.</p>
         <Button variant="outline" type="button" style={{ marginTop: 12 }}>
           Sign out
         </Button>
@@ -308,7 +316,7 @@ const TABBED = new Set(["members", "mcp", "notifications"]);
 /** Said where a workspace would be added once the plan's limit is reached, with the way past it. */
 function WorkspaceLimit({ limit }: { limit: { best: PlanId; cap: number } }) {
   return (
-    <p className="muted">
+    <p className="text-muted-foreground">
       {limit.best === "Free" ? (
         <>
           The Free plan has {plural(limit.cap, "workspace")}. <a href="#/upgrade">Upgrade</a> for up to{" "}
@@ -368,7 +376,7 @@ function Workspace({ at, limit }: { at: number; limit: { best: PlanId; cap: numb
             </div>
           ) : (
             <a href="#/welcome" onClick={shut}>
-              <span className="av">
+              <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                 <Icon name="plus" />
               </span>
               New workspace
@@ -515,7 +523,8 @@ export function Console() {
   const crumbProduct = product ?? (lobby ? "secrets" : undefined);
   // Members and Settings of a project are for its admins only.
   const items = (product ? seed.spaces[product]! : []).filter(
-    ([t]) => !proj || !["members", "machines", "settings"].includes(t) || acl.roleIn(proj.id) === "Admin",
+    ([t]) =>
+      !proj || !["members", "machines", "environments", "settings"].includes(t) || acl.roleIn(proj.id) === "Admin",
   );
   const base = product === "access" ? "#/access" : product === "secrets" ? `#/secrets/${route[1]}` : `#/app/${product}`;
   const tab = (product === "access" ? route[1] : route[2]) ?? items[0]?.[0] ?? "";
@@ -529,7 +538,9 @@ export function Console() {
         >
           <Icon name={icon} />
           {label}
-          {count !== undefined && <span className="count">{count}</span>}
+          {count !== undefined && (
+            <span className="count ml-auto text-xs font-medium text-muted-foreground">{count}</span>
+          )}
         </a>
       </SidebarMenuButton>
     </SidebarMenuItem>
@@ -552,11 +563,11 @@ export function Console() {
 
   return (
     <PlanContext value={planOf[at]!}>
-      <div className="app" data-folded={folded || undefined}>
-        <aside className="side">
+      <div className="app grid h-screen grid-cols-[220px_minmax(0,1fr)]" data-folded={folded || undefined}>
+        <aside className="side flex flex-col gap-5 overflow-auto border-r border-border bg-sidebar px-3 py-3.5">
           <SidebarProvider className="contents">
             <a
-              className="brand"
+              className="brand flex h-7 items-center gap-2.5 px-1.5 text-[15px] font-bold tracking-[-0.01em]"
               href="#/home"
               aria-label="Locksmith home"
               onMouseEnter={() => setBrandHover(true)}
@@ -567,7 +578,10 @@ export function Console() {
             </a>
             {product ? (
               <>
-                <nav className="nav" aria-label={seed.products.find((x) => x.id === product)!.name}>
+                <nav
+                  className="nav flex flex-col gap-0.5"
+                  aria-label={seed.products.find((x) => x.id === product)!.name}
+                >
                   <SidebarMenu>
                     {items.map(([t, label, icon, group], i) => (
                       <Fragment key={t}>
@@ -581,8 +595,16 @@ export function Console() {
                             <a href={`${base}/${t}`} title={label} aria-current={tab === t ? "page" : undefined}>
                               <Icon name={icon} />
                               {label}
-                              {t === "secrets" && <span className="count">{own.length}</span>}
-                              {product === "access" && t === "sessions" && <span className="count">{live.length}</span>}
+                              {t === "secrets" && (
+                                <span className="count ml-auto text-xs font-medium text-muted-foreground">
+                                  {own.length}
+                                </span>
+                              )}
+                              {product === "access" && t === "sessions" && (
+                                <span className="count ml-auto text-xs font-medium text-muted-foreground">
+                                  {live.length}
+                                </span>
+                              )}
                             </a>
                           </SidebarMenuButton>
                         </SidebarMenuItem>
@@ -592,7 +614,7 @@ export function Console() {
                 </nav>
               </>
             ) : lobby ? (
-              <nav className="nav" aria-label="Secret Management">
+              <nav className="nav flex flex-col gap-0.5" aria-label="Secret Management">
                 <SidebarMenu>
                   {seed.spaces["secrets-lobby"]!.map(([t, label, icon]) => (
                     <SidebarMenuItem key={t}>
@@ -605,7 +627,9 @@ export function Console() {
                           <Icon name={icon} />
                           {label}
                           {t === "projects" && (
-                            <span className="count">{seed.projects.filter((x) => acl.roleIn(x.id)).length}</span>
+                            <span className="count ml-auto text-xs font-medium text-muted-foreground">
+                              {seed.projects.filter((x) => acl.roleIn(x.id)).length}
+                            </span>
                           )}
                         </a>
                       </SidebarMenuButton>
@@ -615,7 +639,7 @@ export function Console() {
               </nav>
             ) : (
               <>
-                <nav className="nav" aria-label="Main">
+                <nav className="nav flex flex-col gap-0.5" aria-label="Main">
                   <SidebarMenu>
                     {link("home", "Home", "grid")}
                     {link("notifications", "Notifications", "alert", unread || undefined)}
@@ -637,13 +661,15 @@ export function Console() {
                 </nav>
               </>
             )}
-            <div className="side-foot">
+            <div className="side-foot mt-auto flex flex-col gap-3">
               <Selector
                 className="user"
                 title={`${me.name}, your account`}
                 summary={
                   <>
-                    <span className="av">{me.name[0]}</span>
+                    <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                      {me.name[0]}
+                    </span>
                     <span>
                       {me.name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
                       <small>{me.email}</small>
@@ -655,14 +681,14 @@ export function Console() {
                 {(shut) => (
                   <>
                     <a href="#/account" onClick={shut}>
-                      <span className="av">
+                      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                         <Icon name="sessions" />
                       </span>
                       User settings
                     </a>
                     <AppearanceSeg value={appearance} set={setAppearance} />
                     <Button variant="ghost" type="button">
-                      <span className="av">
+                      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                         <Icon name="power" />
                       </span>
                       Sign out
@@ -674,8 +700,12 @@ export function Console() {
           </SidebarProvider>
         </aside>
 
-        <div className="work">
-          <header className="vault" aria-label={proj ? "Project" : "Workspace"} data-paused={paused}>
+        <div className="work min-w-0 overflow-auto">
+          <header
+            className="sticky top-0 z-[2] flex min-h-[60px] flex-wrap items-center gap-3 border-b border-border bg-[color-mix(in_srgb,var(--background)_92%,transparent)] px-7 py-2.5 backdrop-blur-[8px] min-[861px]:flex-nowrap max-[860px]:px-4"
+            aria-label={proj ? "Project" : "Workspace"}
+            data-paused={paused}
+          >
             <Button
               variant="ghost"
               type="button"
@@ -685,7 +715,11 @@ export function Console() {
               title={folded ? "Show sidebar" : "Hide sidebar"}
               onClick={fold}
             >
-              <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+              <svg
+                className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
                 <rect x="2" y="3" width="12" height="10" rx="1.75" />
                 <path d="M6 3v10" />
               </svg>
@@ -712,26 +746,37 @@ export function Console() {
                 </>
               )}
             </nav>
-            <div className="vault-line" aria-live="polite" aria-atomic="true">
+            <div
+              className="m-0 flex min-w-0 flex-1 flex-wrap items-baseline justify-start gap-x-3 gap-y-1 max-[860px]:basis-full min-[861px]:justify-end"
+              aria-live="polite"
+              aria-atomic="true"
+            >
               {paused && (
-                <b className="vault-state">
-                  <span className="dot" aria-hidden="true" />
+                <b className="inline-flex items-center gap-[7px] font-semibold text-[var(--destructive-text)]">
+                  <span
+                    className="size-2 -translate-y-px rounded-full border-[1.5px] border-[var(--destructive)] bg-[var(--destructive)]"
+                    aria-hidden="true"
+                  />
                   Agents paused
                 </b>
               )}
               {paused && (
-                <span className="vault-meta">
+                <span className="text-[13px] text-muted-foreground">
                   <span>No token is issued until you resume</span>
                 </span>
               )}
-              {note && <span className="vault-note">{note}</span>}
+              {note && (
+                <span className="max-w-[40ch] overflow-hidden text-ellipsis whitespace-nowrap text-[13px] font-semibold text-[var(--brand-text)]">
+                  {note}
+                </span>
+              )}
               {viewerAt !== 0 && (
                 <span className="previewing">
                   Previewing as {viewer.name} · {viewer.role}
                 </span>
               )}
             </div>
-            <div className="acts">
+            <div className="flex flex-none gap-1.5">
               {viewerAt !== 0 && (
                 <Button variant="outline" size="sm" type="button" onClick={() => preview(0)}>
                   Stop preview
@@ -748,7 +793,7 @@ export function Console() {
             </div>
           </header>
           <TabBusy value={loaded.where !== where}>
-            <main aria-busy={loaded.where !== where}>
+            <main className="max-w-[1240px] px-7 pt-7 pb-10" aria-busy={loaded.where !== where}>
               {loaded.whole !== whole ? (
                 <Loader />
               ) : gate && (lacks(planOf[at]!, gate) || !pageFor(`secrets/${route[2]}`)) ? (
@@ -801,7 +846,7 @@ export function Console() {
               ) : page === "projects" ? (
                 <Projects db={db} acl={acl} all />
               ) : page === "environments" ? (
-                <Environments />
+                <Environments env={route[1]} secrets={db.secrets} />
               ) : page === "settings" ? (
                 <Settings key={ws.name} ws={ws} say={say} />
               ) : page === "integrations" ? (
@@ -888,9 +933,9 @@ function Hub({ db, org, name }: { db: Db; org: boolean; name: string }) {
       {groups.map((g, i) => (
         <Fragment key={g}>
           {groups.length > 1 && (
-            <div className={i ? "sec-h spaced" : "sec-h"}>
+            <SectionHead spaced={!!i}>
               <h2>{g}</h2>
-            </div>
+            </SectionHead>
           )}
           <div className="hub-grid">
             {seed.products
@@ -954,7 +999,7 @@ function Soon({
     <section>
       <Head title={item ? item[1] : p.name} sub={seed.about[`${key}/${tab}`] ?? p.blurb} />
       <div className="state empty">
-        <span className="state-ic">
+        <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
           <Icon name={item ? item[2] : p.icon} />
         </span>
         <div>
@@ -1007,11 +1052,11 @@ function Integrations({ say }: { say: (note: string) => void }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add connection">
             <h2>Add a connection</h2>
-            <div className="add share">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Kind
                 <Dropdown value={newKind} onChange={(e) => setNewKind(e as seed.Kind)}>
                   {seed.kinds.map((k) => (
@@ -1019,7 +1064,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 System
                 <Dropdown name="provider" key={newKind}>
                   {seed.providers[newKind].map((p) => (
@@ -1027,11 +1072,11 @@ function Integrations({ say }: { say: (note: string) => void }) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus placeholder="Staging account" autoComplete="off" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Who may use it
                 <Dropdown name="scope">
                   <Option>All projects</Option>
@@ -1052,7 +1097,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
           </form>
         </Card>
       )}
-      <div className="toolbar">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
         <ToggleGroup type="single" value={String(kind)} aria-label="Kind">
           {(["All", ...seed.kinds] as const).map((k) => (
             <ToggleGroupItem key={k} size="sm" value={String(k)} onClick={() => setKind(k)}>
@@ -1064,7 +1109,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
       </div>
       {shown.length === 0 ? (
         <div className="state empty">
-          <span className="state-ic">
+          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
             <Icon name="relay" />
           </span>
           <div>
@@ -1073,12 +1118,15 @@ function Integrations({ say }: { say: (note: string) => void }) {
           </div>
         </div>
       ) : (
-        <ul className="list conns">
+        <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs conns">
           {shown.map((c) => (
-            <li key={c.id} className="row">
-              <span className="ic">
+            <li
+              key={c.id}
+              className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+            >
+              <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                 {c.icon === "s_claude" ? (
-                  <span className="src-claude">
+                  <span className="inline-flex self-center text-[#D97757]">
                     <Icon name="s_claude" />
                   </span>
                 ) : (
@@ -1087,7 +1135,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
               </span>
               <div>
                 <b>{c.name}</b>{" "}
-                <span className="muted small">
+                <span className="text-muted-foreground small">
                   {c.provider} · {c.kind}
                 </span>
                 <p>
@@ -1176,11 +1224,11 @@ function Sharing({ say }: { say: (note: string) => void }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Share a secret">
             <h2>Share a secret</h2>
-            <div className="add share">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 What it is
                 <Input
                   name="label"
@@ -1191,11 +1239,11 @@ function Sharing({ say }: { say: (note: string) => void }) {
                   style={{ width: 300 }}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Value
                 <Input name="value" type="password" required autoComplete="off" placeholder="Paste the value" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Expires after
                 <Dropdown name="ttl" defaultValue={86400}>
                   <Option value={3600}>1 hour</Option>
@@ -1203,7 +1251,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
                   <Option value={604800}>7 days</Option>
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Can be opened
                 <Dropdown name="views" defaultValue={1}>
                   <Option value={1}>Once</Option>
@@ -1223,7 +1271,10 @@ function Sharing({ say }: { say: (note: string) => void }) {
         </Card>
       )}
       {once && (
-        <Card className="panel once" role="status">
+        <Card
+          className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+          role="status"
+        >
           <h2>Copy the link now</h2>
           <p>It is shown once. Anyone with the link can open the secret until it expires or runs out of views.</p>
           <code className="block">https://share.locksmith.example/s/{once}#sample-key-not-real</code>
@@ -1234,7 +1285,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
       )}
       {rows.length === 0 ? (
         <div className="state empty">
-          <span className="state-ic">
+          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
             <Icon name="arrow" />
           </span>
           <div>
@@ -1259,7 +1310,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
                 <TableRow key={r.id}>
                   <TableCell className="strong">{r.label}</TableCell>
                   <TableCell>{r.by}</TableCell>
-                  <TableCell className="muted">{ago(r.created)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(r.created)}</TableCell>
                   <TableCell>{until(r.expires).replace("expires ", "")}</TableCell>
                   <TableCell className="mono">
                     {r.views} of {r.maxViews}
@@ -1380,11 +1431,11 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
       {at === "users" && (
         <>
           {inviting && (
-            <Card className="panel form">
+            <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
               <form className="contents" onSubmit={invite} aria-label="Invite user">
                 <h2>Invite a user</h2>
-                <div className="add share">
-                  <Label className="field">
+                <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
+                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                     Email
                     <Input
                       name="email"
@@ -1396,7 +1447,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       style={{ width: 260 }}
                     />
                   </Label>
-                  <Label className="field">
+                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                     Role
                     <Dropdown name="role" defaultValue="Member">
                       {roles.map((r) => (
@@ -1404,7 +1455,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       ))}
                     </Dropdown>
                   </Label>
-                  <Label className="field">
+                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                     Group
                     <Dropdown name="group">
                       {seed.groups.map((g) => (
@@ -1447,7 +1498,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                     <TableCell>
                       <span className="strong">{u.name}</span>
                       <br />
-                      <span className="mono muted">{u.email}</span>
+                      <span className="mono text-muted-foreground">{u.email}</span>
                     </TableCell>
                     <TableCell>
                       {u.i === 0 ? (
@@ -1465,8 +1516,8 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       )}
                     </TableCell>
                     <TableCell>{u.team}</TableCell>
-                    <TableCell className={elevated(u.role) ? "muted" : undefined}>
-                      {u.invited ? <span className="muted">After they accept</span> : projectsOf(u)}
+                    <TableCell className={elevated(u.role) ? "text-muted-foreground" : undefined}>
+                      {u.invited ? <span className="text-muted-foreground">After they accept</span> : projectsOf(u)}
                     </TableCell>
                     <TableCell>
                       {u.invited ? (
@@ -1474,7 +1525,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                           Invited
                         </Badge>
                       ) : (
-                        <span className="muted">Active {ago(u.seen)}</span>
+                        <span className="text-muted-foreground">Active {ago(u.seen)}</span>
                       )}
                     </TableCell>
                     <TableCell className="num nowrap">
@@ -1582,7 +1633,7 @@ function ProjectMembers({ acl, id }: { acl: Acl; id: string }) {
               <TableRow key={m.email}>
                 <TableCell className="strong">{m.name}</TableCell>
                 <TableCell className="mono">{m.email}</TableCell>
-                <TableCell className="muted">Admin, as organization {m.role.toLowerCase()}</TableCell>
+                <TableCell className="text-muted-foreground">Admin, as organization {m.role.toLowerCase()}</TableCell>
                 <TableCell />
               </TableRow>
             ))}
@@ -1591,7 +1642,7 @@ function ProjectMembers({ acl, id }: { acl: Acl; id: string }) {
       </div>
       {free.length > 0 && (
         <form
-          className="inline-form"
+          className="flex flex-wrap items-center gap-2"
           style={{ marginTop: 16 }}
           onSubmit={(e) => {
             e.preventDefault();
@@ -1635,7 +1686,7 @@ function SignInTo({ at, from, signIn }: { at: number; from: string; signIn: (i: 
         title={`Sign in to ${w.name}`}
         sub={`${w.name} is ${w.org ? "an organization" : "a personal workspace"} with its own account. You are signed out of ${from} and sign in again to continue.`}
       />
-      <div className="inline-form">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="button" onClick={() => signIn(at)}>
           Sign in to {w.name}
         </Button>
@@ -1671,8 +1722,11 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <div className="add" style={{ margin: "16px 0 20px", gridTemplateColumns: "auto 1fr" }}>
-        <Label className="field">
+      <div
+        className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4"
+        style={{ margin: "16px 0 20px", gridTemplateColumns: "auto 1fr" }}
+      >
+        <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
           {who === 0 ? "Workspace name" : "Organization name"}
           <Input
             required
@@ -1689,9 +1743,16 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
   );
 }
 
+const TL_ROW =
+  "grid grid-cols-(--tl-cols) items-center gap-x-4 min-h-[52px] border-t border-border pr-1 pl-2.5 [transition:background-color_120ms_var(--ease-out),opacity_480ms_var(--ease-out)] last:border-b";
+const TL_LIVE = `${TL_ROW} group/row hover:bg-accent focus-within:bg-accent data-[striking]:opacity-50`;
+const TL_TRACK =
+  "relative min-w-0 self-stretch before:absolute before:left-0 before:w-[1.5px] before:bg-(--brand) before:opacity-70 before:content-['']";
+const SCOPES_T =
+  "m-0 flex list-none flex-nowrap overflow-hidden p-0 text-xs whitespace-nowrap text-(--chip-text) [&_li+li]:before:mx-[5px] [&_li+li]:before:text-muted-foreground [&_li+li]:before:content-['·']";
 const AgentIcon = ({ a }: { a?: Agent }) =>
   a?.icon === "s_claude" ? (
-    <span className="src-claude">
+    <span className="inline-flex self-center text-[#D97757] [&_svg]:size-3.5 [&_svg]:stroke-[1.8]">
       <Icon name="s_claude" />
     </span>
   ) : (
@@ -1707,23 +1768,32 @@ function Overview({ db }: { db: Db }) {
     .map((t) => Math.floor(NOW / 300) * 300 + t)
     .filter((t) => (t - NOW) / span > 0.12 && (t - NOW) / span < 0.95);
   const x = (t: number) => `${(Math.max(0, t - NOW) / span) * 100}%`;
-  const grid = ticks.map((t) => <i key={t} className="tick" style={{ left: x(t) }} />);
+  const grid = (axis: boolean) =>
+    ticks.map((t) => (
+      <i
+        key={t}
+        className={`absolute -bottom-px w-px bg-border ${axis ? "top-[22px]" : "top-0"}`}
+        style={{ left: x(t) }}
+      />
+    ));
   const agentOf = (name: string) => db.agents.find((a) => a.name === name);
   const who = (s: Session) => (
-    <span className="who">
-      <span className="who-1">
+    <span className="flex min-w-0 flex-col gap-px">
+      <span className="flex min-w-0 items-baseline gap-2 text-foreground [&>svg]:size-3.5 [&>svg]:self-center">
         <AgentIcon a={agentOf(s.agent)} />
-        <span className="who-name">{s.agent}</span>
-        <span className="mono id">{s.id}</span>
+        <span className="text-[14px] font-semibold group-data-[ended]/row:font-medium group-data-[ended]/row:text-muted-foreground group-data-[striking]/row:animate-[strike_480ms_var(--ease-out)_forwards] group-data-[striking]/row:[background:linear-gradient(var(--destructive),var(--destructive))_no-repeat_0_55%/0_1.5px]">
+          {s.agent}
+        </span>
+        <span className="mono min-w-0 truncate text-[11px] text-muted-foreground">{s.id}</span>
       </span>
-      <span className="who-2">
-        {s.project} / <span className={s.env === "production" ? "prod" : undefined}>{s.env}</span> ·{" "}
+      <span className="truncate text-[12.5px] leading-[17px] text-muted-foreground">
+        {s.project} / <span className={s.env === "production" ? "text-(--warning-text)" : undefined}>{s.env}</span> ·{" "}
         {agentOf(s.agent)?.machine ?? "removed agent"}
       </span>
     </span>
   );
   const names = (s: Session) => (
-    <ul className="scopes-t mono" aria-label="Secrets in use">
+    <ul className={`${SCOPES_T} mono group-data-[ended]/row:text-muted-foreground`} aria-label="Secrets in use">
       {s.secrets.map((n) => (
         <li key={n}>{n}</li>
       ))}
@@ -1737,7 +1807,7 @@ function Overview({ db }: { db: Db }) {
     }, 480);
   };
   return (
-    <section className="overview">
+    <section className="max-w-[1120px]">
       <Head
         title="Sessions"
         sub="What agents hold right now, and until when. A session is a 15-minute token; revoking it stops the agent at once."
@@ -1768,41 +1838,54 @@ function Overview({ db }: { db: Db }) {
           </Button>
         )}
       </Head>
-      <div className="sec-h">
+      <SectionHead inset>
         <h2>Sessions</h2>
         <span className="n">
           {live.length} live{ended.length > 0 && ` · ${ended.length} ended`}
         </span>
-      </div>
-      <div className="tl-list" role="list" aria-label="Sessions">
+      </SectionHead>
+      <div
+        className="[--tl-cols:minmax(200px,260px)_156px_minmax(140px,1fr)_72px_76px] max-[1100px]:[--tl-cols:minmax(160px,200px)_152px_minmax(120px,1fr)_64px_70px]"
+        role="list"
+        aria-label="Sessions"
+      >
         {live.length > 0 && (
-          <div className="tl-row tl-axis" aria-hidden="true">
+          <div className={`${TL_ROW} min-h-[30px] border-t-0 text-xs text-muted-foreground`} aria-hidden="true">
             <span>Agent</span>
             <span>Secrets in use</span>
-            <span className="tl">
-              <b className="tick-l now" style={{ left: 0 }}>
+            <span className={`${TL_TRACK} h-[30px] before:top-[18px] before:-bottom-px`}>
+              <b
+                className="absolute top-[5px] pl-1.5 font-sans text-[11.5px] font-semibold whitespace-nowrap text-(--brand-text)"
+                style={{ left: 0 }}
+              >
                 now
               </b>
-              {grid}
+              {grid(true)}
               {ticks.map((t) => (
-                <b key={t} className="tick-l mono" style={{ left: x(t) }}>
+                <b
+                  key={t}
+                  className="absolute top-[5px] -translate-x-1/2 text-[11.5px] font-medium whitespace-nowrap mono"
+                  style={{ left: x(t) }}
+                >
                   {clock(t)}
                 </b>
               ))}
             </span>
-            <span className="r">Left</span>
+            <span className="text-right">Left</span>
             <span />
           </div>
         )}
         {live.length === 0 && (
-          <div className="tl-row tl-empty" role="listitem">
+          <div className="block border-t border-border px-2.5 py-3.5 text-muted-foreground" role="listitem">
             {db.paused ? (
               <p>
-                <b>Agents are paused.</b> Every session was revoked and no agent can get a token until you resume.
+                <b className="font-semibold text-(--foreground)">Agents are paused.</b> Every session was revoked and no
+                agent can get a token until you resume.
               </p>
             ) : (
               <p>
-                <b>No live sessions.</b> An enrolled agent opens one when it next asks for a secret it has access to.
+                <b className="font-semibold text-(--foreground)">No live sessions.</b> An enrolled agent opens one when
+                it next asks for a secret it has access to.
               </p>
             )}
           </div>
@@ -1811,23 +1894,29 @@ function Overview({ db }: { db: Db }) {
           <div
             key={s.id}
             role="listitem"
-            className="tl-row"
+            className={TL_LIVE}
             data-soon={s.expires - NOW < 180 || undefined}
             data-striking={striking === s.id || undefined}
           >
             {who(s)}
             {names(s)}
-            <span className="tl" aria-hidden="true">
-              {grid}
-              <span className="bar" style={{ width: x(s.expires) }} />
+            <span className={`${TL_TRACK} before:top-0 before:-bottom-px`} aria-hidden="true">
+              {grid(false)}
+              <span
+                className="absolute top-1/2 left-0 -mt-[3px] h-1.5 rounded-r-[3px] bg-(--brand) opacity-85 group-data-[soon]/row:bg-(--warning) group-data-[soon]/row:opacity-100 group-data-[striking]/row:bg-(--destructive) after:absolute after:-top-1 after:-right-px after:h-3.5 after:w-0.5 after:rounded-[1px] after:bg-inherit after:content-['']"
+                style={{ width: x(s.expires) }}
+              />
             </span>
-            <span className="r mono left" title={`Token expires ${clock(s.expires)}`}>
+            <span
+              className="text-right mono text-[12.5px] font-medium whitespace-nowrap group-data-[soon]/row:text-(--warning-text)"
+              title={`Token expires ${clock(s.expires)}`}
+            >
               {left(s.expires - NOW)}
             </span>
             <Button
               variant="ghost"
               size="sm"
-              className="reveal text-(--destructive-text)"
+              className="justify-self-end text-(--destructive-text) opacity-0 group-hover/row:opacity-100"
               type="button"
               aria-label={`Revoke ${s.agent} session ${s.id}`}
               disabled={striking !== null}
@@ -1838,15 +1927,26 @@ function Overview({ db }: { db: Db }) {
           </div>
         ))}
         {ended.length > 0 && (
-          <div className="tl-div" role="presentation">
+          <div
+            className="flex items-center gap-2.5 border-t border-(--input) px-2.5 pt-3.5 pb-1 text-xs text-(--muted-foreground)"
+            role="presentation"
+          >
             <span>Recently ended</span>
           </div>
         )}
         {ended.map((s) => (
-          <div key={s.id} role="listitem" className="tl-row ended" data-state={s.state}>
+          <div
+            key={s.id}
+            role="listitem"
+            className={`${TL_LIVE} min-h-11 text-muted-foreground`}
+            data-ended
+            data-state={s.state}
+          >
             {who(s)}
             {names(s)}
-            <span className="tl mono end">
+            <span
+              className={`relative mono min-w-0 self-center text-xs ${s.state === "revoked" ? "text-(--destructive-text)" : ""}`}
+            >
               {s.state} {s.endedAt === NOW ? "just now" : clock(s.endedAt ?? s.expires)}
             </span>
             <span />
@@ -1855,14 +1955,17 @@ function Overview({ db }: { db: Db }) {
         ))}
       </div>
 
-      <div className="sec-h spaced">
+      <SectionHead spaced inset>
         <h2 id="h-events">Activity</h2>
-        <a className="link" href="#/access/activity">
+        <a
+          className="ml-auto cursor-pointer rounded-sm py-0.5 text-[13px] font-semibold text-[var(--brand-text)] underline decoration-1 underline-offset-[3px] hover:decoration-2"
+          href="#/access/activity"
+        >
           All activity
         </a>
-      </div>
+      </SectionHead>
       <Log events={seed.events.slice(0, 10)} />
-      <p className="log-foot">
+      <p className="mx-0 mb-0 mt-2.5 flex items-center gap-2 px-2.5 text-xs text-muted-foreground [&>svg]:size-3.5 [&>svg]:text-(--live-text)">
         <Icon name="shield" />
         Ledger chain verified {ago(NOW - 240)} · 18,420 entries
       </p>
@@ -1870,25 +1973,46 @@ function Overview({ db }: { db: Db }) {
   );
 }
 
+const LOG_KIND = {
+  allowed: { mk: "size-[7px] rounded-full bg-(--live) opacity-80", what: "font-medium", tgt: "text-muted-foreground" },
+  blocked: {
+    mk: "size-2 rotate-45 rounded-[1px] border-[1.5px] border-(--warning)",
+    what: "font-semibold text-(--warning-text)",
+    tgt: "text-(--warning-text)",
+  },
+  revoked: {
+    mk: "h-0.5 w-2 rounded-[1px] bg-(--destructive)",
+    what: "font-medium text-(--destructive-text)",
+    tgt: "text-muted-foreground",
+  },
+} as const;
+
 const Log = ({ events }: { events: seed.Event[] }) =>
   events.length === 0 ? (
-    <p className="quiet-state">Nothing in the ledger yet.</p>
+    <p className="m-0 border-t border-border px-2.5 py-3 text-muted-foreground">Nothing in the ledger yet.</p>
   ) : (
-    <ol className="log" aria-label="Activity">
-      {events.map((e) => (
-        <li
-          key={e.seq}
-          data-kind={e.outcome === "ok" ? (e.label.includes("revoked") ? "revoked" : "allowed") : "blocked"}
-        >
-          <time className="mono">{clock(e.at)}</time>
-          <span className="mk" aria-hidden="true" />
-          <span className="what">{e.label}</span>
-          <span className="mono tgt" title={e.target}>
-            {e.target}
-          </span>
-          <span className="who-s">{e.actor}</span>
-        </li>
-      ))}
+    <ol className="m-0 list-none p-0" aria-label="Activity">
+      {events.map((e) => {
+        const kind = e.outcome === "ok" ? (e.label.includes("revoked") ? "revoked" : "allowed") : "blocked";
+        const k = LOG_KIND[kind];
+        return (
+          <li
+            key={e.seq}
+            data-kind={kind}
+            className="grid min-h-[34px] grid-cols-[64px_8px_160px_minmax(0,1fr)_minmax(0,190px)] items-center gap-x-3 border-t border-border px-2.5 text-[13px] last:border-b hover:bg-accent max-[1100px]:grid-cols-[64px_8px_150px_minmax(0,1fr)_minmax(0,150px)] max-[860px]:grid-cols-[64px_8px_minmax(0,1fr)]"
+          >
+            <time className="mono text-muted-foreground">{clock(e.at)}</time>
+            <span className={`${k.mk}`} aria-hidden="true" />
+            <span className={`truncate ${k.what}`}>{e.label}</span>
+            <span className={`mono min-w-0 truncate max-[860px]:hidden ${k.tgt}`} title={e.target}>
+              {e.target}
+            </span>
+            <span className="min-w-0 truncate text-right text-[12.5px] text-muted-foreground max-[860px]:hidden">
+              {e.actor}
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 
@@ -1937,7 +2061,9 @@ function ProjectSwitch({ id, tab, can }: { id: string; tab: string; can: (projec
       title="Switch project"
       summary={
         <>
-          <span className="av">{id[0]!.toUpperCase()}</span>
+          <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+            {id[0]!.toUpperCase()}
+          </span>
           <span>
             {id}
             <small>Project</small>
@@ -1966,12 +2092,14 @@ function ProjectSwitch({ id, tab, can }: { id: string; tab: string; can: (projec
                 setQ("");
               }}
             >
-              <span className="av">{x.id[0]!.toUpperCase()}</span>
+              <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                {x.id[0]!.toUpperCase()}
+              </span>
               {x.id}
               {x.id === id && <Check />}
             </a>
           ))}
-          {found.length === 0 && <p className="muted small">No project matches “{q}”.</p>}
+          {found.length === 0 && <p className="text-muted-foreground small">No project matches “{q}”.</p>}
           <a
             className="all"
             href="#/secrets"
@@ -1980,7 +2108,7 @@ function ProjectSwitch({ id, tab, can }: { id: string; tab: string; can: (projec
               setQ("");
             }}
           >
-            <span className="av">
+            <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
               <Icon name="grid" />
             </span>
             All projects
@@ -2015,8 +2143,10 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
                 <TableRow key={s.id + g.agent}>
                   <TableCell className="strong">{g.agent}</TableCell>
                   <TableCell className="mono">{s.name}</TableCell>
-                  <TableCell className={s.env === "production" ? "prod" : undefined}>{s.env}</TableCell>
-                  <TableCell className="muted">{until(g.expires)}</TableCell>
+                  <TableCell className={s.env === "production" ? "text-(--warning-text)" : undefined}>
+                    {s.env}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{until(g.expires)}</TableCell>
                   <TableCell className="num">
                     <Button
                       variant="ghost"
@@ -2044,46 +2174,18 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
 }
 
 function ProjectSettings({ p }: { p: seed.Project }) {
-  const [inherit, setInherit] = useState(p.inherit);
-  const [envs, setEnvsNow] = useState(p.envs);
   const [confirm, setConfirm] = useState("");
-  // Editing the list makes it this project's own (the setter on Project turns inheriting off).
-  const setEnvs = (change: (x: string[]) => string[]) => {
-    const next = change(envs);
-    p.envs = next;
-    setInherit(false);
-    setEnvsNow(next);
-  };
-  const inheritNow = (on: boolean) => {
-    if (on) p.inherit = true;
-    else p.envs = [...seed.defaults.envs];
-    setInherit(on);
-    setEnvsNow(p.envs);
-  };
   return (
     <section>
-      <Head title="Settings" sub={`The environments of ${p.id}, its description, and deleting it.`} />
-      <EnvEditor
-        envs={envs}
-        setEnvs={setEnvs}
-        readOnly={inherit}
-        about="Each environment holds its own set of secrets. The last one is treated as production: access to it can be made to need a second person."
-        scope="deletes every secret in it and the access agents have to them."
-      >
-        <label className="inline-form">
-          <Switch label="Inherit the organization's environments" checked={inherit} onChange={inheritNow} />
-          <span>
-            {inherit
-              ? "Follows the organization's list: a change there applies here."
-              : "Has its own list. Turn this on to follow the organization's again."}
-          </span>
-        </label>
-      </EnvEditor>
-      <Card className="panel form">
+      <Head title="Settings" sub={`The description of ${p.id}, and deleting it.`} />
+      <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
         <form className="contents" onSubmit={(e) => e.preventDefault()}>
           <h2>Description</h2>
-          <div className="add" style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
-            <Label className="field">
+          <div
+            className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4"
+            style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}
+          >
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               What this project is
               <Input defaultValue={p.description} style={{ width: "100%" }} />
             </Label>
@@ -2093,12 +2195,12 @@ function ProjectSettings({ p }: { p: seed.Project }) {
           </div>
         </form>
       </Card>
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Delete project</h2>
-        <p className="muted">
+        <p className="text-muted-foreground">
           Deletes every secret and grant in {p.id}. Agents lose access at once. This cannot be undone.
         </p>
-        <div className="inline-form" style={{ marginTop: 12 }}>
+        <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 12 }}>
           <Input
             aria-label={`Type ${p.id} to confirm`}
             placeholder={`Type ${p.id} to confirm`}
@@ -2156,7 +2258,7 @@ function Projects({ db, acl, all = false }: { db: Db; acl: Acl; all?: boolean })
         )}
       </Head>
       {naming && (
-        <form className="inline-form" onSubmit={create}>
+        <form className="flex flex-wrap items-center gap-2" onSubmit={create}>
           <Input name="name" required autoFocus aria-label="Project name" placeholder="my-project" autoComplete="off" />
           <Button type="submit">Create project</Button>
           <Button type="button" variant="ghost" onClick={() => setNaming(false)}>
@@ -2177,7 +2279,7 @@ function Projects({ db, acl, all = false }: { db: Db; acl: Acl; all?: boolean })
       )}
       {mine.length === 0 && (
         <div className="state empty">
-          <span className="state-ic">
+          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
             <Icon name="key" />
           </span>
           <div>
@@ -2185,13 +2287,17 @@ function Projects({ db, acl, all = false }: { db: Db; acl: Acl; all?: boolean })
           </div>
         </div>
       )}
-      <div className="list">
+      <div className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
         {mine.map((p) => {
           const own = db.secrets.filter((s) => s.project === p.id);
           const withAccess = new Set(own.flatMap((s) => s.grants.map((g) => g.agent))).size;
           return (
-            <a key={p.id} className="row" href={`#/secrets/${p.id}`}>
-              <span className="ic">
+            <a
+              key={p.id}
+              className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+              href={`#/secrets/${p.id}`}
+            >
+              <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                 <Icon name="key" />
               </span>
               <span>
@@ -2225,6 +2331,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       </p>
     );
   if (tab === "members") return <ProjectMembers acl={acl} id={id} />;
+  if (tab === "environments") return <ProjectEnvironments p={p} />;
   if (tab && !["secrets", "access", "activity", "settings"].includes(tab))
     return <Soon id="secrets" tab={tab} project={id} sub={envParam} say={db.say} />;
   if (tab === "access") return <ProjectAccess db={db} id={id} />;
@@ -2261,7 +2368,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   return (
     <section>
       <Head title="Secrets" sub={p.description} />
-      <div className="toolbar">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
         <ToggleGroup type="single" value={env ?? ""} aria-label="Environment">
           {p.envs.map((v) => (
             <ToggleGroupItem
@@ -2273,11 +2380,11 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                 setOpen(null);
               }}
             >
-              <span className={v === "production" ? "prod" : undefined}>{v}</span>
+              <span className={v === "production" ? "text-(--warning-text)" : undefined}>{v}</span>
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <label className="search push">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full max-[860px]:flex-1 max-[860px]:basis-full">
           <span className="sr-only">Find a secret</span>
           <Icon name="search" />
           <Input type="search" placeholder="Find a secret" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -2294,11 +2401,11 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       </div>
 
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add secret">
             <h2>Add a secret to {env}</h2>
-            <div className="add">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -2309,7 +2416,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                   spellCheck={false}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Value
                 <Input name="value" type="password" required autoComplete="off" placeholder="Paste the value" />
               </Label>
@@ -2328,7 +2435,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
 
       {rows.length === 0 ? (
         <div className="state empty">
-          <span className="state-ic">
+          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
             <Icon name="key" />
           </span>
           <div>
@@ -2377,10 +2484,12 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                       {s.grants.length ? (
                         s.grants.map((g) => g.agent).join(", ")
                       ) : (
-                        <span className="muted">No agent</span>
+                        <span className="text-muted-foreground">No agent</span>
                       )}
                     </TableCell>
-                    <TableCell className={s.lastUsed === null ? "muted" : undefined}>{ago(s.lastUsed)}</TableCell>
+                    <TableCell className={s.lastUsed === null ? "text-muted-foreground" : undefined}>
+                      {ago(s.lastUsed)}
+                    </TableCell>
                   </TableRow>
                   {open === s.id && (
                     <TableRow className="detail">
@@ -2417,19 +2526,22 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
       <div>
         <h3>Agents with access</h3>
         {s.grants.length === 0 && (
-          <p className="muted small" style={{ margin: "0 0 10px" }}>
+          <p className="text-muted-foreground small" style={{ margin: "0 0 10px" }}>
             No agent can use this secret.
           </p>
         )}
-        <ul className="plain">
+        <ul className="m-0 mb-2.5 p-0 list-none">
           {s.grants.map((g) => (
-            <li key={g.agent}>
+            <li
+              key={g.agent}
+              className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0"
+            >
               <span className="strong">{g.agent}</span>
-              <span className="muted small">relay · {until(g.expires)}</span>
+              <span className="text-muted-foreground small">relay · {until(g.expires)}</span>
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-(--destructive-text)"
+                className="ml-auto text-(--destructive-text)"
                 type="button"
                 onClick={() => {
                   patch((x) => ({ ...x, grants: x.grants.filter((y) => y !== g) }));
@@ -2442,7 +2554,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
           ))}
         </ul>
         {free.length > 0 && (
-          <form className="inline-form" onSubmit={grant}>
+          <form className="flex flex-wrap items-center gap-2" onSubmit={grant}>
             <Dropdown name="agent" aria-label="Agent">
               {free.map((a) => (
                 <Option key={a.name}>{a.name}</Option>
@@ -2463,11 +2575,11 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
       </div>
       <div>
         <h3>Versions</h3>
-        <ul className="plain">
+        <ul className="m-0 mb-2.5 p-0 list-none">
           {Array.from({ length: Math.min(3, s.version) }, (_, i) => (
-            <li key={i}>
+            <li key={i} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
               <span className="mono">v{s.version - i}</span>
-              <span className="muted small">
+              <span className="text-muted-foreground small">
                 {i === 0 ? `current · ${ago(s.updated)}` : ago(s.updated - i * 30 * 86400)}
               </span>
             </li>
@@ -2475,7 +2587,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
         </ul>
         {rotating ? (
           <form
-            className="inline-form"
+            className="flex flex-wrap items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               patch((x) => ({ ...x, version: x.version + 1, updated: NOW }));
@@ -2547,11 +2659,11 @@ function Agents({ db }: { db: Db }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="New agent">
             <h2>New agent</h2>
-            <div className="add">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -2562,7 +2674,7 @@ function Agents({ db }: { db: Db }) {
                   spellCheck={false}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 What it is for
                 <Input name="description" placeholder="Claude Code on my laptop" autoComplete="off" />
               </Label>
@@ -2575,7 +2687,10 @@ function Agents({ db }: { db: Db }) {
         </Card>
       )}
       {once && (
-        <Card className="panel once" role="status">
+        <Card
+          className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+          role="status"
+        >
           <h2>Enroll {once} now</h2>
           <p>Run this on the agent's machine. The enrollment secret is shown once and cannot be retrieved again.</p>
           <code className="block">smith agent enroll --name {once} --secret lse_sample_not_a_real_secret</code>
@@ -2584,39 +2699,39 @@ function Agents({ db }: { db: Db }) {
           </Button>
         </Card>
       )}
-      <ul className="sess-list">
+      <ul className="m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
         {db.agents.map((a) => {
           const gs = grantsOf(a.name);
           const live = db.sessions.some((s) => s.agent === a.name && s.state === "active");
           return (
-            <li key={a.name} className="sess">
-              <div className="sess-main">
+            <li key={a.name} className="[&+&]:border-t [&+&]:border-border">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 py-2.5 pr-4 pl-2 min-[761px]:grid-cols-[minmax(0,1fr)_auto_72px_76px]">
                 <Button
                   variant="ghost"
                   type="button"
-                  className="sess-toggle"
+                  className="flex h-auto min-w-0 items-center justify-start gap-3 rounded-[10px] px-2 py-1 text-left text-[length:inherit] leading-[inherit] font-[inherit] font-normal hover:bg-accent"
                   aria-expanded={open === a.name}
                   onClick={() => setOpen(open === a.name ? null : a.name)}
                 >
-                  <span className="av">
+                  <span className="av grid size-8 flex-none place-items-center rounded-[9px] bg-muted text-[15px] font-bold text-(--chip-text) [&_svg]:size-[18px]">
                     <AgentIcon a={a} />
                   </span>
-                  <span className="who">
-                    <span className="who-1">
-                      <span className="who-name">{a.name}</span>
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
+                      <span className="text-[14px] font-semibold">{a.name}</span>
                       {live && <span className="live-dot" title="Has a live session" />}
                     </span>
-                    <span className="who-2">
+                    <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
                       {a.description} · {a.machine}
                     </span>
                   </span>
                 </Button>
-                <span className="muted small">{plural(gs.length, "secret")}</span>
-                <span className="r muted small nowrap">{ago(a.lastSeen)}</span>
+                <span className="text-muted-foreground small">{plural(gs.length, "secret")}</span>
+                <span className="text-right text-muted-foreground small nowrap">{ago(a.lastSeen)}</span>
                 <span />
               </div>
               {open === a.name && (
-                <dl className="sess-det">
+                <dl className="m-0 grid grid-cols-[110px_minmax(0,1fr)] gap-x-3.5 gap-y-1 pt-1 pr-4 pb-3.5 pl-15 text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
                   <dt>Enrolled</dt>
                   <dd>
                     {ago(a.enrolled)} on {a.machine}
@@ -2624,19 +2739,24 @@ function Agents({ db }: { db: Db }) {
                   <dt>Can use</dt>
                   <dd>
                     {gs.length === 0 ? (
-                      <span className="muted">Nothing yet. Open a secret in Secrets and grant this agent access.</span>
+                      <span className="text-muted-foreground">
+                        Nothing yet. Open a secret in Secrets and grant this agent access.
+                      </span>
                     ) : (
-                      <ul className="plain">
+                      <ul className="m-0 mb-2.5 p-0 list-none">
                         {gs.map((s) => (
-                          <li key={s.id}>
+                          <li
+                            key={s.id}
+                            className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0"
+                          >
                             <span className="mono">{s.name}</span>
-                            <span className="muted small">
+                            <span className="text-muted-foreground small">
                               {s.project} / {s.env} · {until(s.grants.find((g) => g.agent === a.name)!.expires)}
                             </span>
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="text-(--destructive-text)"
+                              className="ml-auto text-(--destructive-text)"
                               type="button"
                               onClick={() =>
                                 db.setSecrets((ss) =>
@@ -2654,7 +2774,7 @@ function Agents({ db }: { db: Db }) {
                     )}
                   </dd>
                   <dt>Enrollment</dt>
-                  <dd className="inline-form">
+                  <dd className="flex flex-wrap items-center gap-2">
                     <Button variant="outline" size="sm" type="button" onClick={() => setOnce(a.name)}>
                       <Icon name="rotate" />
                       Rotate enrollment secret

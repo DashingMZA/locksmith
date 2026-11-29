@@ -1,4 +1,4 @@
-import { ProblemException } from "../../platform/problem/problem.js";
+import { ProblemException } from "../../platform/problem.js";
 
 export type HoneyTemplate = "aws_access_key" | "github_pat" | "slack_token" | "generic_api_key";
 

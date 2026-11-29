@@ -4,7 +4,7 @@ import pg from "pg";
 import { GenericContainer, Wait, type StartedTestContainer } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createKysely, type Database } from "../../db/db.module.js";
-import { ProblemException } from "../../platform/problem/problem.js";
+import { ProblemException } from "../../platform/problem.js";
 import { TenantService } from "../../tenant/tenant.service.js";
 import { HoneyMinter, type HoneyTemplate } from "./honey-minter.js";
 import { HoneyTokensService } from "./honey-tokens.service.js";

@@ -1,11 +1,10 @@
 import { type INestApplication } from "@nestjs/common";
-import { APP_GUARD } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { OrgBoundGuard } from "../../platform/permissions/org-bound.guard.js";
-import type { Principal, RequestWithPrincipal } from "../../platform/permissions/principal.js";
-import { ProblemFilter } from "../../platform/problem/problem.filter.js";
+import { OrgBindingGuard } from "../../auth/org-binding.guard.js";
+import { ProblemException, ProblemFilter } from "../../platform/problem.js";
+import { TenantService } from "../../tenant/tenant.service.js";
 import { HoneyTokensController } from "./honey-tokens.controller.js";
 import { HoneyTokensService } from "./honey-tokens.service.js";
 import { honeyTokenRoutes } from "./honey-token.schemas.js";
@@ -40,7 +39,7 @@ describe("honey tokens controller", () => {
     disable: async (...a: unknown[]) => (calls.push(["disable", ...a]), view),
     remove: async (...a: unknown[]) => void calls.push(["remove", ...a]),
   };
-  let principal: Principal | undefined;
+  let bound: string | undefined;
   let app: INestApplication;
 
   beforeAll(async () => {
@@ -48,38 +47,41 @@ describe("honey tokens controller", () => {
       controllers: [HoneyTokensController],
       providers: [
         { provide: HoneyTokensService, useValue: service },
-        { provide: APP_GUARD, useClass: OrgBoundGuard },
+        { provide: TenantService, useValue: { orgId: () => bound } },
       ],
-    }).compile();
+    })
+      // The real guard needs a verified token; this one refuses like it when no org is bound.
+      .overrideGuard(OrgBindingGuard)
+      .useValue({
+        canActivate: () => {
+          if (!bound) throw new ProblemException("unauthenticated");
+          return true;
+        },
+      })
+      .compile();
     app = mod.createNestApplication();
-    app.use((req: RequestWithPrincipal, _res: unknown, next: () => void) => {
-      if (principal) req.principal = principal;
-      next();
-    });
     app.useGlobalFilters(new ProblemFilter());
     await app.init();
   });
   afterAll(() => app.close());
   beforeEach(() => {
-    principal = { kind: "human", orgId: ORG };
+    bound = ORG;
     calls.length = 0;
   });
 
-  it("refuses an agent, a service, an unbound human and no principal on every route", async () => {
+  it("refuses a request with no org binding on every route", async () => {
     const routes = [
       () => request(app.getHttpServer()).get(base),
       () => request(app.getHttpServer()).post(base).send({ name: "n", template: "slack_token" }),
       () => request(app.getHttpServer()).post(`${base}/${TOKEN}/disable`),
       () => request(app.getHttpServer()).delete(`${base}/${TOKEN}`),
     ];
-    for (const p of [{ kind: "agent", orgId: ORG }, { kind: "service", orgId: ORG }, { kind: "human", orgId: null }, undefined] as const) {
-      principal = p;
-      for (const r of routes) expect((await r()).status).toBe(403);
-    }
+    bound = undefined;
+    for (const r of routes) expect((await r()).status).toBe(401);
     expect(calls).toEqual([]);
   });
 
-  it("scopes every call to the principal's org, never a path or body value", async () => {
+  it("scopes every call to the bound org, never a path or body value", async () => {
     expect((await request(app.getHttpServer()).get(base)).body).toEqual({ items: [] });
     const created = await request(app.getHttpServer()).post(base).send({ name: "n", template: "slack_token", org_id: "x" });
     expect(created.status).toBe(201);

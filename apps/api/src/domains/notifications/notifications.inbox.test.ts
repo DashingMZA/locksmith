@@ -2,7 +2,6 @@ import "reflect-metadata";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Global, Inject, Injectable, Module, type CanActivate, type ExecutionContext } from "@nestjs/common";
-import { APP_GUARD } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
 import pg from "pg";
 import request from "supertest";
@@ -11,11 +10,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { INestApplication } from "@nestjs/common";
 import { KYSELY, createKysely, type Database } from "../../db/db.module.js";
 import { TenantModule } from "../../tenant/tenant.module.js";
+import { AUDIT_SINK } from "../../audit/audit-sink.js";
+import { OrgBindingGuard } from "../../auth/org-binding.guard.js";
 import { TenantService } from "../../tenant/tenant.service.js";
 import { NotificationsModule } from "./notifications.module.js";
 
 // N1 task 4.1: the inbox routes against a real Postgres as the app role. The B1 auth guard is not in
-// the tree yet, so a test guard binds org and user from headers the way the real guard will.
+// the tree yet, so a test guard replaces OrgBindingGuard and binds org and user from headers.
 const ORG_A = "0192f3a0-0000-7000-8000-0000000000a1";
 const ORG_B = "0192f3a0-0000-7000-8000-0000000000b1";
 const U1 = "0192f3a0-0000-7000-8000-0000000000a2";
@@ -93,14 +94,19 @@ beforeAll(async () => {
 
   const db = createKysely(`postgres://locksmith_app:locksmith-app-dev-only@${hostPort}/postgres`, 2);
   @Global()
-  @Module({ providers: [{ provide: KYSELY, useValue: db }], exports: [KYSELY] })
-  class TestDb {}
   @Module({
-    imports: [TestDb, TenantModule, NotificationsModule],
-    providers: [{ provide: APP_GUARD, useClass: TestAuthGuard }],
+    providers: [
+      { provide: KYSELY, useValue: db },
+      { provide: AUDIT_SINK, useValue: {} },
+    ],
+    exports: [KYSELY, AUDIT_SINK],
   })
+  class TestDb {}
+  @Module({ imports: [TestDb, TenantModule, NotificationsModule] })
   class TestApp {}
-  app = (await Test.createTestingModule({ imports: [TestApp] }).compile()).createNestApplication();
+  app = (
+    await Test.createTestingModule({ imports: [TestApp] }).overrideGuard(OrgBindingGuard).useClass(TestAuthGuard).compile()
+  ).createNestApplication();
   await app.init();
 }, 180_000);
 

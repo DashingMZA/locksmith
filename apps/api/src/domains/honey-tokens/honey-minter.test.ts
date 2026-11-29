@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ProblemException } from "../../platform/problem/problem.js";
+import { ProblemException } from "../../platform/problem.js";
 import { CoreHoneyMinter } from "./honey-minter.js";
 
 const ORG = "0192f3a0-0000-7000-8000-0000000000a1";

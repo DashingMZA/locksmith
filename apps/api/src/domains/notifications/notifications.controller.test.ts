@@ -3,6 +3,7 @@ import { Global, Module } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
+import { AUDIT_SINK } from "../../audit/audit-sink.js";
 import { KYSELY } from "../../db/db.module.js";
 import { TenantModule } from "../../tenant/tenant.module.js";
 import { NotificationsModule } from "./notifications.module.js";
@@ -10,7 +11,13 @@ import { NotifyKind, notificationRoutes } from "./notification.schemas.js";
 
 /** The inbox routes are not called here, so the database handle is never used. */
 @Global()
-@Module({ providers: [{ provide: KYSELY, useValue: {} }], exports: [KYSELY] })
+@Module({
+  providers: [
+    { provide: KYSELY, useValue: {} },
+    { provide: AUDIT_SINK, useValue: {} },
+  ],
+  exports: [KYSELY, AUDIT_SINK],
+})
 class StubDb {}
 
 describe("notifications contract stubs", () => {
