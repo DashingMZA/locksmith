@@ -240,7 +240,7 @@ routes.push(...workloadIdentityRoutes);
 routes.push(...auditRoutes);
 
 /** Agent, grant, token and session routes (task 6.4): owned by nest in the route table, held to the frozen contract. */
-export const agentRoutes: RouteDef[] = [
+const agentRoutes: RouteDef[] = [
   defineRoute({
     method: "GET",
     path: "/v1/agents",
