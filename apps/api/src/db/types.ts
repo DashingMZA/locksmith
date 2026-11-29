@@ -81,6 +81,25 @@ export interface AuditHeads {
   updated_at: Generated<Timestamp>;
 }
 
+export interface AuditStreamCursor {
+  destination_id: string;
+  last_seq: Generated<Int8>;
+  org_id: string;
+}
+
+export interface AuditStreamDestinations {
+  created_at: Generated<Timestamp>;
+  enabled: Generated<boolean>;
+  endpoint: string;
+  header_refs: Generated<Json>;
+  id: Generated<string>;
+  last_error: string | null;
+  last_success_at: Timestamp | null;
+  org_id: string;
+  protocol: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface AuditVerifyRuns {
   break_kind: string | null;
   broken_seq: Int8 | null;
@@ -217,6 +236,8 @@ export interface DB {
   audit_checkpoints: AuditCheckpoints;
   audit_events: AuditEvents;
   audit_heads: AuditHeads;
+  audit_stream_cursor: AuditStreamCursor;
+  audit_stream_destinations: AuditStreamDestinations;
   audit_verify_runs: AuditVerifyRuns;
   environments: Environments;
   gateway_audit: GatewayAudit;
