@@ -1119,7 +1119,10 @@ function Integrations({ say }: { say: (note: string) => void }) {
       ) : (
         <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs conns">
           {shown.map((c) => (
-            <li key={c.id} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border">
+            <li
+              key={c.id}
+              className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+            >
               <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                 {c.icon === "s_claude" ? (
                   <span className="inline-flex self-center text-[#D97757]">
@@ -2313,7 +2316,11 @@ function Projects({ db, acl, all = false }: { db: Db; acl: Acl; all?: boolean })
           const own = db.secrets.filter((s) => s.project === p.id);
           const withAccess = new Set(own.flatMap((s) => s.grants.map((g) => g.agent))).size;
           return (
-            <a key={p.id} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border" href={`#/secrets/${p.id}`}>
+            <a
+              key={p.id}
+              className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+              href={`#/secrets/${p.id}`}
+            >
               <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                 <Icon name="key" />
               </span>

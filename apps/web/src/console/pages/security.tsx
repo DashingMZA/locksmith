@@ -255,7 +255,10 @@ function Sources({ say }: PageProps) {
                   const reason = offReason(s, w.settings);
                   const n = openCount(w, s.id);
                   return (
-                    <li key={s.id} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border sec-row">
+                    <li
+                      key={s.id}
+                      className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border sec-row"
+                    >
                       <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                         <Icon name={g === "Repositories" ? "git" : g === "CI logs" ? "run" : "s_terminal"} />
                       </span>
@@ -406,7 +409,10 @@ function Rules({ say }: PageProps) {
           {w.paths.map((p) => {
             const n = w.findings.filter((f) => ignored([p], f)).length;
             return (
-              <li key={p} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border sc-prow">
+              <li
+                key={p}
+                className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border sc-prow"
+              >
                 <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                   <Icon name="doc" />
                 </span>

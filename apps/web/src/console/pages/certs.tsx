@@ -518,7 +518,10 @@ function CertList({ say }: { say: Say }) {
               a = auths.find((x) => x.id === r.ca);
             const off = !a || chainOf(auths, a.id).some((x) => x.status === "Disabled");
             return (
-              <li key={r.id} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border">
+              <li
+                key={r.id}
+                className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+              >
                 <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                   <Icon name="clock" />
                 </span>

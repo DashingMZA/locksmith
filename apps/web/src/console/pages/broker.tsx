@@ -1529,10 +1529,17 @@ function Recordings({ sub, say }: PageProps) {
                 <b>No flagged recording.</b> Turn off “Flagged only” to see them all.
               </Empty>
             ) : (
-              <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs br-list" aria-label="Recordings">
+              <ul
+                className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs br-list"
+                aria-label="Recordings"
+              >
                 {list.map((s) => (
                   <li key={s.id}>
-                    <a className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border" href={cl(s.id)} aria-current={sel?.id === s.id ? "true" : undefined}>
+                    <a
+                      className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+                      href={cl(s.id)}
+                      aria-current={sel?.id === s.id ? "true" : undefined}
+                    >
                       <div>
                         <b>{s.who}</b> <span className="text-muted-foreground small">{ago(s.ended)}</span>
                         <p>

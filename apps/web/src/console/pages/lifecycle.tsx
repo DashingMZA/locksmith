@@ -98,7 +98,11 @@ function History({ project, say }: PageProps) {
             <h3 className="lc-day">{label}</h3>
             <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
               {items.map((e) => (
-                <li key={e.id} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border lc-row" data-undone={e.undone ? "true" : undefined}>
+                <li
+                  key={e.id}
+                  className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border lc-row"
+                  data-undone={e.undone ? "true" : undefined}
+                >
                   <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground [&_svg]:size-4">
                     <Icon name={ACT_ICON[e.act]} />
                   </span>
@@ -238,7 +242,10 @@ function Syncs({ project, say }: PageProps) {
           {s.syncs.map((y) => {
             const st = syncState(s, p, y);
             return (
-              <li key={y.id} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border lc-row">
+              <li
+                key={y.id}
+                className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border lc-row"
+              >
                 <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground [&_svg]:size-4">
                   <Icon name={y.c.icon} />
                 </span>

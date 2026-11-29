@@ -1123,7 +1123,10 @@ function Clients({ say, sub }: PageProps) {
       ) : (
         <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
           {kms.clients.map((c) => (
-            <li key={c.name} className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border kms-client">
+            <li
+              key={c.name}
+              className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border kms-client"
+            >
               <div className="row-head">
                 <span className="pic">
                   <Icon name={c.icon} />
