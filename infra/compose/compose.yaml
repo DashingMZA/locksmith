@@ -16,7 +16,7 @@ services:
       retries: 20
 
   lgtm:
-    image: grafana/otel-lgtm:0.41.0
+    image: grafana/otel-lgtm:0.41.1
     ports:
       - "127.0.0.1:3000:3000"
       - "127.0.0.1:4317:4317"
@@ -28,7 +28,7 @@ services:
       retries: 60
 
   openbao:
-    image: ${OPENBAO_IMAGE:-openbao/openbao:2.7.2}
+    image: ${OPENBAO_IMAGE:-openbao/openbao:2.7.3}
     # Dev mode: in-memory and auto-unsealed. The healthcheck runs openbao-init.sh (idempotent): transit,
     # the `gateway` key, and the encrypt-only / decrypt-only policies and fixed dev-only tokens
     # (s2-envelope-crypto design decision 4), plus the Ed25519 `audit-checkpoint` key and its
@@ -56,7 +56,7 @@ services:
   # `just core-check`, never on another interface. Needs the schema from `just api` for audit and
   # workload verify; wrap, tokens and checkpoints work without it.
   core:
-    build: {context: ../.., dockerfile: services/core/Dockerfile}
+    build: {context: ../.., dockerfile: services/core/Dockerfile, secrets: [extra_ca]}
     environment:
       LOCKSMITH_CORE_BIND: 0.0.0.0:8090
       LOCKSMITH_CORE_SERVICE_TOKEN: ${LOCKSMITH_CORE_SERVICE_TOKEN:-dev-only-core-service-token-0123456789}
@@ -100,7 +100,7 @@ services:
   # local only. The realm is imported at first start; KC_HOSTNAME fixes the issuer URL.
   keycloak:
     profiles: ["auth"]
-    image: ${KEYCLOAK_IMAGE:-keycloak/keycloak:26.0.8}
+    image: ${KEYCLOAK_IMAGE:-keycloak/keycloak:26.8.2}
     command: ["start-dev", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
@@ -122,7 +122,7 @@ services:
   # Catches Keycloak's verification and reset mails: SMTP on 1025, web UI and API on 8025.
   mailpit:
     profiles: ["auth"]
-    image: axllent/mailpit:v1.21.8
+    image: axllent/mailpit:v1.34.0
     ports:
       - "127.0.0.1:8025:8025"
       - "127.0.0.1:1025:1025"
@@ -131,6 +131,11 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+
+# Optional CA bundle for image builds behind a TLS-intercepting proxy (`just up` sets CREW_EXTRA_CA from SSL_CERT_FILE).
+secrets:
+  extra_ca:
+    file: ${CREW_EXTRA_CA:-/dev/null}
 
 volumes:
   pgdata:
