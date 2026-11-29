@@ -71,7 +71,7 @@ services:
   # `just core-check`, never on another interface. Needs the schema from `just api` for audit and
   # workload verify; wrap, tokens and checkpoints work without it.
   core:
-    build: {context: ../.., dockerfile: services/core/Dockerfile}
+    build: {context: ../.., dockerfile: services/core/Dockerfile, secrets: [extra_ca]}
     environment:
       LOCKSMITH_CORE_BIND: 0.0.0.0:8090
       LOCKSMITH_CORE_SERVICE_TOKEN: ${LOCKSMITH_CORE_SERVICE_TOKEN:-dev-only-core-service-token-0123456789}
@@ -146,6 +146,11 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+
+# Optional CA bundle for image builds behind a TLS-intercepting proxy (`just up` sets CREW_EXTRA_CA from SSL_CERT_FILE).
+secrets:
+  extra_ca:
+    file: ${CREW_EXTRA_CA:-/dev/null}
 
 volumes:
   pgdata:
