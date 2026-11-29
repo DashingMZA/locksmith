@@ -98,6 +98,7 @@ pub struct AppState {
     workload_abuse: Arc<AbuseGuard>,
     mcp: Option<Arc<McpEndpoint>>,
     issuer_admin: Option<Arc<IssuerAdmin>>,
+    web_origins: Vec<HeaderValue>,
 }
 
 impl AppState {
@@ -115,11 +116,21 @@ impl AppState {
             workload_abuse: Arc::new(AbuseGuard::default()),
             mcp: None,
             issuer_admin: None,
+            web_origins: Vec::new(),
         }
     }
 
     /// Revoke the person's consent at the issuer after a hub MCP client revoke (M1 task 4.2).
     /// Without one that step is skipped.
+    /// The web console's origins (already validated by the configuration) that CORS allows.
+    pub fn with_web_origins(mut self, origins: &[String]) -> Self {
+        self.web_origins = origins
+            .iter()
+            .filter_map(|o| HeaderValue::from_str(o).ok())
+            .collect();
+        self
+    }
+
     pub fn with_issuer_admin(mut self, admin: IssuerAdmin) -> Self {
         self.issuer_admin = Some(Arc::new(admin));
         self
@@ -240,20 +251,32 @@ pub fn routes() -> Router<AppState> {
         .fallback(fallback)
 }
 
-/// CORS for the desktop app's webview only (Tauri origins). The desktop Agents tab calls this API
-/// cross-origin with a custom header, so the preflight must succeed; no other origin is allowed.
-fn desktop_cors() -> CorsLayer {
+/// CORS for the desktop app's webview (Tauri origins) and the web console's configured origins
+/// (`LOCKSMITH_WEB_ORIGINS`). Both call this API cross-origin with a bearer token or the dev
+/// header, so the preflight must succeed; no other origin is allowed. No credentials mode: the
+/// API reads no cookie.
+fn cors(web: &[HeaderValue]) -> CorsLayer {
     let origins = [
         "tauri://localhost",
         "http://tauri.localhost",
         "https://tauri.localhost",
     ]
-    .map(HeaderValue::from_static);
+    .map(HeaderValue::from_static)
+    .into_iter()
+    .chain(web.iter().cloned());
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
-        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([
             HeaderName::from_static("content-type"),
+            HeaderName::from_static("authorization"),
             HeaderName::from_static("x-locksmith-dev-org"),
         ])
 }
@@ -262,6 +285,7 @@ fn desktop_cors() -> CorsLayer {
 pub fn with_layers(router: Router<AppState>, state: AppState) -> Router {
     let id_header = HeaderName::from_static(REQUEST_ID_HEADER);
     let router = router.merge(mcp_endpoint::router(&state));
+    let cors = cors(&state.web_origins);
     router.with_state(state).layer(
         ServiceBuilder::new()
             .layer(SetRequestIdLayer::new(id_header.clone(), MakeRequestUuid))
@@ -276,7 +300,7 @@ pub fn with_layers(router: Router<AppState>, state: AppState) -> Router {
                 REQUEST_TIMEOUT,
             ))
             .layer(RequestBodyLimitLayer::new(BODY_LIMIT_BYTES))
-            .layer(desktop_cors()),
+            .layer(cors),
     )
 }
 

@@ -182,7 +182,9 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let mut state = state.with_workload_limits(config.workload_limits);
+    let mut state = state
+        .with_workload_limits(config.workload_limits)
+        .with_web_origins(&config.web_origins);
     if let (Some(human), Some(resource)) = (&config.human_auth, &config.mcp_resource_url) {
         match ls_control_plane::mcp_endpoint::McpEndpoint::new(human, resource) {
             Ok(endpoint) => {
