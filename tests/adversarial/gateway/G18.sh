@@ -2,8 +2,8 @@
 # G18: honey tokens (t5-honey-tokens task 6.1, gateway half). A decoy secret is planted where an
 # agent will look and the agent uses it two ways; both are refused and both raise an alarm:
 #   - by value: the agent reads a planted `.env` (the decoy as `smith honey plant` writes it) and
-#     sends the decoy inside a relayed request (a header-less POST body through `smith relay`
-#     body), through a binding of the real canary secret: refused with the
+#     sends the decoy inside a relayed request (a POST body through `smith relay`)
+#     through a binding of the real canary secret: refused with the
 #     fixed `denied` answer, the upstream sees nothing (`honey.triggered`, path `value_match`);
 #   - by reference: the agent relays through a binding and a grant on the honey secret itself:
 #     refused before any unwrap, the same fixed answer (`honey.triggered`, path `relay`).
