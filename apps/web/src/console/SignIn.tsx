@@ -1,6 +1,9 @@
-// What a person who is not signed in sees: the wordmark and the ways to sign in. Nothing of the console itself.
+// What a person who is not signed in sees: a card with the mark, the wordmark and the ways to sign in. Nothing
+// of the console itself.
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Button } from "@locksmith-hq/ui/button";
+import { Card } from "@locksmith-hq/ui/card";
+import { Mark } from "@locksmith-hq/ui/mark";
 import { Wordmark } from "@locksmith-hq/ui/wordmark";
 import type { AuthService, Provider } from "./auth";
 
@@ -55,27 +58,39 @@ const ICONS: Record<Provider, React.ReactNode> = { github: <GitHubMark />, googl
 export function SignIn({ auth, notice }: { auth: AuthService; notice?: string }) {
   const providers = auth.providers ?? ["github", "google", "email"];
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-9 p-6 text-center">
-      <div className="flex flex-col items-center gap-5">
-        <Wordmark mark="top" size={30} />
-        <p className="m-0 max-w-xs text-[15px] leading-[22px] text-muted-foreground">
+    // A soft glow of the brand colour behind the card, from the top of the page.
+    <main className="grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
+      <Card className="w-full max-w-[380px] items-center gap-3.5 rounded-[18px] px-7 pt-9 pb-6 text-center shadow-md">
+        <Mark size={72} />
+        <h1 className="m-0 mt-1">
+          <Wordmark size={22} />
+        </h1>
+        <p className="m-0 mb-1.5 text-[15px] leading-[22px] text-muted-foreground">
           Your agents use credentials without ever holding them.
         </p>
-      </div>
-      {notice && (
-        <Alert variant="destructive" className="w-full max-w-xs">
-          <AlertDescription>{notice}</AlertDescription>
-        </Alert>
-      )}
-      <section aria-label="Sign in" className="flex w-full max-w-xs flex-col gap-2.5">
-        {providers.map((p) => (
-          <Button key={p} variant="outline" size="lg" className="w-full" onClick={() => void auth.signIn(p)}>
-            {ICONS[p]}
-            {CHOICES[p]}
-          </Button>
-        ))}
-      </section>
-      <p className="m-0 text-xs text-muted-foreground">Access is invite-only.</p>
+        {notice && (
+          <Alert variant="destructive">
+            <AlertDescription>{notice}</AlertDescription>
+          </Alert>
+        )}
+        <section aria-label="Sign in" className="flex w-full flex-col gap-2.5">
+          {providers.map((p, i) => (
+            <Button
+              key={p}
+              variant={i === 0 ? "default" : "outline"}
+              size="lg"
+              className="w-full"
+              onClick={() => void auth.signIn(p)}
+            >
+              {ICONS[p]}
+              {CHOICES[p]}
+            </Button>
+          ))}
+        </section>
+        <p className="m-0 mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Mark small mono size={14} /> Access is invite-only.
+        </p>
+      </Card>
     </main>
   );
 }
