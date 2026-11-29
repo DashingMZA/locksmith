@@ -65,14 +65,21 @@ describe("diffAgainstFrozen", () => {
     expect(diffAgainstFrozen([route(z.object({ id: z.number() }))], empty, tbl, nestDoc)[0]).toContain("differs");
   });
 
-  it("fails and names a path that is in both documents, or in neither", () => {
-    const both = diffAgainstFrozen([route(Thing)], frozenDoc, tbl, { paths: { "/v1/things/{id}": {} } });
+  it("fails and names an operation that is in both documents, or in neither", () => {
+    const both = diffAgainstFrozen([route(Thing)], frozenDoc, tbl, { paths: { "/v1/things/{id}": { get: {} } } });
     expect(both).toHaveLength(1);
     expect(both[0]).toContain("/v1/things/{id}");
     expect(both[0]).toContain("both");
     const neither = diffAgainstFrozen([route(Thing)], { paths: {} }, tbl, { paths: {} });
     expect(neither[0]).toContain("GET /v1/things/{id}");
     expect(neither[0]).toContain("absent");
+  });
+
+  it("compares a Nest-only method on a frozen path against openapi.nest.json", () => {
+    const post = defineRoute({ method: "POST", path: "/v1/things/{id}", responses: { 204: null } });
+    const t: RouteTable = { routes: [...tbl.routes, { method: "POST", path: "/v1/things/{id}", owner: "nest" }] };
+    const nestDoc = { paths: { "/v1/things/{id}": { post: { responses: { "204": {} } } } } };
+    expect(diffAgainstFrozen([route(Thing), post], frozenDoc, t, nestDoc)).toEqual([]);
   });
 
   it("reports a nest path with no zod route, and a zod route not marked nest", () => {

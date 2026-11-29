@@ -2,6 +2,9 @@
 import type { IconName } from "./kit";
 import { NOW } from "./time";
 
+/** Set by live.ts when the console shows a real organization: per-project sample rows are then not made up. */
+export const live = { on: false };
+
 const m = 60,
   h = 3600,
   d = 86400;
@@ -372,7 +375,17 @@ export const workspaces: Workspace[] = [
   { name: "Tomer", org: false, sub: "Personal" },
   { name: "Acme", org: true, sub: "5 members · 2 teams" },
 ];
-export const members = [
+export interface Member {
+  name: string;
+  email: string;
+  role: string;
+  team: string;
+  /** When the person was last active. */
+  seen: number;
+  /** When the person joined; set for members read from the control plane, which reports no last-active time. */
+  joined?: number;
+}
+export const members: Member[] = [
   { name: "Tomer Levy", email: "tomer@acme.example", role: "Owner", team: "Platform", seen: NOW - 2 * m },
   { name: "Dana Okafor", email: "dana@acme.example", role: "Admin", team: "Billing", seen: NOW - 44 * m },
   { name: "Ravi Menon", email: "ravi@acme.example", role: "Member", team: "Platform", seen: NOW - 3 * h },
