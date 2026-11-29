@@ -27,6 +27,7 @@ import { EnvEditor } from "./EnvEditor";
 import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
 import { Settings } from "./Settings";
+import { Connections } from "./pages/connections";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { Upgrade } from "./Upgrade";
 import { pageFor } from "./pages";
@@ -802,6 +803,8 @@ export function Console() {
                 <Projects db={db} acl={acl} all />
               ) : page === "environments" ? (
                 <Environments />
+              ) : page === "settings" && route[1]?.split("?")[0] === "connections" ? (
+                <Connections say={say} />
               ) : page === "settings" ? (
                 <Settings key={ws.name} ws={ws} say={say} />
               ) : page === "integrations" ? (
