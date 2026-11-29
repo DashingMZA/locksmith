@@ -104,14 +104,15 @@ export function diffAgainstFrozen(
   for (const r of nest) {
     const key = routeKey(r.method, r.path);
     const g = generated.get(key);
-    const inFrozen = r.path in frozen.paths;
-    const inNest = r.path in nestDoc.paths;
+    const m = r.method.toLowerCase();
+    const inFrozen = m in (frozen.paths[r.path] ?? {});
+    const inNest = m in (nestDoc.paths[r.path] ?? {});
     if (inFrozen && inNest) {
-      diffs.push(`${key}: path is in both openapi.json and openapi.nest.json`);
+      diffs.push(`${key}: operation is in both openapi.json and openapi.nest.json`);
       continue;
     }
     const doc = inNest ? nestDoc : frozen;
-    const f = doc.paths[r.path]?.[r.method.toLowerCase()] as Record<string, Json> | undefined;
+    const f = doc.paths[r.path]?.[m] as Record<string, Json> | undefined;
     if (!f) diffs.push(`${key}: marked nest but absent from openapi.json and openapi.nest.json`);
     else if (!g) diffs.push(`${key}: marked nest but no zod route is registered`);
     else {
