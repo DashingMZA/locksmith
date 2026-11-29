@@ -23,6 +23,20 @@ describe("console client", () => {
     expect((f.mock.calls[0]![1] as RequestInit).headers).toMatchObject({ authorization: "Bearer tok" });
   });
 
+  it("lists the caller's orgs and the bound org's members", async () => {
+    const org = { id: "o1", name: "Personal", personal: true, role: "owner" };
+    const member = { user_id: "u1", email: "a@acme.test", role: "member", created_at: "2026-01-01T00:00:00.000Z" };
+    const f = stub(json({ items: [org] }), json({ items: [member], next: "c2" }), json({ items: [] }));
+    const c = createClient("org", "http://x", () => "tok");
+    expect(await c.listOrgs()).toEqual([org]);
+    expect(await c.listMembers()).toEqual([member]);
+    expect(f.mock.calls.map((x) => x[0])).toEqual([
+      "http://x/v1/orgs",
+      "http://x/v1/orgs/current/members",
+      "http://x/v1/orgs/current/members?cursor=c2",
+    ]);
+  });
+
   it("uses the right method and path for project and environment writes", async () => {
     const f = stub(
       json({}),

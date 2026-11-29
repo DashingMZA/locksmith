@@ -31,8 +31,9 @@ export class OrgBindingGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<AuthedRequest>();
     if (req.headers.authorization !== undefined) {
       await this.auth.canActivate(context);
-      const { orgId } = await this.users.resolve(req.identity!);
+      const { orgId, userId } = await this.users.resolve(req.identity!);
       this.tenant.setOrgId(orgId);
+      this.tenant.setUserId(userId);
       return true;
     }
     if (!this.devAuth) throw new ProblemException("unauthenticated");
