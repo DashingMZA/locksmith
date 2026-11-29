@@ -25,6 +25,7 @@ import {
   secrets as seedSecrets,
   type PageProps,
   type Pages,
+  SectionHead,
 } from "../kit";
 import {
   EXPIRY,
@@ -39,6 +40,7 @@ import {
   useSecrets,
   type Host,
 } from "./gateway-data";
+import { write } from "../live";
 import "../settings.css";
 import "./gateway.css";
 
@@ -113,11 +115,11 @@ function HostList({ say }: { say: Say }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={submit} aria-label="Allow a host">
             <h2>Allow a host</h2>
-            <div className="add">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Host name
                 <Input
                   name="host"
@@ -130,7 +132,7 @@ function HostList({ say }: { say: Say }) {
                   onChange={() => setBad(false)}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Secret that may go there
                 <Dropdown name="name">
                   {NAMES.map((n) => (
@@ -190,13 +192,16 @@ function HostList({ say }: { say: Say }) {
                     </a>
                   </TableCell>
                   <TableCell>
-                    <ul className="scopes-t mono" aria-label={`Secrets allowed at ${h.host}`}>
+                    <ul
+                      className="mono m-0 flex list-none flex-nowrap overflow-hidden p-0 text-xs whitespace-nowrap text-(--chip-text) [&_li+li]:before:mx-[5px] [&_li+li]:before:text-muted-foreground [&_li+li]:before:content-['·']"
+                      aria-label={`Secrets allowed at ${h.host}`}
+                    >
                       {h.names.map((n) => (
                         <li key={n}>{n} </li>
                       ))}
                     </ul>
                   </TableCell>
-                  <TableCell className="muted">
+                  <TableCell className="text-muted-foreground">
                     {lastCall(reqs, h.host) === null ? "Never used" : ago(lastCall(reqs, h.host))}
                   </TableCell>
                   <TableCell className="num mono">{h.week.toLocaleString("en-US")}</TableCell>
@@ -237,20 +242,23 @@ function HostList({ say }: { say: Say }) {
         </div>
       )}
 
-      <div className="sec-h" style={{ marginTop: 28 }}>
+      <SectionHead top={28}>
         <h2>Recently blocked</h2>
         <span className="n">{plural(attempts.length, "attempt")}</span>
-      </div>
+      </SectionHead>
       {attempts.length === 0 ? (
         <Empty icon="shield">
           <b>Nothing blocked lately.</b> When an agent tries to send a secret to a host that is not on the list, it
           shows up here.
         </Empty>
       ) : (
-        <ul className="list">
+        <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
           {attempts.map((a) => (
-            <li key={a.id} className="row">
-              <span className="ic">
+            <li
+              key={a.id}
+              className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+            >
+              <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                 <Icon name="alert" />
               </span>
               <div>
@@ -327,24 +335,24 @@ function HostDetail({ host, say }: { host: string; say: Say }) {
           </Button>
         )}
       </Head>
-      <div className="sec-h">
+      <SectionHead>
         <h2>Secrets allowed here</h2>
         <span className="n">{names.length}</span>
-      </div>
+      </SectionHead>
       {names.length === 0 ? (
         <Empty icon="lock">
           <b>No secret may go to this host.</b>{" "}
           {first ? `${first} was blocked here. Allow it with the button above.` : "Allow one below."}
         </Empty>
       ) : (
-        <ul className="plain" aria-label={`Secrets allowed at ${host}`}>
+        <ul className="m-0 mb-2.5 p-0 list-none" aria-label={`Secrets allowed at ${host}`}>
           {names.map((n) => (
-            <li key={n}>
+            <li key={n} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
               <span className="mono strong">{n}</span>
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-(--destructive-text)"
+                className="ml-auto text-(--destructive-text)"
                 type="button"
                 aria-label={`Stop sending ${n} to ${host}`}
                 onClick={() => dropName(n)}
@@ -357,7 +365,7 @@ function HostDetail({ host, say }: { host: string; say: Say }) {
       )}
       {h && free.length > 0 && (
         <form
-          className="inline-form"
+          className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             if (choice) allow(choice);
@@ -375,10 +383,10 @@ function HostDetail({ host, say }: { host: string; say: Say }) {
         </form>
       )}
 
-      <div className="sec-h" style={{ marginTop: 28 }}>
+      <SectionHead top={28}>
         <h2>Recent requests</h2>
         <span className="n">{mine.length}</span>
-      </div>
+      </SectionHead>
       {mine.length === 0 ? (
         <Empty icon="doc">
           <b>No requests yet.</b> Calls to this host appear here as they happen.
@@ -397,7 +405,7 @@ function HostDetail({ host, say }: { host: string; say: Say }) {
             <TableBody>
               {mine.map((r) => (
                 <TableRow key={r.id}>
-                  <TableCell className="muted">{ago(r.at)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(r.at)}</TableCell>
                   <TableCell className="mono">{r.agent}</TableCell>
                   <TableCell className="mono">{r.name}</TableCell>
                   <TableCell>
@@ -475,22 +483,37 @@ function Grants({ say }: PageProps) {
   );
   const count = (f: (r: GrantRow) => boolean) => all.filter(f).length;
 
+  /** Change or (with `null`) revoke one grant, then run `done`. */
   const patch = (
     r: GrantRow,
     f: (g: { agent: string; expires: number | null }) => { agent: string; expires: number | null } | null,
-  ) =>
-    setSecs((ss) =>
-      ss.map((s) =>
-        s.id !== r.secretId
-          ? s
-          : { ...s, grants: s.grants.flatMap((g) => (g.agent !== r.agent ? [g] : [f(g) ?? []].flat())) },
-      ),
+    done: () => void,
+  ) => {
+    const next = f({ agent: r.agent, expires: r.expires });
+    write(
+      (w) => (next ? w.regrant(r.secretId, r.agent, next.expires) : w.revoke(r.secretId, r.agent)),
+      () => {
+        setSecs((ss) =>
+          ss.map((s) =>
+            s.id !== r.secretId
+              ? s
+              : { ...s, grants: s.grants.flatMap((g) => (g.agent !== r.agent ? [g] : [f(g) ?? []].flat())) },
+          ),
+        );
+        done();
+      },
+      say,
     );
-  const revoke = (r: GrantRow) => {
-    patch(r, () => null);
-    setEditing(null);
-    say(`Revoked ${r.agent} from ${r.name} in ${r.project}/${r.env}`);
   };
+  const revoke = (r: GrantRow) =>
+    patch(
+      r,
+      () => null,
+      () => {
+        setEditing(null);
+        say(`Revoked ${r.agent} from ${r.name} in ${r.project}/${r.env}`);
+      },
+    );
   const change = (r: GrantRow) => {
     const secsLeft = EXPIRY[pick]?.[1] ?? null;
     const s = secs.find((x) => x.id === r.secretId);
@@ -501,11 +524,16 @@ function Grants({ say }: PageProps) {
       setNotice(why);
       return;
     }
-    patch(r, (g) => ({ ...g, expires: until(secsLeft) }));
-    setEditing(null);
-    setNotice(null);
-    say(
-      `${r.agent} can use ${r.name} until ${secsLeft === null ? "someone revokes it" : `${EXPIRY[pick]?.[0]} from now`}`,
+    patch(
+      r,
+      (g) => ({ ...g, expires: until(secsLeft) }),
+      () => {
+        setEditing(null);
+        setNotice(null);
+        say(
+          `${r.agent} can use ${r.name} until ${secsLeft === null ? "someone revokes it" : `${EXPIRY[pick]?.[0]} from now`}`,
+        );
+      },
     );
   };
   const give = (e: React.FormEvent<HTMLFormElement>) => {
@@ -519,14 +547,19 @@ function Grants({ say }: PageProps) {
       setNotice(why);
       return;
     }
-    setSecs((ss) =>
-      ss.map((x) =>
-        x.id === s.id ? { ...x, grants: [...x.grants, { agent: addAgent, expires: until(secsLeft) }] } : x,
-      ),
+    const expires = until(secsLeft);
+    write(
+      (w) => w.grant(s.id, addAgent, expires),
+      () => {
+        setSecs((ss) =>
+          ss.map((x) => (x.id === s.id ? { ...x, grants: [...x.grants, { agent: addAgent, expires }] } : x)),
+        );
+        setAdding(false);
+        setNotice(null);
+        say(`${addAgent} can now use ${s.name} through the gateway`);
+      },
+      say,
     );
-    setAdding(false);
-    setNotice(null);
-    say(`${addAgent} can now use ${s.name} through the gateway`);
   };
   const defaultExpiry = Math.max(
     0,
@@ -566,11 +599,11 @@ function Grants({ say }: PageProps) {
         </p>
       )}
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={give} aria-label="Give an agent access">
             <h2>Give an agent access</h2>
-            <div className="add">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Agent
                 <Dropdown name="agent" value={addAgent} onChange={(e) => setAddAgent(e)}>
                   {agents.map((a) => (
@@ -578,7 +611,7 @@ function Grants({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Secret
                 <Dropdown name="secret" disabled={freeSecrets.length === 0}>
                   {freeSecrets.map((s) => (
@@ -588,7 +621,7 @@ function Grants({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Expires after
                 <Dropdown name="expiry" defaultValue={defaultExpiry}>
                   {EXPIRY.map(([l], i) => (
@@ -618,8 +651,8 @@ function Grants({ say }: PageProps) {
           </form>
         </Card>
       )}
-      <div className="toolbar">
-        <Label className="field">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
+        <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
           Agent
           <Dropdown value={agent} onChange={(e) => setAgent(e)}>
             <Option value="all">All agents</Option>
@@ -628,7 +661,7 @@ function Grants({ say }: PageProps) {
             ))}
           </Dropdown>
         </Label>
-        <Label className="field">
+        <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
           Project
           <Dropdown value={project} onChange={(e) => setProject(e)}>
             <Option value="all">All projects</Option>
@@ -678,12 +711,12 @@ function Grants({ say }: PageProps) {
                     <a className="mono strong" href={`#/secrets/${r.project}`}>
                       {r.name}
                     </a>
-                    <div className="muted small">
+                    <div className="text-muted-foreground small">
                       {r.project} / {r.env}
                     </div>
                   </TableCell>
-                  <TableCell className={r.expires === null ? "prod" : ""}>{when(r.expires)}</TableCell>
-                  <TableCell className="muted">{ago(r.last)}</TableCell>
+                  <TableCell className={r.expires === null ? "text-(--warning-text)" : ""}>{when(r.expires)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(r.last)}</TableCell>
                   <TableCell className="num">
                     <Button
                       variant="ghost"
@@ -728,7 +761,7 @@ function Grants({ say }: PageProps) {
                           change(r);
                         }}
                       >
-                        <label className="muted small" htmlFor={`gw-exp-${r.key}`}>
+                        <label className="text-muted-foreground small" htmlFor={`gw-exp-${r.key}`}>
                           Expires after
                         </label>
                         <Dropdown
@@ -781,7 +814,7 @@ const Row = ({ title, about, children }: { title: string; about: React.ReactNode
       <b>{title}</b>
       <p>{about}</p>
     </div>
-    <div className="set-ctl">{children}</div>
+    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
   </div>
 );
 const Pick = ({
@@ -821,7 +854,11 @@ function GatewaySettings({ say }: PageProps) {
         title="Settings"
         sub="Guardrails for grants and blocked calls, how long a new grant lasts, and the pause switch."
       />
-      <Card className="panel" role="region" aria-labelledby="gw-guard">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="gw-guard"
+      >
         <h2 id="gw-guard">Guardrails</h2>
         <Row
           title="Access to production needs a second person"
@@ -853,7 +890,11 @@ function GatewaySettings({ say }: PageProps) {
           />
         </Row>
       </Card>
-      <Card className="panel" role="region" aria-labelledby="gw-access">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="gw-access"
+      >
         <h2 id="gw-access">Access</h2>
         <Row
           title="A new grant expires after"
@@ -879,9 +920,13 @@ function GatewaySettings({ say }: PageProps) {
           <span className="set-fixed">Always on</span>
         </Row>
       </Card>
-      <Card className="panel danger-zone" role="region" aria-labelledby="gw-pause">
+      <Card
+        className="panel danger-zone p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="gw-pause"
+      >
         <h2 id="gw-pause">Pause all agents</h2>
-        <p className="muted">
+        <p className="text-muted-foreground">
           Revokes every live session and stops new ones until you resume. Use it if you think an agent is doing
           something it should not. Secrets and grants are not changed, and people can still unlock and export.
         </p>

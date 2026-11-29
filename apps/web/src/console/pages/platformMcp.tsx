@@ -20,6 +20,7 @@ import {
   type Layer,
   type Tool,
 } from "./platform-store";
+import { write } from "../live";
 import "../settings.css";
 import "./platform.css";
 
@@ -171,7 +172,7 @@ function Overview() {
         Use the Hub MCP for your own assistant to ask about Locksmith, the Agent MCP for coding agents doing a job, and
         the Local MCP when one developer works on a laptop without the cloud.
       </p>
-      <Card className="panel pf-rule">
+      <Card className="panel pf-rule p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>
           <Icon name="shield" /> An agent never receives a stored secret value
         </h2>
@@ -197,7 +198,12 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
   const mine = tools.filter((t) => t.layer === layer);
   const live = clients.filter((c) => c.layer === layer).length;
   const on = servers[layer];
-  const setTool = (id: string, v: boolean) => setTools((ts) => ts.map((t) => (t.id === id ? { ...t, on: v } : t)));
+  const setTool = (id: string, v: boolean) =>
+    write(
+      (r) => r.setTool(id, v),
+      () => setTools((ts) => ts.map((t) => (t.id === id ? { ...t, on: v } : t))),
+      say,
+    );
   const flip = (t: Tool, v: boolean) => {
     if (v && (t.kind === "change" || t.kind === "credential")) setAsk(t.id);
     else {
@@ -205,18 +211,23 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
       setAsk(null);
     }
   };
-  const turnOff = () => {
-    setServers((s) => ({ ...s, [layer]: false }));
-    setClients((cs) => cs.filter((c) => c.layer !== layer));
-    setOffAsk(false);
-    say(`${NAME[layer]} is off`);
-  };
+  const turnOff = () =>
+    write(
+      (r) => r.unsupported("Turning a whole MCP layer off"),
+      () => {
+        setServers((s) => ({ ...s, [layer]: false }));
+        setClients((cs) => cs.filter((c) => c.layer !== layer));
+        setOffAsk(false);
+        say(`${NAME[layer]} is off`);
+      },
+      say,
+    );
   return (
     <>
       <Head title={NAME[layer]} sub={LEDE[layer]} />
       <Tabs at={layer} />
 
-      <Card className="panel pf-block">
+      <Card className="panel pf-block p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Server</h2>
         <div className="set-row">
           <div>
@@ -246,7 +257,7 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
                 : "Nothing can connect. Tool settings below are kept. Clients have to connect again after you turn it on."}
             </p>
           </div>
-          <div className="set-ctl">
+          <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">
             <Switch
               label={`${NAME[layer]} server`}
               checked={on}
@@ -380,7 +391,7 @@ function AgentTable() {
                 <TableCell>
                   <span className="strong">{a.name}</span>
                   <br />
-                  <span className="muted">{a.description}</span>
+                  <span className="text-muted-foreground">{a.description}</span>
                 </TableCell>
                 <TableCell className="mono">{a.machine}</TableCell>
                 <TableCell>
@@ -480,16 +491,16 @@ function Connect({ layer }: { layer: Layer }) {
     }
   };
   return (
-    <Card className="panel pf-block pf-top">
+    <Card className="panel pf-block pf-top p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
       <h2>Connect a client</h2>
-      <p className="muted">
+      <p className="text-muted-foreground">
         {layer === "local"
           ? "Nothing to sign in to: the client starts the command itself."
           : layer === "hub"
             ? "Add the Hub MCP to your assistant, then sign in as yourself."
             : "Add this on the agent's machine. The token is the one given when the agent was enrolled."}
       </p>
-      <Label className="field pf-client">
+      <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full pf-client">
         Client
         <Dropdown
           value={app}
@@ -537,10 +548,16 @@ function Clients({ say }: { say: PageProps["say"] }) {
   const drop = (id: string) => {
     const c = clients.find((x) => x.id === id);
     if (!c) return;
-    setClients((cs) => cs.filter((x) => x.id !== id));
-    say(`Disconnected ${c.app} on ${c.host}`);
-    setNote(
-      `${c.app} on ${c.host} is disconnected. Its next call fails with "session ended" and it has to sign in again.`,
+    write(
+      (r) => r.revokeClient(id),
+      () => {
+        setClients((cs) => cs.filter((x) => x.id !== id));
+        say(`Disconnected ${c.app} on ${c.host}`);
+        setNote(
+          `${c.app} on ${c.host} is disconnected. Its next call fails with "session ended" and it has to sign in again.`,
+        );
+      },
+      say,
     );
   };
   return (
@@ -579,7 +596,7 @@ function Clients({ say }: { say: PageProps["say"] }) {
               {clients.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell>
-                    <span className="strong">{c.app}</span> <span className="muted">on {c.host}</span>
+                    <span className="strong">{c.app}</span> <span className="text-muted-foreground">on {c.host}</span>
                   </TableCell>
                   <TableCell>{NAME[c.layer]}</TableCell>
                   <TableCell>{c.as}</TableCell>

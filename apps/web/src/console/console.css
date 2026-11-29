@@ -21,8 +21,6 @@ h3 { margin: 0 0 8px; font-size: 13px; line-height: 18px; font-weight: 600; }
 .org svg { margin-left: auto; color: var(--muted-foreground); transform: rotate(90deg); }
 
 /* Paused: the org-wide stop is on, shown where the desktop shows a locked vault. */
-.vault[data-paused="true"] .vault-state { color: var(--destructive-text); }
-.vault[data-paused="true"] .vault-state .dot { background: var(--destructive); border-color: var(--destructive); }
 
 
 /* Every track can shrink to nothing, so a narrow page truncates the names instead of scrolling sideways. */
@@ -36,8 +34,6 @@ select {
   height: 32px; padding: 0 28px 0 10px; border: 1px solid var(--input); border-radius: 9px; background: var(--card);
   font: 13px var(--font-sans); color: var(--foreground);
 }
-.toolbar { align-items: center; }
-.toolbar .push { margin-left: auto; }
 
 /* Lists whose rows are links. */
 .list a.row { text-decoration: none; transition: background-color 120ms var(--ease-out); }
@@ -65,21 +61,15 @@ select {
 @media (max-width: 860px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .side { flex-direction: row; align-items: center; gap: 12px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
-  .side .org, .side-foot, .ls-wordmark { display: none; }
+  .side .org, .side-foot, .app .ls-wordmark { display: none; }
   .nav { flex-direction: row; }
   .nav a { white-space: nowrap; }
   main { padding: 20px 16px 32px; }
-  .vault { padding: 10px 16px; flex-wrap: wrap; }
-  .vault-line { flex-basis: 100%; }
-  .search.push { margin-left: 0; flex: 1 1 100%; }
-  .search input { width: 100%; }
   .table-wrap { overflow-x: auto; }
   .detail-cols { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .tl-list { --tl-cols: minmax(0, 1fr) 56px 76px; }
   .tl-row > .tl, .tl-row > .scopes-t, .tl-axis { display: none; }
   .panel.form .add { grid-template-columns: minmax(0, 1fr); }
-  .log li { grid-template-columns: 64px 8px minmax(0, 1fr); }
-  .log .tgt, .log .who-s { display: none; }
 }
 
 /* Hub: the workspace switcher, grouped sidebar and the product grid on Home. */
@@ -157,10 +147,7 @@ a.brand { text-decoration: none; border-radius: 8px; }
 .crumbbar .org .av, .crumbbar .org .pic { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
 .crumbbar .ws-menu { right: auto; min-width: 250px; }
 .crumbbar .ws + .ws { margin-top: 0; }
-.vault { gap: 12px; }
-.vault-line { justify-content: flex-end; }
-.vault-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
-@media (max-width: 860px) { .crumbbar { flex-basis: 100%; } .vault-line { justify-content: flex-start; } }
+@media (max-width: 860px) { .crumbbar { flex-basis: 100%; } }
 
 /* Signed-in user at the foot of the sidebar; its menu opens upward. */
 .user .ws-menu { top: auto; bottom: calc(100% + 6px); }
@@ -271,7 +258,7 @@ a.brand .ls-wordmark { font-size: 1em; }
    blocks wrap too. */
 main :is([data-slot="table-cell"], [data-slot="table-head"]) { white-space: normal; }
 main [data-slot="table-cell"] { overflow-wrap: anywhere; }
-main [data-slot="table-cell"] :is(button, [data-slot="badge"], .ls-pill, .ls-scope, time) { white-space: nowrap; }
+main [data-slot="table-cell"] :is(button, [data-slot="badge"], time) { white-space: nowrap; }
 main [data-slot="table-cell"] :is(.kms-st, small) { white-space: normal; }
 #root main :is(pre, pre *, .pf-code) { white-space: pre-wrap; overflow-wrap: anywhere; }
 main .mono { overflow-wrap: anywhere; }
@@ -296,6 +283,10 @@ main select[aria-hidden="true"] { min-width: 0; }
 .nav [data-plan] { margin-left: auto; flex: none; }
 .nav a:has([data-plan]) { height: auto; min-height: 32px; white-space: normal; }
 
+/* Environment tags: Production in the warning colours, Inherited in the info ones (not the brand teal of links). */
+[data-slot="badge"].tag-prod { background: var(--warning-chip); color: var(--warning-text); }
+[data-slot="badge"].tag-inherited { background: var(--info-weak); color: var(--info-text); }
+
 /* The plan next to the name in the sidebar, and the plan cards of the Upgrade page. */
 /* The kit badge is a key tag with a hole at its left: the padding clears it, and the hole is smaller to match. */
 .user .tier { --hole: 5.5px; margin-left: 5px; height: 14px; padding: 0 5px 0 11px; font-size: 9.5px; line-height: 14px; vertical-align: 1px; }
@@ -317,3 +308,5 @@ main select[aria-hidden="true"] { min-width: 0; }
 .icon-ctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; }
 .icon-ctl .av { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--brand-weak); color: var(--brand-text); font-weight: 600; }
 .icon-problem { flex-basis: 100%; text-align: right; color: var(--destructive-text); font-size: 13px; }
+
+@keyframes strike { to { background-size: 100% 1.5px; } }

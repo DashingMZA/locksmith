@@ -1,4 +1,5 @@
-import { NewOrg, Org, OrgParams } from "../orgs/orgs.schemas.js";
+import { Member } from "../orgs/members.schemas.js";
+import { NewOrg, Org, OrgListItem, OrgParams } from "../orgs/orgs.schemas.js";
 import {
   Environment,
   EnvironmentParams,
@@ -30,7 +31,8 @@ import { defineRoute, type RouteDef } from "./build.js";
 /**
  * Every operation implemented by the Nest API, described with zod. Add a route here in the same change
  * that flips its path to `nest` in `apps/api/route-table.json`; `openapi.contract.test.ts` then holds the
- * generated operation to the frozen `services/control-plane/openapi.json`.
+ * generated operation to the frozen `services/control-plane/openapi.json`, or to `openapi.nest.json` for an
+ * operation the Rust service never had (NC-1).
  */
 export const routes: RouteDef[] = [
   defineRoute({
@@ -124,31 +126,47 @@ routes.push(...projectRoutes);
 
 /** OAuth connections and grants (c1-oauth-connections): Nest-only paths, held to `openapi.nest.json`. */
 const oauthRoutes: RouteDef[] = [
-  defineRoute({ method: "GET", path: "/v1/oauth/providers", responses: { 200: providerList, 401: null, 403: null } }),
+  defineRoute({ method: "GET", path: "/v1/oauth/providers", responses: { 200: providerList, ...E(401, 403) } }),
   defineRoute({
     method: "GET",
     path: "/v1/oauth/connections",
-    responses: { 200: connectionList, 401: null, 403: null },
+    responses: { 200: connectionList, ...E(401, 403) },
   }),
   defineRoute({
     method: "GET",
     path: "/v1/oauth/connection-grants",
-    responses: { 200: grantList, 401: null, 403: null },
+    responses: { 200: grantList, ...E(401, 403) },
   }),
   defineRoute({
     method: "POST",
     path: "/v1/oauth/connection-grants",
     body: newGrant,
-    responses: { 201: grantSummary, 400: null, 401: null, 403: null, 404: null, 409: null, 503: null },
+    responses: { 201: grantSummary, ...E(400, 401, 403, 404, 409, 503) },
   }),
   defineRoute({
     method: "DELETE",
     path: "/v1/oauth/connection-grants/{id}",
     params: grantIdParams,
-    responses: { 204: null, 401: null, 403: null, 404: null, 503: null },
+    responses: { 204: null, ...E(401, 403, 404, 503) },
   }),
 ];
 routes.push(...oauthRoutes);
+
+// T6 read routes: Nest-only (NC-1), so they are emitted to `openapi.nest.json`.
+routes.push(
+  defineRoute({
+    method: "GET",
+    path: "/v1/orgs",
+    query: PageQuerySchema,
+    responses: { 200: Paged(OrgListItem), ...E(400, 401, 403, 503) },
+  }),
+  defineRoute({
+    method: "GET",
+    path: "/v1/orgs/current/members",
+    query: PageQuerySchema,
+    responses: { 200: Paged(Member), ...E(400, 401, 403, 503) },
+  }),
+);
 
 /**
  * Workload identity routes (task 6.5 slice). NOT yet in `routes`: the route table still marks them `rust` until

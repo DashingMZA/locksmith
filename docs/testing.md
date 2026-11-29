@@ -45,7 +45,6 @@ One row per component directory. `just test <name>` runs the row's test command,
 | `packages/core-client` | npm generated client | `just test core-client` | no | `services/core` | Types come from `services/core/openapi.json`; fixtures for every operation; a drift test fails when they differ |
 | `packages/sdk` | npm lib | `just test sdk` | no | `just test-web` | `@locksmith/sdk` typed client; vitest unit tests |
 | `packages/tsconfig` | npm config | `just test tsconfig` | no | `just test-web` | Shared tsconfig, checked by `tsc --noEmit` in the app builds |
-| `packages/ui` | npm shared UI | `just test ui` | no | `just test-web` | Built by `npm run build`; no tests of its own |
 | `integrations/claude-code` | agent plugin (files) | `just test claude-code` | no | `tests/adversarial` | Thin plugin (hooks, skills and commands); real integration tests come with P3 |
 | `integrations/copilot` | agent plugin (files) | `just test copilot` | no | `crates/smith-cli` | Generated hook and MCP files; drift test `agents`, wrapper replay in `smith-cli --test integrations`, handshake in `locksmith-mcp --test integrations` |
 | `integrations/cline` | agent plugin (files) | `just test cline` | no | `crates/smith-cli` | Generated hook script; drift test `agents`, script replay of the recorded Cline fixtures in `smith-cli --test integrations` |
@@ -54,6 +53,8 @@ One row per component directory. `just test <name>` runs the row's test command,
 | `integrations/gemini-cli` | agent plugin (files) | `just test gemini-cli` | no | `crates/smith-cli` | Generated hook and MCP files; drift test `agents`, wrapper replay in `smith-cli --test integrations`, handshake in `locksmith-mcp --test integrations` |
 | `integrations/generic-mcp` | agent plugin (files) | `just test generic-mcp` | no | `crates/smith-cli` | Generated `mcp.json` stdio snippet and docs for any MCP client; drift test `agents`, handshake in `locksmith-mcp --test integrations` |
 | `integrations/github-action` | CI action (composite, files) | `just test github-action` | no | `crates/smith-cli` | Thin composite action around `smith login --workload github`; login behaviour is tested by `cargo nextest run -p smith-cli workload` |
+| `integrations/kiro` | agent plugin (files) | `just test kiro` | no | `crates/smith-cli` | Generated hook and MCP files; drift test `agents`, wrapper replay of the doc-derived Kiro fixtures in `smith-cli --test integrations`, handshake in `locksmith-mcp --test integrations` |
+| `integrations/opencode` | agent plugin (files) | `just test opencode` | no | `crates/smith-cli` | Generated plugin and MCP files; drift test `agents`, plugin loaded with `node` (skipped when absent) in `smith-cli --test integrations`, handshake in `locksmith-mcp --test integrations` |
 | `integrations/windsurf` | agent plugin (files) | `just test windsurf` | no | `crates/smith-cli` | Generated legacy hook file, not protected until the Devin Desktop format is recorded; drift test `agents`, gating test in `smith-cli --test integrations` |
 | `tests/adversarial` | shell harness | `just test adversarial` | no | self | `run.sh selftest`; agent cases need `--agent`; `just adversarial-gate` runs the gateway cases against `just up` |
 | `tests/api-contract` | vitest + fetch | `just test api-contract` | no (unit tests); the scenarios need `just up` and `just api` | `just api-contract <url>` | Server-agnostic HTTP scenario suite and transcript diff for the control-plane API (B4); normalised transcripts, canary values only |
@@ -94,7 +95,7 @@ The local stack (Postgres, Grafana LGTM, OpenBao, WireMock) is described in [dev
 
 1. Register its zod schemas as a `defineRoute` entry in `apps/api/src/openapi/registry.ts`.
 2. Run `just api-openapi` to emit `apps/api/openapi.nest.json`; commit it.
-3. Mark the path `nest` in `apps/api/route-table.json` (a path must be in exactly one of `services/control-plane/openapi.json` and `openapi.nest.json`).
+3. Mark the path `nest` in `apps/api/route-table.json` (an operation, that is a method on a path, must be in exactly one of `services/control-plane/openapi.json` and `openapi.nest.json`).
 4. Run `just sdk-gen` to regenerate the SDK types from both documents.
 5. Add scenarios in `tests/api-contract` (or a reasoned exclusion); coverage reads both documents.
 <!-- merge-gate smoke test 2026-11-24: safe to delete -->

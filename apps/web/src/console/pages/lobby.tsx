@@ -3,7 +3,8 @@
 import { Button } from "@locksmith-hq/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { useState } from "react";
-import { Empty, Head, Icon, NOW, DAY, ago, plural, projects, type PageProps, type Pages } from "../kit";
+import { Empty, Head, Icon, SectionHead, NOW, DAY, ago, plural, projects, type PageProps, type Pages } from "../kit";
+import { write } from "../live";
 import { useSecrets, type Secret } from "./gateway-data";
 import "./lobby.css";
 
@@ -63,13 +64,22 @@ function Overview({ say }: PageProps) {
           size="sm"
           type="button"
           aria-label={`Set expiry to 7 days for ${where}`}
-          onClick={() => {
-            edit(s.id, (x) => ({
-              ...x,
-              grants: x.grants.map((g) => (g.expires === null ? { ...g, expires: NOW + 7 * DAY } : g)),
-            }));
-            say(`Grants on ${s.name} now expire in 7 days`);
-          }}
+          onClick={() =>
+            write(
+              (r) =>
+                Promise.all(
+                  s.grants.filter((g) => g.expires === null).map((g) => r.regrant(s.id, g.agent, NOW + 7 * DAY)),
+                ),
+              () => {
+                edit(s.id, (x) => ({
+                  ...x,
+                  grants: x.grants.map((g) => (g.expires === null ? { ...g, expires: NOW + 7 * DAY } : g)),
+                }));
+                say(`Grants on ${s.name} now expire in 7 days`);
+              },
+              say,
+            )
+          }
         >
           Set expiry to 7 days
         </Button>
@@ -107,30 +117,33 @@ function Overview({ say }: PageProps) {
   return (
     <section>
       <Head title="Overview" sub="What to look at first across all your projects, and how each project stands." />
-      <div className="sec-h">
+      <SectionHead>
         <h2>Needs attention</h2>
         <span className="n">{plural(open.length, "item")}</span>
-      </div>
+      </SectionHead>
       {open.length === 0 ? (
         <Empty icon="shield">
           <b>Nothing needs attention.</b> New items appear here as secrets age or are shared.
         </Empty>
       ) : (
-        <ul className="list">
+        <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
           {open.map((a) => (
-            <li key={a.id} className="row lb-row">
-              <span className="ic">
+            <li
+              key={a.id}
+              className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border lb-row"
+            >
+              <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                 <Icon name={a.kind === "unused" ? "search" : a.kind === "stale" ? "clock" : "alert"} />
               </span>
               <div>
                 <a href={`#/secrets/${a.s.project}`} className="strong mono">
                   {a.s.name}
                 </a>{" "}
-                <span className="muted small">
+                <span className="text-muted-foreground small">
                   {a.s.project} / {a.s.env}
                 </span>
                 <p>
-                  <span className="prod">{KINDS[a.kind].label}.</span> {KINDS[a.kind].why(a.s)}
+                  <span className="text-(--warning-text)">{KINDS[a.kind].label}.</span> {KINDS[a.kind].why(a.s)}
                 </p>
                 {confirm === a.id && (
                   <p className="lb-confirm" role="alert">
@@ -158,10 +171,10 @@ function Overview({ say }: PageProps) {
           ))}
         </ul>
       )}
-      <div className="sec-h" style={{ marginTop: 28 }}>
+      <SectionHead top={28}>
         <h2>Projects</h2>
         <span className="n">{projects.length}</span>
-      </div>
+      </SectionHead>
       <div className="table-wrap">
         <Table>
           <TableHeader>
@@ -181,10 +194,10 @@ function Overview({ say }: PageProps) {
                     {p.id}
                   </a>
                 </TableCell>
-                <TableCell className="muted">{p.envs.join(", ")}</TableCell>
+                <TableCell className="text-muted-foreground">{p.envs.join(", ")}</TableCell>
                 <TableCell className="num mono">{n}</TableCell>
                 <TableCell className="num mono">{agents}</TableCell>
-                <TableCell className="muted">{last === null ? "No secrets" : ago(last)}</TableCell>
+                <TableCell className="text-muted-foreground">{last === null ? "No secrets" : ago(last)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
