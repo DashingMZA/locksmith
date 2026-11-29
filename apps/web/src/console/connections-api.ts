@@ -10,7 +10,7 @@ export function setAccessTokenSource(source: (() => string | undefined) | undefi
   accessToken = source;
 }
 
-export const getAccessToken = (): string | undefined => accessToken?.();
+const getAccessToken = (): string | undefined => accessToken?.();
 
 type Env = { VITE_API_BASE_URL?: string; VITE_GATEWAY_BASE_URL?: string };
 
