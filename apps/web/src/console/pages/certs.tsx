@@ -371,11 +371,11 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
     onDone();
   };
   return (
-    <Card className="panel form">
+    <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
       <form className="contents" onSubmit={submit} aria-label="Issue certificate">
         <h2>Issue a certificate</h2>
-        <div className="add certs">
-          <Label className="field">
+        <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 certs">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Authority
             <Dropdown
               value={caId}
@@ -392,7 +392,7 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Profile
             <Dropdown
               value={profile?.id ?? ""}
@@ -409,7 +409,7 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Name
             <Input
               name="name"
@@ -420,7 +420,7 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
               onChange={() => setErr("")}
             />
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Valid for (days)
             <Input
               className="num-in"
@@ -510,16 +510,19 @@ function CertList({ say }: { say: Say }) {
       {adding && <IssueForm onDone={() => setAdding(false)} say={say} />}
       <h2 className="ct-h">Waiting for approval</h2>
       {pending.length === 0 ? (
-        <p className="muted small ct-none">Nothing is waiting for approval.</p>
+        <p className="text-muted-foreground small ct-none">Nothing is waiting for approval.</p>
       ) : (
-        <ul className="list ct-pending">
+        <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs ct-pending">
           {pending.map((r) => {
             const p = profiles.find((x) => x.id === r.profile),
               a = auths.find((x) => x.id === r.ca);
             const off = !a || chainOf(auths, a.id).some((x) => x.status === "Disabled");
             return (
-              <li key={r.id} className="row">
-                <span className="ic">
+              <li
+                key={r.id}
+                className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+              >
+                <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
                   <Icon name="clock" />
                 </span>
                 <div>
@@ -568,8 +571,8 @@ function CertList({ say }: { say: Say }) {
         </ul>
       )}
       <h2 className="ct-h">All certificates</h2>
-      <div className="toolbar">
-        <label className="search">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full">
           <span className="sr-only">Search by name</span>
           <Icon name="search" />
           <Input type="search" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -651,7 +654,7 @@ function CertList({ say }: { say: Say }) {
                       )}
                     </TableCell>
                     <TableCell>{c.use}</TableCell>
-                    <TableCell className={st === "Revoked" ? "muted" : undefined}>
+                    <TableCell className={st === "Revoked" ? "text-muted-foreground" : undefined}>
                       {st === "Revoked"
                         ? "Not applicable"
                         : c.expires <= NOW
@@ -750,7 +753,11 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
       )}
       <div className="ct-cols">
         <div className="ct-col">
-          <Card className="panel" role="region" aria-labelledby="cd-facts">
+          <Card
+            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+            role="region"
+            aria-labelledby="cd-facts"
+          >
             <h2 id="cd-facts">Details</h2>
             <dl className="kv ct-kv">
               <dt>Status</dt>
@@ -800,7 +807,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                 {c.revoked ? (
                   <span>Off</span>
                 ) : (
-                  <span className="inline-form">
+                  <span className="ct-form flex flex-wrap items-center gap-2">
                     <Switch
                       label={`Renew ${c.name} automatically`}
                       checked={c.auto}
@@ -812,22 +819,30 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                     {c.auto ? "On" : "Off"}
                   </span>
                 )}
-                <p className="muted small ct-note">{renewNote}</p>
+                <p className="text-muted-foreground small ct-note">{renewNote}</p>
               </dd>
             </dl>
           </Card>
-          <Card className="panel" role="region" aria-labelledby="cd-names">
+          <Card
+            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+            role="region"
+            aria-labelledby="cd-names"
+          >
             <h2 id="cd-names">Names it covers</h2>
-            <ul className="plain">
+            <ul className="m-0 p-0 list-none">
               {[c.name, ...c.names].map((n, i) => (
-                <li key={n}>
+                <li key={n} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
                   <span className="mono">{n}</span>
-                  <span className="muted small">{i === 0 ? "Main name" : "Also covered"}</span>
+                  <span className="text-muted-foreground small">{i === 0 ? "Main name" : "Also covered"}</span>
                 </li>
               ))}
             </ul>
           </Card>
-          <Card className="panel" role="region" aria-labelledby="cd-revoke">
+          <Card
+            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+            role="region"
+            aria-labelledby="cd-revoke"
+          >
             <h2 id="cd-revoke">Revoke</h2>
             {c.revoked ? (
               <p className="small">
@@ -835,7 +850,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
               </p>
             ) : (
               <>
-                <p className="muted small">Revoking stops systems trusting it within minutes.</p>
+                <p className="text-muted-foreground small">Revoking stops systems trusting it within minutes.</p>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -848,7 +863,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                 </Button>
                 {revoking && (
                   <div className="stack ct-gap">
-                    <Label className="field">
+                    <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                       Reason
                       <Dropdown value={reason} onChange={(e) => setReason(e)}>
                         {REASONS.map((r) => (
@@ -859,7 +874,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                     <Alert variant="destructive" style={{ margin: 0 }}>
                       <AlertDescription>This cannot be undone.</AlertDescription>
                     </Alert>
-                    <span className="inline-form">
+                    <span className="ct-form flex flex-wrap items-center gap-2">
                       <Button
                         variant="destructive"
                         type="button"
@@ -882,7 +897,11 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
           </Card>
         </div>
         <div className="ct-col">
-          <Card className="panel" role="region" aria-labelledby="cd-chain">
+          <Card
+            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+            role="region"
+            aria-labelledby="cd-chain"
+          >
             <h2 id="cd-chain">Chain of trust</h2>
             <ol className="ct-chain">
               {chain.map((a) => (
@@ -893,7 +912,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                   <A tab="authorities" id={a.id}>
                     {a.name}
                   </A>
-                  <span className="muted small">
+                  <span className="text-muted-foreground small">
                     {a.kind === "Root" ? "Root, kept offline" : "Intermediate"} · {a.status.toLowerCase()}
                   </span>
                 </li>
@@ -903,13 +922,17 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
                   <Icon name="key" />
                 </span>
                 <b>{c.name}</b>
-                <span className="muted small">This certificate</span>
+                <span className="text-muted-foreground small">This certificate</span>
               </li>
             </ol>
           </Card>
-          <Card className="panel" role="region" aria-labelledby="cd-dl">
+          <Card
+            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+            role="region"
+            aria-labelledby="cd-dl"
+          >
             <h2 id="cd-dl">Download</h2>
-            <p className="muted small">
+            <p className="text-muted-foreground small">
               You get the public certificate only. The private key never leaves the machine that asked for the
               certificate, so it cannot be downloaded. The file here is fake sample text.
             </p>
@@ -926,19 +949,26 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
               Download certificate
             </Button>
           </Card>
-          <Card className="panel" role="region" aria-labelledby="cd-tl">
+          <Card
+            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+            role="region"
+            aria-labelledby="cd-tl"
+          >
             <h2 id="cd-tl">What happened</h2>
-            <ul className="plain ct-time">
+            <ul className="m-0 p-0 list-none">
               {[...c.log]
                 .reverse()
                 .sort((a, b) => b.at - a.at)
                 .map((e, i) => (
-                  <li key={`${e.at}${i}`}>
+                  <li
+                    key={`${e.at}${i}`}
+                    className="flex min-h-[34px] items-start gap-2.5 border-t border-border py-2 first:border-t-0 [&>:nth-child(2)]:flex-1"
+                  >
                     <span className="ct-ico">
                       <Icon name={e.icon} />
                     </span>
                     <span>{e.text}</span>
-                    <span className="muted small">{ago(e.at)}</span>
+                    <span className="text-muted-foreground small">{ago(e.at)}</span>
                   </li>
                 ))}
             </ul>
@@ -1077,15 +1107,15 @@ function AuthList({ say }: { say: Say }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Create intermediate authority">
             <h2>Create an intermediate authority</h2>
-            <div className="add certs">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 certs">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus autoComplete="off" placeholder="Acme Edge CA" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Signed by
                 <Dropdown name="parent">
                   {auths
@@ -1097,7 +1127,7 @@ function AuthList({ say }: { say: Say }) {
                     ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Key type
                 <Dropdown name="key">
                   {KEYS.map((k) => (
@@ -1105,7 +1135,7 @@ function AuthList({ say }: { say: Say }) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Valid for
                 <Dropdown name="years" defaultValue={3}>
                   <Option value={1}>1 year</Option>
@@ -1182,7 +1212,11 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
         }
       />
       <div className="ct-col ct-one">
-        <Card className="panel" role="region" aria-labelledby="ad-facts">
+        <Card
+          className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+          role="region"
+          aria-labelledby="ad-facts"
+        >
           <h2 id="ad-facts">Details</h2>
           <dl className="kv ct-kv">
             <dt>Type</dt>
@@ -1211,33 +1245,46 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
             <dd>{isInt ? plural(mine.length, "certificate") : plural(kids.length, "intermediate")}</dd>
           </dl>
         </Card>
-        <Card className="panel" role="region" aria-labelledby="ad-issued">
+        <Card
+          className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+          role="region"
+          aria-labelledby="ad-issued"
+        >
           <h2 id="ad-issued">Certificates it issued</h2>
           {!isInt ? (
-            <p className="muted small">Roots sign intermediates only. Open an intermediate to see its certificates.</p>
+            <p className="text-muted-foreground small">
+              Roots sign intermediates only. Open an intermediate to see its certificates.
+            </p>
           ) : mine.length === 0 ? (
-            <p className="muted small">It has not issued anything yet.</p>
+            <p className="text-muted-foreground small">It has not issued anything yet.</p>
           ) : (
-            <ul className="plain">
+            <ul className="m-0 p-0 list-none">
               {mine.map((c) => (
-                <li key={c.id}>
+                <li
+                  key={c.id}
+                  className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0"
+                >
                   <A tab="certificates" id={c.id}>
                     {c.name}
                   </A>
-                  <span className="muted small">{c.use}</span>
+                  <span className="text-muted-foreground small">{c.use}</span>
                   <Stat s={c.revoked ? "Revoked" : c.expires <= NOW ? "Expired" : "Valid"} />
                 </li>
               ))}
             </ul>
           )}
         </Card>
-        <Card className="panel" role="region" aria-labelledby="ad-status">
+        <Card
+          className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+          role="region"
+          aria-labelledby="ad-status"
+        >
           <h2 id="ad-status">{a.status === "Disabled" ? "Enable this authority" : "Disable this authority"}</h2>
           {!isInt ? (
-            <p className="muted small">Roots stay offline and are not disabled here.</p>
+            <p className="text-muted-foreground small">Roots stay offline and are not disabled here.</p>
           ) : a.status === "Disabled" ? (
             <>
-              <p className="muted small">
+              <p className="text-muted-foreground small">
                 It cannot issue, and its {plural(hit, "certificate")} cannot be renewed. Enabling it lets both happen
                 again.
               </p>
@@ -1247,7 +1294,7 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
             </>
           ) : (
             <>
-              <p className="muted small">
+              <p className="text-muted-foreground small">
                 Disabling stops it issuing and stops {hit === 0 ? "no certificates" : plural(hit, "certificate")} from
                 being renewed, including any under its intermediates. They keep working until they expire.
               </p>
@@ -1262,7 +1309,7 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
                 Disable authority
               </Button>
               {disabling && (
-                <span className="inline-form ct-gap">
+                <span className="ct-form flex flex-wrap items-center gap-2 ct-gap">
                   <Button variant="destructive" type="button" onClick={() => setStatus("Disabled")}>
                     Yes, disable {a.name}
                   </Button>
@@ -1327,19 +1374,19 @@ function ProfileForm({ p, say }: { p: Profile; say: Say }) {
     say(`Saved ${d.name.trim()}`);
   };
   return (
-    <Card className="panel">
+    <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
       <form className="contents" onSubmit={save} aria-label={`Rules for ${p.name}`}>
         <h2>Rules</h2>
         <div className="ct-form">
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Name
             <Input value={d.name} required autoComplete="off" onChange={(e) => set("name", e.target.value)} />
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Allowed names
             <Input value={d.pattern} required autoComplete="off" onChange={(e) => set("pattern", e.target.value)} />
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Longest lifetime (days)
             <Input
               className="num-in"
@@ -1350,7 +1397,7 @@ function ProfileForm({ p, say }: { p: Profile; say: Say }) {
               onChange={(e) => set("days", e.target.value)}
             />
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Key type
             <Dropdown value={d.key} onChange={(e) => set("key", e)}>
               {KEYS.map((k) => (
@@ -1358,7 +1405,7 @@ function ProfileForm({ p, say }: { p: Profile; say: Say }) {
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Used for
             <Dropdown value={d.use} onChange={(e) => set("use", e as Use)}>
               {USES.map((u) => (
@@ -1366,7 +1413,7 @@ function ProfileForm({ p, say }: { p: Profile; say: Say }) {
               ))}
             </Dropdown>
           </Label>
-          <span className="inline-form">
+          <span className="ct-form flex flex-wrap items-center gap-2">
             <Switch label={`${d.name} needs approval`} checked={d.approval} onChange={(on) => set("approval", on)} />{" "}
             Needs approval before issuing
           </span>
@@ -1374,7 +1421,7 @@ function ProfileForm({ p, say }: { p: Profile; say: Say }) {
         <p className="hint">
           Changes apply to new certificates and renewals. Existing certificates keep their dates until renewed.
         </p>
-        <span className="inline-form ct-gap">
+        <span className="ct-form flex flex-wrap items-center gap-2 ct-gap">
           <Button type="submit" disabled={bad || !dirty}>
             Save profile
           </Button>
@@ -1453,23 +1500,23 @@ function ProfileList({ say }: { say: Say }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add profile">
             <h2>Add a profile</h2>
-            <div className="add certs">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 certs">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input name="name" required autoFocus autoComplete="off" placeholder="Edge TLS" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Allowed names
                 <Input name="pattern" required autoComplete="off" placeholder="*.edge.acme.example" />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Longest lifetime (days)
                 <Input name="days" type="number" min={1} max={825} defaultValue={90} required />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Key type
                 <Dropdown name="key">
                   {KEYS.map((k) => (
@@ -1477,7 +1524,7 @@ function ProfileList({ say }: { say: Say }) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Used for
                 <Dropdown name="use">
                   {USES.map((u) => (
@@ -1485,7 +1532,7 @@ function ProfileList({ say }: { say: Say }) {
                   ))}
                 </Dropdown>
               </Label>
-              <label className="inline-form">
+              <label className="ct-form flex flex-wrap items-center gap-2">
                 <Checkbox name="approval" /> Needs approval
               </label>
               <Button type="submit">Add profile</Button>
@@ -1551,7 +1598,7 @@ const Row = ({ title, about, children }: { title: string; about?: React.ReactNod
       <b>{title}</b>
       {about && <p>{about}</p>}
     </div>
-    <div className="set-ctl">{children}</div>
+    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
   </div>
 );
 
@@ -1576,7 +1623,11 @@ function CertSettings({ say }: PageProps) {
           <p className="lede">Defaults and rules that apply to every certificate your authorities issue.</p>
         </div>
       </div>
-      <Card className="panel" role="region" aria-labelledby="cs-issue">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="cs-issue"
+      >
         <h2 id="cs-issue">Issuing</h2>
         <Row title="Default profile" about="Chosen first in the issue form.">
           <Dropdown aria-label="Default profile" value={s.profile} onChange={(e) => set("profile", e)}>
@@ -1600,7 +1651,7 @@ function CertSettings({ say }: PageProps) {
           title="Renew when this many days remain"
           about="Marks certificates as expiring soon, and renews automatic ones."
         >
-          <span className="inline-form">
+          <span className="ct-form flex flex-wrap items-center gap-2">
             <Input
               className="num-in"
               type="number"
@@ -1621,7 +1672,7 @@ function CertSettings({ say }: PageProps) {
             </>
           }
         >
-          <span className="inline-form">
+          <span className="ct-form flex flex-wrap items-center gap-2">
             <Input
               className="num-in"
               type="number"
@@ -1635,7 +1686,11 @@ function CertSettings({ say }: PageProps) {
           </span>
         </Row>
       </Card>
-      <Card className="panel" role="region" aria-labelledby="cs-enroll">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="cs-enroll"
+      >
         <h2 id="cs-enroll">Enrollment</h2>
         <Row title="ACME" about="Lets servers and tools such as certbot request and renew certificates themselves.">
           <Switch label="Allow ACME" checked={s.acme} onChange={(on) => set("acme", on)} />

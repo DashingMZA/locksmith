@@ -117,8 +117,12 @@ function Inbox({ say, unread }: { say: PageProps["say"]; unread: number }) {
   const row = (x: Notice) => {
     const meta = META[x.id] ?? FALLBACK;
     return (
-      <li key={x.id} className="row pf-row" data-unread={!x.read}>
-        <span className="ic">
+      <li
+        key={x.id}
+        className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border pf-row"
+        data-unread={!x.read}
+      >
+        <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground mt-0.5">
           <Icon name={PRODUCT_ICON[x.product] ?? "alert"} />
         </span>
         <div>
@@ -173,7 +177,7 @@ function Inbox({ say, unread }: { say: PageProps["say"]; unread: number }) {
         </Button>
       </Head>
       <Tabs at="" unread={unread} />
-      <div className="toolbar">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
         <ToggleGroup type="single" value={String(view)} aria-label="Show">
           {(
             [
@@ -198,7 +202,9 @@ function Inbox({ say, unread }: { say: PageProps["say"]; unread: number }) {
         days.map((d) => (
           <div key={d}>
             <h2 className="pf-day">{d}</h2>
-            <ul className="list pf-list">{shown.filter((x) => dayOf(x.at) === d).map(row)}</ul>
+            <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs pf-list">
+              {shown.filter((x) => dayOf(x.at) === d).map(row)}
+            </ul>
           </div>
         ))
       )}
@@ -235,9 +241,9 @@ function Detail({ id }: { id: string }) {
           </Button>
         )}
       </Head>
-      <Card className="panel">
+      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Who was told</h2>
-        <p className="muted">
+        <p className="text-muted-foreground">
           {failed
             ? `${plural(failed, "delivery")} failed. The inbox copy still arrived.`
             : "Every delivery went through."}
@@ -366,7 +372,7 @@ function RuleRows({
         <TableCell>
           <span className="strong">{label}</span>
           <br />
-          <span className="muted">{about}</span>
+          <span className="text-muted-foreground">{about}</span>
         </TableCell>
         <TableCell>
           <Dropdown

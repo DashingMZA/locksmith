@@ -54,7 +54,7 @@ function History({ project, say }: PageProps) {
         title="History"
         sub={`Every change to the secrets and lifecycle settings in ${p}: who did it and what changed. Values are never shown.`}
       />
-      <div className="toolbar">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
         <ToggleGroup type="single" value={String(env)} aria-label="Environment">
           {["All", ...envsOf(p)].map((e) => (
             <ToggleGroupItem key={e} size="sm" value={String(e)} onClick={() => setEnv(e)}>
@@ -63,7 +63,7 @@ function History({ project, say }: PageProps) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <label className="search">
+        <label className="relative flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full">
           <span className="sr-only">Find by secret name</span>
           <Icon name="search" />
           <Input type="search" placeholder="Find by name" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -96,10 +96,14 @@ function History({ project, say }: PageProps) {
         days.map(([label, items]) => (
           <Fragment key={label}>
             <h3 className="lc-day">{label}</h3>
-            <ul className="list">
+            <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
               {items.map((e) => (
-                <li key={e.id} className="row lc-row" data-undone={e.undone ? "true" : undefined}>
-                  <span className="ic">
+                <li
+                  key={e.id}
+                  className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border lc-row"
+                  data-undone={e.undone ? "true" : undefined}
+                >
+                  <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground [&_svg]:size-4">
                     <Icon name={ACT_ICON[e.act]} />
                   </span>
                   <div>
@@ -190,11 +194,11 @@ function Syncs({ project, say }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add sync">
             <h2>Add a sync</h2>
-            <div className="add lc-add">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 lc-add">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Copy from
                 <Dropdown name="env">
                   {envs.map((e) => (
@@ -202,7 +206,7 @@ function Syncs({ project, say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 To connection
                 <Dropdown name="conn">
                   {syncTargets.map((c) => (
@@ -212,7 +216,7 @@ function Syncs({ project, say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Target
                 <Input name="target" required placeholder="acme/api-service" autoComplete="off" />
               </Label>
@@ -234,12 +238,15 @@ function Syncs({ project, say }: PageProps) {
           there.
         </Empty>
       ) : (
-        <ul className="list">
+        <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
           {s.syncs.map((y) => {
             const st = syncState(s, p, y);
             return (
-              <li key={y.id} className="row lc-row">
-                <span className="ic">
+              <li
+                key={y.id}
+                className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border lc-row"
+              >
+                <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground [&_svg]:size-4">
                   <Icon name={y.c.icon} />
                 </span>
                 <div>
