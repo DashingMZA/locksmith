@@ -18,6 +18,17 @@ import {
   WorkloadIdentitySchema,
 } from "../workload-identities/workload-identities.schemas.js";
 import { NewSecret, Secret, SecretParams, SecretVersionListSchema } from "../secrets/secrets.schemas.js";
+import {
+  AgentEnrollmentSchema,
+  AgentGrantParams,
+  AgentGrantSchema,
+  AgentParams,
+  AgentSchema,
+  AgentTokenRequest,
+  AgentTokenSchema,
+  NewAgent,
+  NewAgentGrant,
+} from "../agents/agents.schemas.js";
 import { defineRoute, type RouteDef } from "./build.js";
 
 /**
@@ -227,3 +238,66 @@ export const secretRoutes: RouteDef[] = [
 routes.push(...secretRoutes);
 routes.push(...workloadIdentityRoutes);
 routes.push(...auditRoutes);
+
+/** Agent, grant, token and session routes (task 6.4): owned by nest in the route table, held to the frozen contract. */
+export const agentRoutes: RouteDef[] = [
+  defineRoute({
+    method: "GET",
+    path: "/v1/agents",
+    query: PageQuerySchema,
+    responses: { 200: Paged(AgentSchema), ...E(400, 401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: "/v1/agents",
+    body: NewAgent,
+    responses: { 201: AgentEnrollmentSchema, ...E(400, 401, 403, 409, 503) },
+  }),
+  defineRoute({
+    method: "GET",
+    path: "/v1/agents/{agent_id}",
+    params: AgentParams,
+    responses: { 200: AgentSchema, ...E(401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "DELETE",
+    path: "/v1/agents/{agent_id}",
+    params: AgentParams,
+    responses: { 204: null, ...E(401, 403, 404, 409, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: "/v1/agents/{agent_id}/enrollment-secret",
+    params: AgentParams,
+    responses: { 200: AgentEnrollmentSchema, ...E(401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "GET",
+    path: "/v1/agents/{agent_id}/grants",
+    params: AgentParams,
+    query: PageQuerySchema,
+    responses: { 200: Paged(AgentGrantSchema), ...E(400, 401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: "/v1/agents/{agent_id}/grants",
+    params: AgentParams,
+    body: NewAgentGrant,
+    responses: { 201: AgentGrantSchema, ...E(400, 401, 403, 404, 409, 503) },
+  }),
+  defineRoute({
+    method: "DELETE",
+    path: "/v1/agents/{agent_id}/grants/{grant_id}",
+    params: AgentGrantParams,
+    responses: { 204: null, ...E(401, 403, 404, 409, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: "/v1/agent-tokens",
+    body: AgentTokenRequest,
+    responses: { 200: AgentTokenSchema, ...E(400, 401, 403, 413, 415, 503) },
+  }),
+  defineRoute({ method: "POST", path: "/v1/auth/sign-in", responses: { 204: null, ...E(401, 403, 404, 503) } }),
+  defineRoute({ method: "POST", path: "/v1/auth/sign-out", responses: { 204: null, ...E(401, 403, 404, 503) } }),
+];
+routes.push(...agentRoutes);

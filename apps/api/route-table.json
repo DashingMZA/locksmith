@@ -69,47 +69,47 @@
     {
       "method": "POST",
       "path": "/v1/agent-tokens",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "GET",
       "path": "/v1/agents",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "POST",
       "path": "/v1/agents",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "DELETE",
       "path": "/v1/agents/{agent_id}",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "GET",
       "path": "/v1/agents/{agent_id}",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "POST",
       "path": "/v1/agents/{agent_id}/enrollment-secret",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "GET",
       "path": "/v1/agents/{agent_id}/grants",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "POST",
       "path": "/v1/agents/{agent_id}/grants",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "DELETE",
       "path": "/v1/agents/{agent_id}/grants/{grant_id}",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "GET",
@@ -124,12 +124,12 @@
     {
       "method": "POST",
       "path": "/v1/auth/sign-in",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "POST",
       "path": "/v1/auth/sign-out",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "GET",
