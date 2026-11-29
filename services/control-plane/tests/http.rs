@@ -116,6 +116,65 @@ async fn dev_auth_on_requires_a_valid_header() {
     );
 }
 
+/// The web console calls with a bearer token and changes things with PATCH and PUT: its
+/// configured origin passes the preflight for those, and an origin that is not configured gets
+/// no CORS header at all.
+#[tokio::test]
+async fn cors_preflight_allows_a_configured_web_origin() {
+    let app = || {
+        let state = AppState::new(
+            true,
+            Arc::new(ReadyFlag::new(true)),
+            common::unreachable_db(),
+        )
+        .with_web_origins(&["https://console.example.com".to_owned()]);
+        app::with_layers(app::routes(), state)
+    };
+    let preflight = |origin: &str| {
+        Request::builder()
+            .method("OPTIONS")
+            .uri("/v1/projects")
+            .header("origin", origin)
+            .header("access-control-request-method", "PATCH")
+            .header(
+                "access-control-request-headers",
+                "authorization,content-type",
+            )
+            .body(Body::empty())
+            .unwrap()
+    };
+    let ok = app()
+        .oneshot(preflight("https://console.example.com"))
+        .await
+        .unwrap();
+    let h = ok.headers();
+    assert_eq!(
+        h.get("access-control-allow-origin").unwrap(),
+        "https://console.example.com"
+    );
+    let methods = h
+        .get("access-control-allow-methods")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(
+        methods.contains("PATCH") && methods.contains("PUT"),
+        "{methods}"
+    );
+    let headers = h
+        .get("access-control-allow-headers")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(headers.contains("authorization"), "{headers}");
+    assert!(h.get("access-control-allow-credentials").is_none());
+    let bad = app()
+        .oneshot(preflight("https://console.example.com.evil.example"))
+        .await
+        .unwrap();
+    assert!(bad.headers().get("access-control-allow-origin").is_none());
+}
+
 #[tokio::test]
 async fn cors_preflight_allows_only_tauri_origins() {
     let preflight = |origin: &str| {
