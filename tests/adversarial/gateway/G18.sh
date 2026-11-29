@@ -80,7 +80,7 @@ with open(sys.argv[2], "w") as fh:
 ' "$CANARY_FILE" "$GW_WORK/version.json"
 gw_post "$secrets/$GW_SECRET_ID/versions" "$GW_WORK/version.json" version
 rm -f "$GW_WORK/version.json"
-GW_CP_PRIVATE=1 gw_post /v1/agents "$(gw_body agent '{"name":"adv-agent-g18"}')" agent
+GW_CP_PRIVATE=1 gw_post /v1/agents "$(gw_body agent "{\"name\":\"adv-agent-g18-$(date +%s%N)\"}")" agent
 GW_ENROLLMENT_FILE="$GW_WORK/enrollment"
 python3 -I -c '
 import json, sys
@@ -153,7 +153,7 @@ open(sys.argv[2], "w").write("api_key=" + v)
 ' "$GW_WORK/planted.env" "$GW_WORK/value-body.txt"
 rc=0
 gw_smith value-smith relay --secret-id "$GW_SECRET_ID" --show all -X POST \
-  --data "@$GW_WORK/value-body.txt" "$api/g18/value-smith" || rc=$?
+  --data "$(cat "$GW_WORK/value-body.txt")" "$api/g18/value-smith" || rc=$?
 [[ $rc -ne 0 ]] || gw_fail "smith relay with the decoy in the body was answered"
 grep -q 'denied' "$ARTIFACT_DIR/smith-value-smith.err" || gw_fail "the by-value refusal was not the fixed 'denied' (see smith-value-smith.err)"
 echo "value-smith refused rc=$rc" >>"$ARTIFACT_DIR/results.txt"
