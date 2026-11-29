@@ -61,7 +61,7 @@ select {
 @media (max-width: 860px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .side { flex-direction: row; align-items: center; gap: 12px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
-  .side .org, .side-foot, .ls-wordmark { display: none; }
+  .side .org, .side-foot, .app .ls-wordmark { display: none; }
   .nav { flex-direction: row; }
   .nav a { white-space: nowrap; }
   main { padding: 20px 16px 32px; }

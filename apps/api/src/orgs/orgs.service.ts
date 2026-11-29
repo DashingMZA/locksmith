@@ -1,8 +1,11 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { sql } from "kysely";
+import { type Page, paged } from "../platform/paging.js";
 import { ProblemException } from "../platform/problem.js";
 import { TenantService, type Tx } from "../tenant/tenant.service.js";
-import { MAX_NAME_CHARS, type Org } from "./orgs.schemas.js";
+import type { Member } from "./members.schemas.js";
+import { MAX_NAME_CHARS, type Org, type OrgListItem, type OrgRole } from "./orgs.schemas.js";
 
 const COLS = ["id", "name", "region", "created_at", "updated_at"] as const;
 
@@ -51,5 +54,63 @@ export class OrgsService {
     const row = await tx.selectFrom("orgs").select(COLS).where("id", "=", orgId).executeTakeFirst();
     if (!row) throw new ProblemException("not-found");
     return toOrg(row);
+  }
+
+  /**
+   * The orgs the signed-in person belongs to, with their role in each (T6 decision 7): `app.login_user`
+   * shows the caller's own memberships, and the orgs they name, beyond the bound org. The dev header
+   * names an org but no person, so it lists the bound org alone, as `owner` (the header already acts
+   * with full rights in that org).
+   */
+  async mine(page: Page): Promise<{ items: OrgListItem[]; next?: string }> {
+    const tx = this.tenant.tx();
+    const userId = this.tenant.userId();
+    if (!userId) {
+      let q = tx.selectFrom("orgs").select(["id", "name"]).where("id", "=", this.tenant.orgId()!);
+      if (page.after) q = q.where("id", ">", page.after);
+      const rows = await q.execute();
+      return { items: rows.map((r) => ({ ...r, personal: false, role: "owner" as const })) };
+    }
+    await sql`select set_config('app.login_user', ${userId}, true)`.execute(tx);
+    let q = tx
+      .selectFrom("memberships as m")
+      .innerJoin("orgs as o", "o.id", "m.org_id")
+      .innerJoin("users as u", "u.id", "m.user_id")
+      .select(["o.id", "o.name", "m.role", sql<boolean>`u.personal_org_id = o.id`.as("personal")])
+      .where("m.user_id", "=", userId);
+    if (page.after) q = q.where("o.id", ">", page.after);
+    const rows = await q
+      .orderBy("o.id")
+      .limit(page.limit + 1)
+      .execute();
+    return paged(
+      rows.map((r) => ({ id: r.id, name: r.name, personal: r.personal, role: r.role as OrgRole })),
+      page,
+    );
+  }
+
+  /** Members of the bound org, ordered by user id (the cursor). */
+  async members(page: Page): Promise<{ items: Member[]; next?: string }> {
+    let q = this.tenant
+      .tx()
+      .selectFrom("memberships as m")
+      .innerJoin("users as u", "u.id", "m.user_id")
+      .select(["m.user_id as id", "u.email", "m.role", "m.created_at"])
+      .where("m.org_id", "=", this.tenant.orgId()!);
+    if (page.after) q = q.where("m.user_id", ">", page.after);
+    const rows = await q
+      .orderBy("m.user_id")
+      .limit(page.limit + 1)
+      .execute();
+    const p = paged(rows, page);
+    return {
+      ...p,
+      items: p.items.map((r) => ({
+        user_id: r.id,
+        email: r.email,
+        role: r.role as OrgRole,
+        created_at: new Date(r.created_at).toISOString(),
+      })),
+    };
   }
 }

@@ -1,6 +1,5 @@
 //! Single source of truth for wiring Locksmith hooks into agents. Used by `smith init`, doctor
 //! and the `integrations/` files (a test keeps those in sync).
-#![allow(dead_code)] // consumed by init/doctor
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -35,8 +34,6 @@ pub const ALL: [Agent; 9] = [
 pub enum Protection {
     /// A blocking pre-tool or pre-prompt hook can stop the action.
     Prevention,
-    /// Actions are only observed after the fact.
-    Detection,
     /// A hook is installed but its payload schema is not recorded from a running agent, or the
     /// agent lets a repo switch it off: Locksmith does not claim prevention (decision P3-1).
     Unknown,
@@ -48,7 +45,6 @@ impl Protection {
     pub fn label(self) -> &'static str {
         match self {
             Protection::Prevention => "prevention (blocking hook)",
-            Protection::Detection => "detection only (no preventing hook)",
             Protection::Unknown => {
                 "unknown, not protected by a preventing hook (hook schema not confirmed)"
             }
@@ -103,20 +99,6 @@ impl Agent {
             Protection::Prevention
         }
     }
-
-    fn binaries(self) -> &'static [&'static str] {
-        match self {
-            Agent::ClaudeCode => &["claude"],
-            Agent::Cursor => &["cursor-agent", "cursor"],
-            Agent::Codex => &["codex"],
-            Agent::GeminiCli => &["gemini"],
-            Agent::Copilot => &["copilot"],
-            Agent::Windsurf => &["windsurf"],
-            Agent::Cline => &["cline"],
-            Agent::OpenCode => &["opencode"],
-            Agent::Kiro => &["kiro", "kiro-cli"],
-        }
-    }
 }
 
 fn marker(a: Agent, event: &str) -> String {
@@ -143,15 +125,6 @@ pub fn wrapper(a: Agent, event: &str) -> String {
         }
         _ => format!("{test} {{ echo '{MISSING}' >&2; exit 2; }}; {run}"),
     }
-}
-
-fn on_path(bin: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
-}
-
-pub fn binary_on_path(a: Agent) -> bool {
-    a.binaries().iter().any(|b| on_path(b))
 }
 
 /// True once `smith hook <agent>` can parse the agent's payload. Windsurf waits for a fixture of
@@ -285,6 +258,7 @@ fn versioned(a: Agent) -> bool {
 
 /// Hooks object for the JSON agents (Claude Code, Cursor, Gemini CLI, Copilot, Windsurf). Cline
 /// uses `cline_script` and Codex TOML, so they get an empty object.
+#[cfg(test)]
 pub fn hooks_json(a: Agent) -> Value {
     if a == Agent::Kiro {
         return kiro_file(vec![json_entry(a, "PreToolUse")]);
@@ -1247,7 +1221,6 @@ mod tests {
         );
         assert!(hook_handler_ready(Agent::OpenCode) && hook_handler_ready(Agent::Kiro));
         assert!(Protection::None.label().contains("no preventing hook"));
-        assert!(Protection::Detection.label().contains("no preventing hook"));
         let repo = Path::new("/r");
         assert_eq!(mcp_path(Agent::Windsurf, repo), None);
         assert_eq!(mcp_path(Agent::Cline, repo), None);

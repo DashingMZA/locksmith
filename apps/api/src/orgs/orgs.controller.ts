@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Res, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Res, UseGuards } from "@nestjs/common";
 import type { Response } from "express";
 import { DEV_AUTH } from "../auth/dev-auth.js";
 import { OrgBindingGuard } from "../auth/org-binding.guard.js";
+import { resolvePage } from "../platform/paging.js";
 import { ProblemException } from "../platform/problem.js";
 import { TenantService } from "../tenant/tenant.service.js";
 import { NewOrg, type Org } from "./orgs.schemas.js";
@@ -27,6 +28,19 @@ export class OrgsController {
     const org = await this.orgs.create(input.name);
     res.setHeader("Location", `/v1/orgs/${org.id}`);
     return org;
+  }
+
+  /** The caller's orgs with their role in each. */
+  @Get()
+  @UseGuards(OrgBindingGuard)
+  mine(@Query() query: unknown) {
+    return this.orgs.mine(resolvePage(query));
+  }
+
+  @Get("current/members")
+  @UseGuards(OrgBindingGuard)
+  members(@Query() query: unknown) {
+    return this.orgs.members(resolvePage(query));
   }
 
   @Get("current")

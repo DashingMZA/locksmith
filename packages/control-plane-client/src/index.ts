@@ -12,6 +12,16 @@ export type AuditEvent = components["schemas"]["AuditEvent"];
 export type AuditEventPage = components["schemas"]["AuditEventPage"];
 export type AuditStatus = components["schemas"]["AuditStatus"];
 export type Org = components["schemas"]["Org"];
+type Items<P extends keyof paths> = paths[P] extends {
+  get: { responses: { 200: { content: { "application/json": { items: (infer T)[] } } } } };
+}
+  ? T
+  : never;
+/** One org the signed-in person belongs to, with their role in it. */
+export type OrgMembership = Items<"/v1/orgs">;
+export type OrgRole = OrgMembership["role"];
+/** One member of the bound org. */
+export type Member = Items<"/v1/orgs/current/members">;
 export type Project = components["schemas"]["Project"];
 export type NewProject = components["schemas"]["NewProject"];
 export type Environment = components["schemas"]["Environment"];
@@ -220,6 +230,10 @@ export interface Client {
   listAuditEvents(opts?: { cursor?: string | null; limit?: number }): Promise<AuditEventPage>;
   auditStatus(): Promise<AuditStatus>;
   getOrg(id: string): Promise<Org>;
+  /** The orgs the signed-in person belongs to. With the dev org header: that org alone, as owner. */
+  listOrgs(): Promise<OrgMembership[]>;
+  /** Members of the bound org. */
+  listMembers(): Promise<Member[]>;
   listProjects(): Promise<Project[]>;
   createProject(body: NewProject): Promise<Project>;
   updateProject(id: string, body: Patch): Promise<Project>;
@@ -327,6 +341,8 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
       run(c.GET("/v1/audit/events", { params: { query: { ...(limit ? { limit } : {}), ...q(cursor ?? null) } } })),
     auditStatus: () => run(c.GET("/v1/audit/status")),
     getOrg: (org_id) => run(c.GET("/v1/orgs/{org_id}", { params: { path: { org_id } } })),
+    listOrgs: () => all((cursor) => run(c.GET("/v1/orgs", { params: { query: q(cursor) } }))),
+    listMembers: () => all((cursor) => run(c.GET("/v1/orgs/current/members", { params: { query: q(cursor) } }))),
     listProjects: () => all((cursor) => run(c.GET("/v1/projects", { params: { query: q(cursor) } }))),
     createProject: (body) => run(c.POST("/v1/projects", { body })),
     updateProject: (project_id, body) =>

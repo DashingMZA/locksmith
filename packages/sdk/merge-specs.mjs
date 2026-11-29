@@ -1,13 +1,16 @@
 // Merge the frozen Rust OpenAPI document with the Nest-only one (decision NC-1) into one document for
-// openapi-typescript. A path or schema name present in both is a collision and fails with its name.
+// openapi-typescript. An operation or schema name present in both is a collision and fails with its name.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export function mergeSpecs(frozen, nest) {
   const merged = structuredClone(frozen);
   for (const [path, item] of Object.entries(nest.paths ?? {})) {
-    if (path in merged.paths) throw new Error(`path collision: ${path} is in both documents`);
-    merged.paths[path] = item;
+    const target = (merged.paths[path] ??= {});
+    for (const [method, op] of Object.entries(item)) {
+      if (method in target) throw new Error(`path collision: ${method} ${path} is in both documents`);
+      target[method] = op;
+    }
   }
   const schemas = nest.components?.schemas ?? {};
   for (const [name, schema] of Object.entries(schemas)) {

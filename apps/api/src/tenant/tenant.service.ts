@@ -42,6 +42,15 @@ export class TenantService {
     return this.cls.get<string | undefined>(CLS_ORG);
   }
 
+  /** The signed-in person, set by the org-binding guard for a bearer token; undefined with the dev header. */
+  setUserId(userId: string): void {
+    this.cls.set(CLS_USER, userId);
+  }
+
+  userId(): string | undefined {
+    return this.cls.get<string | undefined>(CLS_USER);
+  }
+
   /** The request's open transaction; throws outside a tenant-scoped request. */
   tx(): Tx {
     const tx = this.cls.get<Tx | undefined>(CLS_TX);
