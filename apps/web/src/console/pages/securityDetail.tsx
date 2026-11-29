@@ -17,7 +17,10 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
         <Crumbs trail={[["Findings", href("findings")], ["Not found"]]} />
         <Empty icon="search">
           <b>No such finding.</b> It may have been removed.{" "}
-          <a className="link" href={href("findings")}>
+          <a
+            className="ml-auto cursor-pointer rounded-sm py-0.5 text-[13px] font-semibold text-[var(--brand-text)] underline decoration-1 underline-offset-[3px] hover:decoration-2"
+            href={href("findings")}
+          >
             Back to findings
           </a>
         </Empty>
@@ -54,7 +57,11 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
       </Head>
       <div className="detail-cols sc-cols">
         <div className="sc-stack">
-          <Card className="panel" role="region" aria-labelledby="fd-what">
+          <Card
+            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+            role="region"
+            aria-labelledby="fd-what"
+          >
             <h2 id="fd-what">What and where</h2>
             <dl className="sc-facts">
               {(
@@ -63,7 +70,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
                     "Where",
                     <>
                       {f.srcName}
-                      <div className="mono muted">{f.spot}</div>
+                      <div className="mono text-muted-foreground">{f.spot}</div>
                     </>,
                   ],
                   ["Added by", f.who],
@@ -78,7 +85,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
                     <span key="t">
                       {f.status}
                       {f.rotationOpened && open && <Badge variant="secondary">Rotation opened</Badge>}
-                      {f.reason && <span className="muted"> ({f.reason})</span>}
+                      {f.reason && <span className="text-muted-foreground"> ({f.reason})</span>}
                     </span>,
                   ],
                 ] as [string, React.ReactNode][]
@@ -101,7 +108,11 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
           </Card>
         </div>
         <div className="sc-stack">
-          <Card className="panel" role="region" aria-labelledby="fd-secret">
+          <Card
+            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+            role="region"
+            aria-labelledby="fd-secret"
+          >
             <h2 id="fd-secret">Matching Locksmith secret</h2>
             {f.secret && project ? (
               <>
@@ -124,16 +135,20 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
                 </p>
               </>
             ) : (
-              <p className="small muted">
+              <p className="small text-muted-foreground">
                 No Locksmith secret matches this value. Revoke it where it was issued and create a new one.
               </p>
             )}
           </Card>
-          <Card className="panel" role="region" aria-labelledby="fd-act">
+          <Card
+            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+            role="region"
+            aria-labelledby="fd-act"
+          >
             <h2 id="fd-act">Not a real secret?</h2>
             {asking ? (
               <form
-                className="inline-form"
+                className="flex flex-wrap items-center gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
                   setW(dismiss(w, f.id, String(new FormData(e.currentTarget).get("reason"))));
@@ -161,7 +176,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
                 Not a secret
               </Button>
             ) : (
-              <p className="small muted">
+              <p className="small text-muted-foreground">
                 {f.status === "Resolved" ? "This finding is resolved." : "This finding was dismissed."} Reopen it if
                 that was a mistake.
               </p>

@@ -32,6 +32,7 @@ fmt:
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
     npm run lint
+    bash scripts/old-ui-check.sh
 
 # a0-spikes' rls tests need `just up` (like ls-e2e); its header and lint tests run here.
 test-rust:
@@ -113,10 +114,12 @@ compose := "docker compose -f infra/compose/compose.yaml --env-file infra/compos
 # `up` also writes the audit checkpoint public key to the verifier config (S5 task 4.1).
 # Includes the Keycloak issuer and mail catcher (compose profile `auth`, T1); `up-lite` skips them.
 up:
+    if [ -z "${CREW_EXTRA_CA:-}" ] && [ -r "${SSL_CERT_FILE:-}" ] && [ -f "${SSL_CERT_FILE:-}" ]; then export CREW_EXTRA_CA="$SSL_CERT_FILE"; fi; \
     {{compose}} --profile auth up -d --wait
     bash scripts/audit-verifier-config.sh
 
 up-lite:
+    if [ -z "${CREW_EXTRA_CA:-}" ] && [ -r "${SSL_CERT_FILE:-}" ] && [ -f "${SSL_CERT_FILE:-}" ]; then export CREW_EXTRA_CA="$SSL_CERT_FILE"; fi; \
     {{compose}} up -d --wait
     bash scripts/audit-verifier-config.sh
 

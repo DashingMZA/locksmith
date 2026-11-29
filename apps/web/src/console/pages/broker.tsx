@@ -27,6 +27,7 @@ import {
   plural,
   type PageProps,
   type Pages,
+  SectionHead,
 } from "../kit";
 import "../settings.css";
 import "./broker.css";
@@ -538,7 +539,10 @@ const NotFound = ({ what, id, back }: { what: string; id: string; back: [string,
         No {what} called “{id}”.
       </b>{" "}
       It may have been removed.{" "}
-      <a className="link" href={back[1]}>
+      <a
+        className="ml-auto cursor-pointer rounded-sm py-0.5 text-[13px] font-semibold text-[var(--brand-text)] underline decoration-1 underline-offset-[3px] hover:decoration-2"
+        href={back[1]}
+      >
         Back to {back[0].toLowerCase()}
       </a>
     </Empty>
@@ -568,14 +572,16 @@ const CommandBox = ({ cmd, say }: { cmd: string; say: PageProps["say"] }) => (
 const Tx = ({ lines, blocked, q = "" }: { lines: Line[]; blocked: string[]; q?: string }) => {
   const shown = lines.filter((l) => l[1].toLowerCase().includes(q.trim().toLowerCase()));
   if (!shown.length)
-    return <p className="muted">{q.trim() ? `No line matches “${q}”.` : "Nothing has been run yet."}</p>;
+    return (
+      <p className="text-muted-foreground">{q.trim() ? `No line matches “${q}”.` : "Nothing has been run yet."}</p>
+    );
   return (
     <ol className="br-tx">
       {shown.map((l) => {
         const f = flagOf(l, blocked);
         return (
           <li key={`${l[0]}-${l[1]}`} data-flag={!!f} data-blocked={f?.hard ?? false} data-end={!!l[3]}>
-            <time className="mono muted">{dur(l[0])}</time>
+            <time className="mono text-muted-foreground">{dur(l[0])}</time>
             <code>{l[1]}</code>
             {f && (
               <p className="flag">
@@ -653,15 +659,18 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
   };
   if (done) {
     return (
-      <Card className="panel form" role="status">
+      <Card
+        className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4"
+        role="status"
+      >
         {done.kind === "open" ? (
           <>
             <h2>Session {done.id} is open</h2>
-            <p className="muted small">
+            <p className="text-muted-foreground small">
               Run this in a terminal to connect. The password is never shown: the broker types it in for you.
             </p>
             <CommandBox cmd={done.cmd} say={say} />
-            <div className="inline-form">
+            <div className="flex flex-wrap items-center gap-2">
               <Button asChild size="sm">
                 <a href={sl(done.id)}>Open session</a>
               </Button>
@@ -673,11 +682,11 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
         ) : (
           <>
             <h2>Waiting for approval</h2>
-            <p className="muted small">
+            <p className="text-muted-foreground small">
               Your request is in the “Waiting for approval” list on Sessions. A second person approves it, and then the
               session opens.
             </p>
-            <div className="inline-form">
+            <div className="flex flex-wrap items-center gap-2">
               <Button asChild size="sm">
                 <a href={`${H}/sessions`}>See requests</a>
               </Button>
@@ -691,11 +700,11 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
     );
   }
   return (
-    <Card className="panel form">
+    <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
       <form className="contents" onSubmit={submit} aria-label="Start a session">
         <h2>Start a session</h2>
         <div className="br-start">
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Who
             <Dropdown value={who} onChange={(e) => setWho(e)}>
               {whoOptions.map((p) => (
@@ -703,7 +712,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Resource
             <Dropdown value={res} onChange={(e) => setRes(e)}>
               {w.res.map((x) => (
@@ -711,7 +720,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
               ))}
             </Dropdown>
           </Label>
-          <Label className="field">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
             Account
             <Dropdown value={chosen?.id ?? ""} disabled={options.length === 0} onChange={(e) => setPick(e)}>
               {options.map((a) => (
@@ -721,7 +730,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
               ))}
             </Dropdown>
           </Label>
-          <Label className="field br-reason">
+          <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full br-reason">
             Reason
             <Input
               value={reason}
@@ -736,14 +745,17 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
         {r && options.length === 0 && (
           <p className="hint">
             {who} has no account on {res}. Ask an admin to add {who} to one of its accounts under{" "}
-            <a className="link" href={`${H}/accounts`}>
+            <a
+              className="ml-auto cursor-pointer rounded-sm py-0.5 text-[13px] font-semibold text-[var(--brand-text)] underline decoration-1 underline-offset-[3px] hover:decoration-2"
+              href={`${H}/accounts`}
+            >
               Accounts
             </a>
             , or pick another resource.
           </p>
         )}
         {r?.problem && (
-          <p className="hint prod">
+          <p className="hint !text-(--warning-text)">
             {res} cannot be reached right now ({r.problem}), so a session cannot open. Fix the connection first.
           </p>
         )}
@@ -754,7 +766,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
               : "No approval is needed. The session opens at once and is recorded."}
           </p>
         )}
-        <div className="inline-form" style={{ marginTop: 12 }}>
+        <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 12 }}>
           <Button type="submit" disabled={!chosen || !r || !!r.problem}>
             {ask ? "Ask for approval" : "Start session"}
           </Button>
@@ -803,11 +815,11 @@ function Resources({ say }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add resource">
             <h2>Add a resource</h2>
-            <div className="add share">
-              <Label className="field">
+            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -818,7 +830,7 @@ function Resources({ say }: PageProps) {
                   onChange={() => setErr("")}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Kind
                 <Dropdown name="kind">
                   {kinds.map((k) => (
@@ -826,7 +838,7 @@ function Resources({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Where it is
                 <Input name="where" required placeholder="Production · eu-west-1" autoComplete="off" />
               </Label>
@@ -843,7 +855,7 @@ function Resources({ say }: PageProps) {
               </Button>
             </div>
             {err && (
-              <p className="hint prod" role="alert">
+              <p className="hint !text-(--warning-text)" role="alert">
                 {err}
               </p>
             )}
@@ -854,7 +866,7 @@ function Resources({ say }: PageProps) {
           </form>
         </Card>
       )}
-      <div className="toolbar">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
         <ToggleGroup type="single" value={String(kind)} aria-label="Kind">
           {(["All", ...kinds] as const).map((k) => (
             <ToggleGroupItem key={k} size="sm" value={String(k)} onClick={() => setKind(k)}>
@@ -893,7 +905,7 @@ function Resources({ say }: PageProps) {
                   <TableRow key={r.name}>
                     <TableCell className="strong">{r.name}</TableCell>
                     <TableCell>{r.kind}</TableCell>
-                    <TableCell className="muted">{r.where}</TableCell>
+                    <TableCell className="text-muted-foreground">{r.where}</TableCell>
                     <TableCell>{accts}</TableCell>
                     <TableCell>
                       {n > 0 ? (
@@ -902,13 +914,13 @@ function Resources({ say }: PageProps) {
                           {n}
                         </span>
                       ) : (
-                        <span className="muted">0</span>
+                        <span className="text-muted-foreground">0</span>
                       )}
                     </TableCell>
                     <TableCell>
                       <Health r={r} />
                       {r.fix && (
-                        <p className="muted small" style={{ margin: "2px 0 0" }}>
+                        <p className="text-muted-foreground small" style={{ margin: "2px 0 0" }}>
                           {r.fix}
                         </p>
                       )}
@@ -1009,11 +1021,11 @@ function Accounts({ say }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form">
+        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={add} aria-label="Add account">
             <h2>Add an account</h2>
             <div className="br-start">
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Resource
                 <Dropdown name="res">
                   {w.res.map((r) => (
@@ -1021,7 +1033,7 @@ function Accounts({ say }: PageProps) {
                   ))}
                 </Dropdown>
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Name
                 <Input
                   name="name"
@@ -1032,7 +1044,7 @@ function Accounts({ say }: PageProps) {
                   onChange={() => setErr("")}
                 />
               </Label>
-              <Label className="field">
+              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 What it can do
                 <Dropdown name="level" defaultValue="read">
                   {(Object.keys(LEVEL) as Level[]).map((l) => (
@@ -1045,11 +1057,11 @@ function Accounts({ say }: PageProps) {
             </div>
             <WhoEditor label="Who may use it" draft={draft} setDraft={setDraft} />
             {err && (
-              <p className="hint prod" role="alert">
+              <p className="hint !text-(--warning-text)" role="alert">
                 {err}
               </p>
             )}
-            <div className="inline-form">
+            <div className="flex flex-wrap items-center gap-2">
               <Button type="submit">Add account</Button>
               <Button
                 variant="ghost"
@@ -1089,7 +1101,7 @@ function Accounts({ say }: PageProps) {
                   <TableCell>
                     <span className="strong mono">{a.name}</span>
                     <br />
-                    <span className="muted small">on {a.res}</span>
+                    <span className="text-muted-foreground small">on {a.res}</span>
                   </TableCell>
                   <TableCell>{LEVEL[a.level]}</TableCell>
                   <TableCell>
@@ -1097,7 +1109,7 @@ function Accounts({ say }: PageProps) {
                       {a.who.length ? a.who.map((p) => <li key={p}>{p}</li>) : <li>Nobody</li>}
                     </ul>
                   </TableCell>
-                  <TableCell className="muted">{lastUsed(w, a)}</TableCell>
+                  <TableCell className="text-muted-foreground">{lastUsed(w, a)}</TableCell>
                   <TableCell className="num">
                     <Button
                       variant="ghost"
@@ -1128,12 +1140,12 @@ function Accounts({ say }: PageProps) {
                       >
                         <WhoEditor label="People, groups and agents" draft={who} setDraft={setWhoDraft} />
                         {dropped.length > 0 && (
-                          <p className="hint prod" role="status">
+                          <p className="hint !text-(--warning-text)" role="status">
                             Saving ends {plural(dropped.length, "live session")}: {dropped.map((s) => s.who).join(", ")}
                             .
                           </p>
                         )}
-                        <div className="inline-form" style={{ marginTop: 12 }}>
+                        <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 12 }}>
                           <Button size="sm" type="submit">
                             Save
                           </Button>
@@ -1237,10 +1249,10 @@ function SessionList({ say }: { say: PageProps["say"] }) {
       {starting && <StartPanel onClose={() => setStarting(false)} say={say} />}
       {w.reqs.length > 0 && (
         <div className="br-sec">
-          <div className="sec-h">
+          <SectionHead>
             <h2>Waiting for approval</h2>
             <span className="n">{w.reqs.filter((r) => r.status === "waiting").length}</span>
-          </div>
+          </SectionHead>
           <div className="table-wrap">
             <Table>
               <TableHeader>
@@ -1260,14 +1272,14 @@ function SessionList({ say }: { say: PageProps["say"] }) {
                     <TableCell className="strong">{r.who}</TableCell>
                     <TableCell>
                       <span className="mono">{r.acct.split("@")[0]}</span>{" "}
-                      <span className="muted">on {r.acct.split("@")[1]}</span>
+                      <span className="text-muted-foreground">on {r.acct.split("@")[1]}</span>
                     </TableCell>
                     <TableCell>{r.reason}</TableCell>
-                    <TableCell className="muted">{ago(r.asked)}</TableCell>
+                    <TableCell className="text-muted-foreground">{ago(r.asked)}</TableCell>
                     <TableCell className="num">
                       {r.status === "denied" ? (
                         <>
-                          <span className="muted">Denied by {r.by}</span>{" "}
+                          <span className="text-muted-foreground">Denied by {r.by}</span>{" "}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -1313,7 +1325,7 @@ function SessionList({ say }: { say: PageProps["say"] }) {
           </div>
         </div>
       )}
-      <div className="toolbar">
+      <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
         <ToggleGroup type="single" value={String(view)} aria-label="Show">
           {(
             [
@@ -1358,18 +1370,18 @@ function SessionList({ say }: { say: PageProps["say"] }) {
                     </a>
                   </TableCell>
                   <TableCell>
-                    <span className="mono">{s.acct}</span> <span className="muted">on {s.res}</span>
+                    <span className="mono">{s.acct}</span> <span className="text-muted-foreground">on {s.res}</span>
                   </TableCell>
-                  <TableCell className="muted">{ago(s.started)}</TableCell>
+                  <TableCell className="text-muted-foreground">{ago(s.started)}</TableCell>
                   <TableCell className="mono">{dur((s.ended ?? NOW) - s.started)}</TableCell>
                   <TableCell>
                     {s.ended === null ? (
                       <span className="br-live">
                         <i />
-                        Live<span className="muted small"> · ends in {dur(left(w, s))}</span>
+                        Live<span className="text-muted-foreground small"> · ends in {dur(left(w, s))}</span>
                       </span>
                     ) : (
-                      <span className="muted">{s.how}</span>
+                      <span className="text-muted-foreground">{s.how}</span>
                     )}
                   </TableCell>
                   <TableCell className="num">
@@ -1386,7 +1398,11 @@ function SessionList({ say }: { say: PageProps["say"] }) {
                         Terminate
                       </Button>
                     ) : (
-                      <a className="link" href={cl(s.id)} aria-label={`Open recording of ${s.id}`}>
+                      <a
+                        className="ml-auto cursor-pointer rounded-sm py-0.5 text-[13px] font-semibold text-[var(--brand-text)] underline decoration-1 underline-offset-[3px] hover:decoration-2"
+                        href={cl(s.id)}
+                        aria-label={`Open recording of ${s.id}`}
+                      >
                         Recording
                       </a>
                     )}
@@ -1424,7 +1440,7 @@ function SessionDetail({ id, say }: { id: string; say: PageProps["say"] }) {
           </Button>
         )}
       </Head>
-      <Card className="panel br-sec">
+      <Card className="panel br-sec p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Details</h2>
         <Facts
           rows={[
@@ -1439,19 +1455,19 @@ function SessionDetail({ id, say }: { id: string; say: PageProps["say"] }) {
         />
       </Card>
       {isLive && (
-        <Card className="panel br-sec">
+        <Card className="panel br-sec p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
           <h2>Connect</h2>
-          <p className="muted small">
+          <p className="text-muted-foreground small">
             Run this in a terminal. The password is never shown: the broker types it in for you.
           </p>
           <CommandBox cmd={cmdOf(s)} say={say} />
         </Card>
       )}
-      <Card className="panel br-sec">
-        <div className="sec-h">
+      <Card className="panel br-sec p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+        <SectionHead>
           <h2>{isLive ? "Transcript so far" : "Transcript"}</h2>
           <span className="n">{plural(lines.length, "line")}</span>
-        </div>
+        </SectionHead>
         <Tx lines={lines} blocked={w.cfg.blocked} />
       </Card>
     </section>
@@ -1501,7 +1517,7 @@ function Recordings({ sub, say }: PageProps) {
         </Empty>
       ) : (
         <>
-          <div className="toolbar">
+          <div className="mb-4 flex flex-wrap items-center gap-4 [&_.push]:ml-auto">
             <label className="br-check">
               <Checkbox checked={ui.flagged} onCheckedChange={(on) => setUiState({ flagged: on === true })} />
               Flagged only
@@ -1513,12 +1529,19 @@ function Recordings({ sub, say }: PageProps) {
                 <b>No flagged recording.</b> Turn off “Flagged only” to see them all.
               </Empty>
             ) : (
-              <ul className="list br-list" aria-label="Recordings">
+              <ul
+                className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs br-list"
+                aria-label="Recordings"
+              >
                 {list.map((s) => (
                   <li key={s.id}>
-                    <a className="row" href={cl(s.id)} aria-current={sel?.id === s.id ? "true" : undefined}>
+                    <a
+                      className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+                      href={cl(s.id)}
+                      aria-current={sel?.id === s.id ? "true" : undefined}
+                    >
                       <div>
-                        <b>{s.who}</b> <span className="muted small">{ago(s.ended)}</span>
+                        <b>{s.who}</b> <span className="text-muted-foreground small">{ago(s.ended)}</span>
                         <p>
                           <span className="mono">
                             {s.acct}@{s.res}
@@ -1529,7 +1552,7 @@ function Recordings({ sub, say }: PageProps) {
                           {flagged(s) && (
                             <>
                               {" "}
-                              · <span className="prod">flagged</span>
+                              · <span className="text-(--warning-text)">flagged</span>
                             </>
                           )}
                         </p>
@@ -1540,20 +1563,29 @@ function Recordings({ sub, say }: PageProps) {
               </ul>
             )}
             {sel ? (
-              <Card className="panel" aria-label="Transcript">
+              <Card
+                className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+                aria-label="Transcript"
+              >
                 <h2>
                   {sel.who} on {sel.res}
                 </h2>
-                <p className="muted small">
+                <p className="text-muted-foreground small">
                   {sel.acct}@{sel.res} · {ago(sel.started)} · {dur(sel.ended! - sel.started)} ·{" "}
                   {plural(flags, "flagged line")}. Sensitive values are replaced with [redacted] before the recording is
                   stored.{" "}
-                  <a className="link" style={{ margin: 0 }} href={sl(sel.id)}>
+                  <a
+                    className="cursor-pointer rounded-sm py-0.5 text-[13px] font-semibold text-[var(--brand-text)] underline decoration-1 underline-offset-[3px] hover:decoration-2"
+                    href={sl(sel.id)}
+                  >
                     View session
                   </a>
                 </p>
-                <div className="inline-form" style={{ margin: "10px 0" }}>
-                  <Label className="field" style={{ flexDirection: "row", alignItems: "center" }}>
+                <div className="flex flex-wrap items-center gap-2" style={{ margin: "10px 0" }}>
+                  <Label
+                    className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full"
+                    style={{ flexDirection: "row", alignItems: "center" }}
+                  >
                     Search this transcript
                     <Input
                       type="search"
@@ -1562,12 +1594,12 @@ function Recordings({ sub, say }: PageProps) {
                       placeholder="DROP, invoices…"
                     />
                   </Label>
-                  <span className="muted small">
+                  <span className="text-muted-foreground small">
                     {shown} of {lines.length} lines
                   </span>
                 </div>
                 <Tx lines={lines} blocked={blocked} q={ui.q} />
-                <div className="inline-form" style={{ marginTop: 12 }}>
+                <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 12 }}>
                   <Button
                     variant="outline"
                     size="sm"
@@ -1581,7 +1613,10 @@ function Recordings({ sub, say }: PageProps) {
             ) : sub ? (
               <Empty icon="search">
                 <b>No recording called “{dec(sub)}”.</b> It may still be live, or the id is wrong.{" "}
-                <a className="link" href={`${H}/recordings`}>
+                <a
+                  className="ml-auto cursor-pointer rounded-sm py-0.5 text-[13px] font-semibold text-[var(--brand-text)] underline decoration-1 underline-offset-[3px] hover:decoration-2"
+                  href={`${H}/recordings`}
+                >
                   Back to recordings
                 </a>
               </Empty>
@@ -1604,7 +1639,7 @@ const Row = ({ title, about, children }: { title: string; about: string; childre
       <b>{title}</b>
       <p>{about}</p>
     </div>
-    <div className="set-ctl">{children}</div>
+    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
   </div>
 );
 
@@ -1643,7 +1678,11 @@ function BrokerSettings({ say }: PageProps) {
   return (
     <form className="settings" onSubmit={save}>
       <Head title="Settings" sub="Limits and rules that apply to every session opened through the broker." />
-      <Card className="panel" role="region" aria-labelledby="br-limits">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="br-limits"
+      >
         <h2 id="br-limits">Session limits</h2>
         <Row
           title="Longest session"
@@ -1652,7 +1691,7 @@ function BrokerSettings({ say }: PageProps) {
           {pick("maxLen", "Longest session", ["1 hour", "4 hours", "8 hours"])}
         </Row>
         {cut.length > 0 && (
-          <p className="hint prod" role="status">
+          <p className="hint !text-(--warning-text)" role="status">
             Saving this ends {plural(cut.length, "live session")} that already ran longer:{" "}
             {cut.map((x) => `${x.who} on ${x.res}`).join(", ")}.
           </p>
@@ -1664,7 +1703,11 @@ function BrokerSettings({ say }: PageProps) {
           {pick("approval", "A session needs approval", ["Never", "Production only", "Always"])}
         </Row>
       </Card>
-      <Card className="panel" role="region" aria-labelledby="br-rec">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="br-rec"
+      >
         <h2 id="br-rec">Recording</h2>
         <Row
           title="Record every session"
@@ -1681,9 +1724,13 @@ function BrokerSettings({ say }: PageProps) {
           {pick("keep", "Keep recordings for", ["30 days", "90 days", "1 year", "7 years"])}
         </Row>
       </Card>
-      <Card className="panel" role="region" aria-labelledby="br-block">
+      <Card
+        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
+        role="region"
+        aria-labelledby="br-block"
+      >
         <h2 id="br-block">Blocked commands</h2>
-        <p className="muted small">
+        <p className="text-muted-foreground small">
           A command that contains one of these is stopped before it runs, for everyone including admins. Transcript
           lines that match are marked “Blocked: never ran”.
         </p>
@@ -1704,10 +1751,10 @@ function BrokerSettings({ say }: PageProps) {
             </li>
           ))}
           {s.blocked.length === 0 && (
-            <li className="muted">Nothing is blocked. Every command is allowed and recorded.</li>
+            <li className="text-muted-foreground">Nothing is blocked. Every command is allowed and recorded.</li>
           )}
         </ul>
-        <div className="inline-form">
+        <div className="flex flex-wrap items-center gap-2">
           <Input
             aria-label="Command to block"
             placeholder="DROP TABLE"

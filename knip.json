@@ -27,11 +27,6 @@
         "tw-animate-css"
       ]
     },
-    "packages/ui": {
-      "project": [
-        "src/**/*.{ts,tsx}"
-      ]
-    },
     "packages/control-plane-client": {
       "project": [
         "src/**/*.ts"
@@ -65,7 +60,8 @@
       ],
       "ignoreDependencies": [
         "kysely-codegen",
-        "@types/express"
+        "@nestjs/platform-express",
+        "pino-http"
       ]
     },
     "design-system/ui": {

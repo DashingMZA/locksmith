@@ -99,12 +99,20 @@ const ICONS = {
 export type IconName = keyof typeof ICONS;
 export function Icon({ name, className }: { name: IconName; className?: string }) {
   const Glyph = ICONS[name];
-  return <Glyph className={cn("i", className)} aria-hidden="true" />;
+  return (
+    <Glyph
+      className={cn(
+        "size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]",
+        className,
+      )}
+      aria-hidden="true"
+    />
+  );
 }
 
 /** The sidebar mark; `open` turns its outer ring and withdraws the bolts when the vault unlocks. */
 export const Logo = ({ size = 26, open = false }: { size?: number; open?: boolean }) => (
-  <span className="logo">
+  <span className="inline-flex text-(--foreground)">
     <Mark small open={open} size={size} />
   </span>
 );
@@ -200,4 +208,30 @@ export function TabLoader() {
       <Loader />
     </div>
   ) : null;
+}
+
+/** A section heading with a quiet count or action beside it. `inset` lines it up with the overview's list rows. */
+export function SectionHead({
+  children,
+  spaced,
+  inset,
+  top,
+}: {
+  children: ReactNode;
+  spaced?: boolean;
+  inset?: boolean;
+  top?: number;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-baseline gap-2.5 mb-3 [&_h2]:m-0 [&_h2]:text-base [&_h2]:leading-[22px] [&_h2]:font-semibold [&_h2]:tracking-[-0.01em] [&_.n]:text-[13px] [&_.n]:text-muted-foreground",
+        spaced && "mt-8",
+        inset && "mb-1.5 px-2.5",
+      )}
+      style={top === undefined ? undefined : { marginTop: top }}
+    >
+      {children}
+    </div>
+  );
 }

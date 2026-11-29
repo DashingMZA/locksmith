@@ -34,12 +34,12 @@ export function EnvEditor({
     setDraft("");
   };
   return (
-    <Card className="panel form">
+    <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
       <h2>Environments</h2>
-      <p className="muted">{about}</p>
-      <ul className="plain" style={{ margin: "12px 0" }}>
+      <p className="text-muted-foreground">{about}</p>
+      <ul className="my-3 p-0 list-none">
         {envs.map((e, i) => (
-          <li key={e}>
+          <li key={e} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
             {href ? (
               <a className="mono ls-link" href={href(e)}>
                 {e}
@@ -83,7 +83,7 @@ export function EnvEditor({
           </AlertDescription>
         </Alert>
       )}
-      <div className="inline-form">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
