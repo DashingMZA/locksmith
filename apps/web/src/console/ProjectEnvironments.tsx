@@ -8,12 +8,13 @@ import { Card } from "@locksmith-hq/ui/card";
 import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
 import * as seed from "./data";
+import { write } from "./live";
 import { EnvMenu } from "./EnvMenu";
 import { Head, Switch } from "./kit";
 
 const without = (xs: string[], x: string) => xs.filter((v) => v !== x);
 
-export function ProjectEnvironments({ p }: { p: seed.Project }) {
+export function ProjectEnvironments({ p, say }: { p: seed.Project; say: (note: string) => void }) {
   const [, redraw] = useState(0);
   const [gone, setGone] = useState<string | null>(null);
   const [copying, setCopying] = useState<string | null>(null);
@@ -38,21 +39,31 @@ export function ProjectEnvironments({ p }: { p: seed.Project }) {
       setBack(null);
     });
   const remove = (e: string) =>
-    change(() => {
-      p.own = without(p.own, e);
-      if (seed.defaults.envs.includes(e)) p.removed = [...p.removed, e];
-      setGone(null);
-    });
+    write(
+      (r) => r.deleteEnv(p.id, e),
+      () =>
+        change(() => {
+          p.own = without(p.own, e);
+          if (seed.defaults.envs.includes(e)) p.removed = [...p.removed, e];
+          setGone(null);
+        }),
+      say,
+    );
   const add = () => {
     const v = draft
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9-]/g, "-");
     if (v && !p.envs.includes(v))
-      change(() => {
-        p.own = [...p.own, v];
-        p.removed = without(p.removed, v); // a name the organization has, added again, is a new copy
-      });
+      write(
+        (r) => r.createEnv(p.id, v),
+        () =>
+          change(() => {
+            p.own = [...p.own, v];
+            p.removed = without(p.removed, v); // a name the organization has, added again, is a new copy
+          }),
+        say,
+      );
     setDraft("");
   };
 

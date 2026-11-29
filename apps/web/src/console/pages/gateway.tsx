@@ -39,6 +39,7 @@ import {
   useSecrets,
   type Host,
 } from "./gateway-data";
+import { write } from "../live";
 import "../settings.css";
 import "./gateway.css";
 
@@ -480,22 +481,37 @@ function Grants({ say }: PageProps) {
   );
   const count = (f: (r: GrantRow) => boolean) => all.filter(f).length;
 
+  /** Change or (with `null`) revoke one grant, then run `done`. */
   const patch = (
     r: GrantRow,
     f: (g: { agent: string; expires: number | null }) => { agent: string; expires: number | null } | null,
-  ) =>
-    setSecs((ss) =>
-      ss.map((s) =>
-        s.id !== r.secretId
-          ? s
-          : { ...s, grants: s.grants.flatMap((g) => (g.agent !== r.agent ? [g] : [f(g) ?? []].flat())) },
-      ),
+    done: () => void,
+  ) => {
+    const next = f({ agent: r.agent, expires: r.expires });
+    write(
+      (w) => (next ? w.regrant(r.secretId, r.agent, next.expires) : w.revoke(r.secretId, r.agent)),
+      () => {
+        setSecs((ss) =>
+          ss.map((s) =>
+            s.id !== r.secretId
+              ? s
+              : { ...s, grants: s.grants.flatMap((g) => (g.agent !== r.agent ? [g] : [f(g) ?? []].flat())) },
+          ),
+        );
+        done();
+      },
+      say,
     );
-  const revoke = (r: GrantRow) => {
-    patch(r, () => null);
-    setEditing(null);
-    say(`Revoked ${r.agent} from ${r.name} in ${r.project}/${r.env}`);
   };
+  const revoke = (r: GrantRow) =>
+    patch(
+      r,
+      () => null,
+      () => {
+        setEditing(null);
+        say(`Revoked ${r.agent} from ${r.name} in ${r.project}/${r.env}`);
+      },
+    );
   const change = (r: GrantRow) => {
     const secsLeft = EXPIRY[pick]?.[1] ?? null;
     const s = secs.find((x) => x.id === r.secretId);
@@ -506,11 +522,16 @@ function Grants({ say }: PageProps) {
       setNotice(why);
       return;
     }
-    patch(r, (g) => ({ ...g, expires: until(secsLeft) }));
-    setEditing(null);
-    setNotice(null);
-    say(
-      `${r.agent} can use ${r.name} until ${secsLeft === null ? "someone revokes it" : `${EXPIRY[pick]?.[0]} from now`}`,
+    patch(
+      r,
+      (g) => ({ ...g, expires: until(secsLeft) }),
+      () => {
+        setEditing(null);
+        setNotice(null);
+        say(
+          `${r.agent} can use ${r.name} until ${secsLeft === null ? "someone revokes it" : `${EXPIRY[pick]?.[0]} from now`}`,
+        );
+      },
     );
   };
   const give = (e: React.FormEvent<HTMLFormElement>) => {
@@ -524,14 +545,19 @@ function Grants({ say }: PageProps) {
       setNotice(why);
       return;
     }
-    setSecs((ss) =>
-      ss.map((x) =>
-        x.id === s.id ? { ...x, grants: [...x.grants, { agent: addAgent, expires: until(secsLeft) }] } : x,
-      ),
+    const expires = until(secsLeft);
+    write(
+      (w) => w.grant(s.id, addAgent, expires),
+      () => {
+        setSecs((ss) =>
+          ss.map((x) => (x.id === s.id ? { ...x, grants: [...x.grants, { agent: addAgent, expires }] } : x)),
+        );
+        setAdding(false);
+        setNotice(null);
+        say(`${addAgent} can now use ${s.name} through the gateway`);
+      },
+      say,
     );
-    setAdding(false);
-    setNotice(null);
-    say(`${addAgent} can now use ${s.name} through the gateway`);
   };
   const defaultExpiry = Math.max(
     0,
