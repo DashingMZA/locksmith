@@ -98,7 +98,7 @@ export const remote = {
   async deleteProject(project: string) {
     await api!.deleteProject(id("project", project));
     ids.project.delete(project);
-    for (const k of [...ids.env.keys()]) if (k.startsWith(`${project}/`)) ids.env.delete(k);
+    for (const k of ids.env.keys()) if (k.startsWith(`${project}/`)) ids.env.delete(k);
   },
   /** Appends the next page of older audit events to the list. */
   async olderEvents() {
