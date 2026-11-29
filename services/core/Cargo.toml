@@ -20,8 +20,8 @@ path = "src/main.rs"
 [dependencies]
 axum = "0.8.9"
 tower = { version = "0.5", features = ["util"] }
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
-tracing = "0.1"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tracing = { workspace = true }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tracing-log = "0.2.0"
 secrecy = "0.10"
@@ -33,9 +33,9 @@ opentelemetry_sdk = "0.33.1"
 tracing-opentelemetry = "0.34.0"
 opentelemetry-appender-tracing = "0.33.1"
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "logs"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-uuid = { version = "1.29", features = ["serde"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true, features = ["serde"] }
 # The ledger's allow-listed event types (the core turns request strings into these).
 ls-envelope = { path = "../../crates/ls-envelope" }
 base64 = "0.22"
