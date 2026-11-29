@@ -4,7 +4,7 @@ import { cn } from "cn";
 // The Locksmith mark: a round vault dial. Outer ring in six segments, six bolts thrown out through its gaps,
 // a keyhole hub. The bolts are in the brand colour; the ring and hub take the text colour. `open` turns the
 // ring 30 degrees and withdraws the bolts. `small` is the bolder cut for
-// 16-42px. Geometry matches packages/ui/brand/gen.py.
+// 16-42px. Geometry matches docs/brand/gen.py.
 const C = 60;
 
 function ring(r: number, n: number, gap: number, off: number) {
