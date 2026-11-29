@@ -15,7 +15,7 @@ workspace = true
 sqlx-core = { version = "0.9.0", default-features = false, features = ["_rt-tokio", "migrate"] }
 sqlx-postgres = { version = "0.9.0", default-features = false, features = ["migrate"] }
 testcontainers = { workspace = true }
-tokio = { version = "1.54", features = ["time"] }
+tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
