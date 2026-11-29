@@ -20,9 +20,9 @@ ls-tenant-lint = { path = "../ls-tenant-lint" }
 # `_rt-tokio` is what the facade's `runtime-tokio` feature enables.
 sqlx-core = { version = "0.9.0", default-features = false, features = ["_rt-tokio", "migrate", "uuid"] }
 sqlx-postgres = { version = "0.9.0", default-features = false, features = ["migrate", "uuid"] }
-uuid = { version = "1.29", features = ["v4", "v7"] }
+uuid = { workspace = true, features = ["v4", "v7"] }
 
 [dev-dependencies]
-tokio = { version = "1.54", features = ["rt", "macros"] }
+tokio = { workspace = true, features = ["rt", "macros"] }
 proptest = { workspace = true }
 hex = "0.4"
