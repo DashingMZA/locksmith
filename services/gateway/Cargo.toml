@@ -22,13 +22,13 @@ path = "src/main.rs"
 # handle and readiness. The gateway has no copy of them.
 ls-control-plane = { path = "../control-plane" }
 axum = "0.8.9"
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
-tracing = "0.1"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
+tracing = { workspace = true }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 secrecy = "0.10"
-serde = { version = "1", features = ["derive"] }
+serde = { workspace = true }
 toml = "1.2"
-uuid = { version = "1.29", features = ["serde", "v4"] }
+uuid = { workspace = true, features = ["serde", "v4"] }
 url = "2"
 # S3 task 3: decrypt (envelope + OpenBao transit), redaction and the network guard, reused as
 # libraries (design decision 1).
@@ -40,7 +40,7 @@ ls-http = { path = "../../crates/ls-http" }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream"] }
 base64 = "0.22.1"
 bytes = "1.12.1"
-serde_json = "1"
+serde_json = { workspace = true }
 zeroize = "1.9.1"
 # S4 task 2.1: agent tokens verified through the control plane's JWKS. Same jsonwebtoken build as
 # the control plane (RustCrypto backend, no C build); claims and validation come from
@@ -53,7 +53,7 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 # M1 task 3.1: the agent MCP server (`/mcp`), same rmcp pin and features as the hub.
 ls-mcp-server = { path = "../../crates/ls-mcp-server" }
-rmcp = { version = "=3.11.0", default-features = false, features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "=3.12.0", default-features = false, features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }
 # M1 task 3.3: short-lived credentials are random tokens (OS RNG) kept only as SHA-256 hashes.
 # Same versions the workspace already uses (ls-crypto, ls-envelope, ls-audit).
 getrandom = "0.2"

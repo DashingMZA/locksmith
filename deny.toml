@@ -3,11 +3,13 @@ yanked = "deny"
 # astral-tokio-tar is only reached through testcontainers (a dev-dependency of
 # ls-control-plane, used to start a throwaway Postgres in tests). It is flagged
 # unmaintained, not vulnerable, and never ships in a release binary.
-# Revisit when testcontainers moves off it.
+# Rechecked 2026-11-27: still reached with testcontainers 0.28.0 (astral-tokio-tar 0.6.4), no
+# in-range update clears it. Revisit when testcontainers moves off it.
 #
 # chrono comes in through oauth2 (smith login --user, device grant; T1 6.3). Flagged
 # unmaintained (RUSTSEC-2026-0543), not vulnerable; oauth2 uses it for device-code expiry
-# arithmetic only. Revisit when oauth2 moves off it.
+# arithmetic only. Rechecked 2026-11-27: still reached with oauth2 5.0.0 (chrono 0.4.45), no
+# in-range update clears it. Revisit when oauth2 moves off it.
 ignore = ["RUSTSEC-2026-0440", "RUSTSEC-2026-0543"]
 
 [licenses]
@@ -38,9 +40,9 @@ deny = [
   { crate = "ls-control-plane", wrappers = ["ls-gateway"] },
   # ls-gateway is AGPL-3.0 and also a library: no crate may depend on it (the wrapper name matches no crate).
   { crate = "ls-gateway", wrappers = ["no-crate-may-depend-on-ls-gateway"] },
-  # ee/ is source-available under the Locksmith Enterprise License: no open-source crate may depend
-  # on it. Core asks the ls-entitlements trait; an enterprise build injects the ee implementation.
-  { crate = "ls-ee-license", wrappers = ["no-core-crate-may-depend-on-ee"] },
+  # Paid code is not in this repository. Core asks the ls-entitlements trait; a private build injects its own
+  # implementation. If the private licence crate ever shows up in this graph, it was added by mistake.
+  { crate = "ls-ee-license", wrappers = ["no-crate-here-may-depend-on-paid-code"] },
 ]
 
 [sources]
@@ -64,7 +66,3 @@ allow = ["AGPL-3.0-only"]
 name = "ls-core-service"
 allow = ["AGPL-3.0-only"]
 
-# Source-available (ee/LICENSE), not open source. Only crates under ee/ may carry it.
-[[licenses.exceptions]]
-name = "ls-ee-license"
-allow = ["LicenseRef-Locksmith-EE"]

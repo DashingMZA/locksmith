@@ -88,10 +88,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
             .fetch_all(&mut admin)
             .await
             .unwrap();
-    assert_eq!(
-        applied,
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
-    );
+    assert_eq!(applied, (1..=26).collect::<Vec<i64>>());
 
     // Restart: once the roles exist, locksmith_owner itself can run the (no-op) migrations.
     migrate::run(pg.options("locksmith_owner", OWNER_PASSWORD))
@@ -101,7 +98,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
         .fetch_one(&mut admin)
         .await
         .unwrap();
-    assert_eq!(count, 17);
+    assert_eq!(count, 26);
 
     let tables: Vec<(String, String, bool, bool)> = sql::query_as(
         "SELECT c.relname::text, pg_get_userbyid(c.relowner)::text, c.relrowsecurity, c.relforcerowsecurity
@@ -118,17 +115,31 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
         [
             "agent_budget_usage",
             "agent_grants",
+            "agent_sessions",
             "agents",
             "audit_checkpoint_jobs",
             "audit_checkpoints",
             "audit_events",
             "audit_heads",
+            "audit_stream_cursor",
+            "audit_stream_destinations",
             "audit_verify_runs",
             "environments",
             "gateway_audit",
             "gateway_bindings",
+            "invites",
             "mcp_clients",
             "mcp_tool_settings",
+            "memberships",
+            "notification_cursors",
+            "notification_deliveries",
+            "notification_rules",
+            "notifications",
+            "oauth_connection_grants",
+            "oauth_connections",
+            "oauth_flows",
+            "oauth_providers",
+            "oauth_token_material",
             "orgs",
             "projects",
             "secret_versions",
@@ -147,7 +158,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
     .fetch_one(&mut admin)
     .await
     .unwrap();
-    assert_eq!(policies, 19);
+    assert_eq!(policies, 33);
 
     let value_like: Vec<String> = sql::query_scalar(
         "SELECT table_name || '.' || column_name FROM information_schema.columns
@@ -157,10 +168,14 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
     .fetch_all(&mut admin)
     .await
     .unwrap();
-    // Only S2's envelope ciphertext (design decision 6) is allowed; never a plaintext column.
+    // Only envelope ciphertext is allowed (S2 decision 6; C1 `oauth_token_material`, sealed token
+    // sets readable by the gateway role alone); never a plaintext column.
     assert_eq!(
         value_like,
-        ["secret_versions.ciphertext"],
+        [
+            "secret_versions.ciphertext",
+            "oauth_token_material.ciphertext"
+        ],
         "value-like columns: {value_like:?}"
     );
     let version_cols: Vec<(String, String)> = sql::query_as(

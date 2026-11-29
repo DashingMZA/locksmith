@@ -48,7 +48,7 @@ pub enum Glyph {
 }
 
 impl Glyph {
-    /// 36 px (@2x of the 18 px grid in packages/ui/brand/tray-*.svg); the menu bar draws it at 18 pt.
+    /// 36 px (@2x of the 18 px grid in icons/source/tray-*.svg); the menu bar draws it at 18 pt.
     fn png(self) -> &'static [u8] {
         match self {
             Glyph::Locked => include_bytes!("../icons/tray/locked@2x.png"),
@@ -156,8 +156,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     let mut shown = glyph(&status);
     let tray = TrayIconBuilder::with_id("main")
         .tooltip("Locksmith")
-        .icon(shown.image()?)
-        .icon_as_template(true)
+        .icon_templated(shown.image()?)
         .menu(&build_menu(&handle, &model(&status, now()))?)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
@@ -170,8 +169,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             let g = glyph(&status);
             if g != shown {
                 if let Ok(img) = g.image() {
-                    let _ = tray.set_icon(Some(img));
-                    let _ = tray.set_icon_as_template(true);
+                    let _ = tray.set_icon_templated(Some(img));
                 }
                 shown = g;
             }

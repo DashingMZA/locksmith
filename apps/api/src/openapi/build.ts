@@ -73,11 +73,11 @@ export function buildOperations(routes: RouteDef[]): Map<string, Operation> {
 type Doc = { paths: Record<string, Record<string, unknown>> };
 
 /**
- * The OpenAPI document for the routes whose path the frozen Rust document does not own (NC-1): sorted
- * keys, so the committed `openapi.nest.json` only changes when a route does.
+ * The OpenAPI document for the operations the frozen Rust document does not have (NC-1), which may be a new
+ * method on a path it does have: sorted keys, so the committed `openapi.nest.json` only changes when a route does.
  */
 export function buildNestDocument(routes: RouteDef[], frozen: Doc): unknown {
-  const own = routes.filter((r) => !(r.path in frozen.paths));
+  const own = routes.filter((r) => !(r.method.toLowerCase() in (frozen.paths[r.path] ?? {})));
   const paths: Record<string, Record<string, unknown>> = {};
   for (const [key, op] of buildOperations(own)) {
     const [method, path] = [key.slice(0, key.indexOf(" ")), key.slice(key.indexOf(" ") + 1)];

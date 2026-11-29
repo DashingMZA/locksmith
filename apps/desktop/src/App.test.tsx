@@ -69,12 +69,19 @@ const go = (name: string) => userEvent.click(screen.getByRole("button", { name }
 /** Sidebar items carry a count after the label, e.g. "Tokens 1". */
 const nav = (tab: string) =>
   userEvent.click(
-    within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: new RegExp(`^${tab}\\b`) }),
+    within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", {
+      name: new RegExp(`^${tab}(?![A-Za-z])`),
+    }),
   );
+/** Opens a kit Select by its label and picks the option with this text. */
+const choose = async (label: string, option: string) => {
+  await userEvent.click(screen.getByRole("combobox", { name: label }));
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+};
 
 test("overview lists sessions, revoke and revoke all", async () => {
   const { container } = render(<App />);
-  expect(await screen.findByText("claude", { selector: ".who-name" })).toBeInTheDocument();
+  expect(await screen.findByText("claude", { selector: "[data-slot=who-name]" })).toBeInTheDocument();
   expect(screen.getByRole("banner", { name: "Vault" })).toHaveTextContent("Unlocked1 session");
   await go("Revoke claude session L1");
   // The card is struck through first, then the revoke goes out.
@@ -106,7 +113,7 @@ test("keys: defaults to the live session's project and names the sessions that c
     leases: [{ ...lease, project: "acme", env: "staging", scopes: ["run"] }],
   });
   render(<App />);
-  await screen.findByText("claude", { selector: ".who-name" });
+  await screen.findByText("claude", { selector: "[data-slot=who-name]" });
   await nav("Keys");
   await waitFor(() => expect(m.keyNames).toHaveBeenCalledWith("acme", "staging"));
   expect(await screen.findByText(/Usable now by/)).toHaveTextContent("L1 (claude)");
@@ -165,7 +172,7 @@ test("audit: BROKEN shows seq", async () => {
 test("errors show the message", async () => {
   m.revoke.mockRejectedValue({ code: "Locked", message: "vault is locked" });
   render(<App />);
-  await screen.findByText("claude", { selector: ".who-name" });
+  await screen.findByText("claude", { selector: "[data-slot=who-name]" });
   await go("Revoke claude session L1");
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("vault is locked"));
 });
@@ -186,7 +193,7 @@ test("the agent is the basename of the command's first word", async () => {
 
 test("ended sessions appear only when the daemon returns them", async () => {
   render(<App />);
-  await screen.findByText("claude", { selector: ".who-name" });
+  await screen.findByText("claude", { selector: "[data-slot=who-name]" });
   expect(screen.queryByText("Recently ended")).toBeNull();
   m.status.mockResolvedValue({
     locked: false,
@@ -202,9 +209,9 @@ test("ended sessions appear only when the daemon returns them", async () => {
     `revoked ${hhmm}`,
   );
   // No REVOKE event for L9 in the loaded ledger: plain "revoked".
-  expect(screen.getByRole("listitem", { name: "claude session L9, revoked" }).querySelector(".end")).toHaveTextContent(
-    /^revoked$/,
-  );
+  expect(
+    screen.getByRole("listitem", { name: "claude session L9, revoked" }).querySelector('[data-slot="end"]'),
+  ).toHaveTextContent(/^revoked$/);
 });
 
 test("activity reads as a log: sentence-case labels, blocked rows marked, full target in a tooltip", async () => {
@@ -217,7 +224,7 @@ test("activity reads as a log: sentence-case labels, blocked rows marked, full t
   render(<App />);
   const used = (await screen.findByText("Key used")).closest("li")!;
   expect(used).toHaveAttribute("data-kind", "allowed");
-  expect(used.querySelector(".tgt")).toHaveAttribute("title", "acme/dev/KEY http:api.x.com");
+  expect(used.querySelector('[data-slot="tgt"]')).toHaveAttribute("title", "acme/dev/KEY http:api.x.com");
   expect(used).toHaveTextContent("claude L1");
   expect(screen.getByText("Blocked hook").closest("li")).toHaveAttribute("data-kind", "blocked");
   expect(screen.getByText("Revoked").closest("li")).toHaveAttribute("data-kind", "revoked");
@@ -249,7 +256,7 @@ test("vault header states the vault, offers one primary action and turns the sid
   const { container } = render(<App />);
   const vault = await screen.findByRole("banner", { name: "Vault" });
   await waitFor(() => expect(vault).toHaveTextContent("Unlocked"));
-  const dial = () => container.querySelector(".logo .vault-mark")!;
+  const dial = () => container.querySelector('[data-slot="logo"] [data-slot="mark"]')!;
   expect(dial()).toHaveAttribute("data-open", "true");
   expect(screen.queryByRole("switch")).toBeNull();
   await go("Lock vault");
@@ -304,7 +311,7 @@ test("sessions: tab count, source, host, badges, reported model, unknown source,
   });
   render(<App />);
   expect(
-    await within(screen.getByRole("navigation", { name: "Main" })).findByRole("button", { name: "Sessions 3" }),
+    await within(screen.getByRole("navigation", { name: "Main" })).findByRole("button", { name: /^Sessions\s*3$/ }),
   ).toBeInTheDocument();
   await nav("Sessions");
   const a1 = (await screen.findByRole("button", { name: "Claude Code session A1" })).closest("li")!;
@@ -319,7 +326,7 @@ test("sessions: tab count, source, host, badges, reported model, unknown source,
   expect(h1).not.toHaveTextContent("reported");
   expect(screen.getAllByText(/Source and host are hints/)).toHaveLength(1);
   expect(
-    within(screen.getByRole("list", { name: "Ended sessions" })).getByText("revoked", { selector: ".left" }),
+    within(screen.getByRole("list", { name: "Ended sessions" })).getByText("revoked", { selector: "[data-slot=left]" }),
   ).toBeInTheDocument();
   await userEvent.click(within(a1).getByRole("button", { name: "Claude Code session A1" }));
   expect(within(a1).getByText("/bin/claude · pid 1")).toBeInTheDocument();
@@ -457,11 +464,10 @@ test("org audit: outcome filter narrows to denied and redaction_failed events", 
   render(<App />);
   await nav("Org audit");
   expect(await screen.findByText("agent.created")).toBeInTheDocument();
-  const sel = screen.getByRole("combobox", { name: "Outcome filter" });
-  await userEvent.selectOptions(sel, "denied");
+  await choose("Outcome filter", "Denied");
   expect(screen.getByText("relay.denied")).toBeInTheDocument();
   expect(screen.queryByText("agent.created")).toBeNull();
-  await userEvent.selectOptions(sel, "redaction_failed");
+  await choose("Outcome filter", "Redaction failed");
   expect(screen.getByText("relay.outcome")).toBeInTheDocument();
   expect(screen.queryByText("relay.denied")).toBeNull();
 });
@@ -699,7 +705,7 @@ test("workload identities: list, prefix warning, create, delete with confirm, no
   });
   expect(JSON.stringify(sent)).not.toMatch(/token|secret|password/i);
 
-  await userEvent.selectOptions(screen.getByLabelText("Issuer preset"), "kubernetes");
+  await choose("Issuer preset", "Kubernetes");
   await userEvent.type(screen.getByLabelText("Policy name"), "k1");
   await userEvent.type(screen.getByLabelText("Agent id"), "a1");
   await userEvent.type(screen.getByLabelText("Audience"), "https://cp.example");

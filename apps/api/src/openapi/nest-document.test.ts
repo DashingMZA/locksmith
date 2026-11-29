@@ -31,8 +31,12 @@ describe("openapi.nest.json", () => {
       responses: { 200: z.object({ id: z.string() }), 404: null },
     });
     const owned = defineRoute({ method: "GET", path: "/healthz", responses: { 200: null } });
-    const doc = buildNestDocument([fixture, owned], frozen) as { paths: Record<string, unknown> };
+    const doc = buildNestDocument([fixture, owned], frozen) as { paths: Record<string, object> };
     expect(Object.keys(doc.paths)).toEqual(["/v1/fixture/{id}"]);
+    // A method the frozen document lacks on a path it has is Nest-only too.
+    const added = defineRoute({ method: "DELETE", path: "/healthz", responses: { 204: null } });
+    const two = buildNestDocument([owned, added], frozen) as { paths: Record<string, object> };
+    expect(Object.keys(two.paths["/healthz"]!)).toEqual(["delete"]);
     expect(serialiseDocument(doc)).toBe(serialiseDocument(buildNestDocument([owned, fixture], frozen)));
   });
 });

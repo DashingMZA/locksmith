@@ -6,20 +6,11 @@
       "project": []
     },
     "apps/web": {
-      "entry": [
-        "src/mockup/main.tsx",
-        "src/**/*.test.{ts,tsx}"
-      ],
       "project": [
         "src/**/*.{ts,tsx}"
       ]
     },
     "apps/desktop": {
-      "project": [
-        "src/**/*.{ts,tsx}"
-      ]
-    },
-    "packages/ui": {
       "project": [
         "src/**/*.{ts,tsx}"
       ]
@@ -56,9 +47,62 @@
         "src/db/types.ts"
       ],
       "ignoreDependencies": [
-        "kysely-codegen",
-        "@types/express"
+        "kysely-codegen"
+      ]
+    },
+    "design-system/ui": {
+      "entry": [
+        "src/*/index.tsx",
+        "src/**/*.test.ts",
+        "*.test.mjs"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "*.mjs"
+      ],
+      "ignoreDependencies": [
+        "tailwindcss",
+        "tw-animate-css"
+      ]
+    },
+    "design-system/docs": {
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "*.mjs"
+      ],
+      "entry": [
+        "src/**/*.test.tsx"
+      ]
+    },
+    "design-system/mcp": {
+      "entry": [
+        "*.test.mjs"
+      ],
+      "project": [
+        "*.mjs"
       ]
     }
+  },
+  "ignoreIssues": {
+    "apps/web/src/console/paid.ts": [
+      "exports",
+      "types"
+    ],
+    "apps/web/src/console/data.ts": [
+      "exports",
+      "types"
+    ],
+    "apps/web/src/console/pages/access-store.ts": [
+      "exports",
+      "types"
+    ],
+    "apps/web/src/console/pages/lifecycleStore.ts": [
+      "exports",
+      "types"
+    ],
+    "apps/web/src/console/pages/platformNotify.tsx": [
+      "exports",
+      "types"
+    ]
   }
 }
