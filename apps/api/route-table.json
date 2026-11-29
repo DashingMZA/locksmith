@@ -259,22 +259,22 @@
     {
       "method": "GET",
       "path": "/v1/workload-identities",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "POST",
       "path": "/v1/workload-identities",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "DELETE",
       "path": "/v1/workload-identities/{id}",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "GET",
       "path": "/v1/workload-identities/{id}",
-      "owner": "rust"
+      "owner": "nest"
     },
     {
       "method": "POST",

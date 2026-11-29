@@ -115,9 +115,8 @@ const projectRoutes: RouteDef[] = [
 routes.push(...projectRoutes);
 
 /**
- * Workload identity routes (task 6.5 slice). NOT yet in `routes`: the route table still marks them `rust` until
- * a contract diff against the Rust service has been run. Their shape is held to the frozen openapi.json by
- * `workload-identities.contract.test.ts`. On the flip, push them onto `routes` and mark the four paths `nest`.
+ * Workload identity routes (task 6.5): owned by nest in the route table; their shape is held to the frozen
+ * openapi.json by `workload-identities.contract.test.ts`.
  */
 export const workloadIdentityRoutes: RouteDef[] = [
   defineRoute({
@@ -208,3 +207,4 @@ export const secretRoutes: RouteDef[] = [
   }),
 ];
 routes.push(...secretRoutes);
+routes.push(...workloadIdentityRoutes);
