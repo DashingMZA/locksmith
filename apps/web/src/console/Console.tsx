@@ -22,6 +22,7 @@ import { Bell } from "lucide-react";
 import { Icon, Logo, SectionHead, TabBusy, TabLoader, type IconName } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
+import { signOut } from "./auth";
 import { write } from "./live";
 import { paid } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
@@ -295,7 +296,7 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
       <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Sign out</h2>
         <p className="text-muted-foreground">Ends this browser's session. Agents and their grants are not affected.</p>
-        <Button variant="outline" type="button" style={{ marginTop: 12 }}>
+        <Button variant="outline" type="button" style={{ marginTop: 12 }} onClick={signOut}>
           Sign out
         </Button>
       </Card>
@@ -689,7 +690,7 @@ export function Console() {
                       User settings
                     </a>
                     <AppearanceSeg value={appearance} set={setAppearance} />
-                    <Button variant="ghost" type="button">
+                    <Button variant="ghost" type="button" onClick={signOut}>
                       <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                         <Icon name="power" />
                       </span>

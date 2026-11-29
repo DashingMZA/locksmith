@@ -95,7 +95,8 @@ export function write<T>(
   call(remote).then(local, (e: unknown) => fail(e instanceof Error ? e.message : String(e)));
 }
 
-export async function load(client: Client, orgId: string): Promise<void> {
+/** `orgId` is "current" for a signed-in person: the control plane takes the organization from the token. */
+export async function load(client: Client, orgId: string, viewer?: { name: string; email: string }): Promise<void> {
   const api = client;
   const [org, projects, agents, audit, tools, clients] = await Promise.all([
     api.getOrg(orgId),
@@ -171,8 +172,9 @@ export async function load(client: Client, orgId: string): Promise<void> {
     })),
   );
   put(seed.workspaces, [{ name: org.name, org: true, sub: org.region }]);
-  // shortcut: with the dev org header there is no signed-in user, so the one member is a placeholder for the viewer.
-  put(seed.members, [{ name: "You", email: "", role: "Owner", team: "", seen: NOW }]);
+  // shortcut: the API has no members route, so the one member is the viewer (a placeholder with the dev org
+  // header, which names no person), and the role shown is not read from anywhere.
+  put(seed.members, [{ name: viewer?.name || "You", email: viewer?.email ?? "", role: "Owner", team: "", seen: NOW }]);
   put(seed.sessions, []);
   put(seed.shares, []);
   put(seed.connections, []);
