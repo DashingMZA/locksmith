@@ -113,7 +113,7 @@ pub async fn get_current(
     State(state): State<AppState>,
     org: OrgBinding,
 ) -> Result<Json<Org>, ApiError> {
-    Ok(Json(load(&state, org.org_id).await?))
+    Ok(Json(load(&state, org).await?))
 }
 
 /// `GET /v1/orgs/{org_id}`: only the bound org exists as far as a request can tell.
@@ -138,14 +138,16 @@ pub async fn get_one(
     if org_id != org.org_id {
         return Err(ApiError::not_found());
     }
-    Ok(Json(load(&state, org_id).await?))
+    Ok(Json(load(&state, org).await?))
 }
 
 /// The bound org's row, read inside its own tenant transaction.
-async fn load(state: &AppState, org_id: Uuid) -> Result<Org, ApiError> {
+async fn load(state: &AppState, scope: impl Into<crate::db::Scope>) -> Result<Org, ApiError> {
+    let scope = scope.into();
+    let org_id = scope.org_id;
     state
         .db()
-        .with_org(org_id, move |c| {
+        .with_org(scope, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!("SELECT ", cols!(), " FROM orgs WHERE id = $1"))
                     .bind(org_id)

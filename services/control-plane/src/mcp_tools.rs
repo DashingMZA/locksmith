@@ -193,6 +193,7 @@ async fn org_of(state: &AppState, principal: &McpPrincipal) -> Result<OrgBinding
     Ok(OrgBinding {
         org_id: user.org_id,
         role: None,
+        member: None,
     })
 }
 
@@ -386,11 +387,12 @@ async fn revoke_grant(
     let org = OrgBinding {
         org_id: user.org_id,
         role: None,
+        member: None,
     };
     let grant_id = a.grant_id;
     let agent_id = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query("SELECT agent_id FROM agent_grants WHERE id = $1")
                     .bind(grant_id)
@@ -454,7 +456,7 @@ pub async fn record_client(
     let name = client_name.to_owned();
     state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 mcp_store::upsert_client(c, org.org_id, "hub", &client_id, &who, &name).await?;
                 Ok::<_, ApiError>(())

@@ -249,10 +249,9 @@ pub async fn list(
     State(state): State<AppState>,
     org: OrgBinding,
 ) -> Result<Json<BindingList>, ApiError> {
-    let org_id = org.org_id;
     let (stored, actions) = state
         .db()
-        .with_org(org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query("SELECT items::text AS items FROM gateway_bindings")
                     .fetch_optional(&mut *c)

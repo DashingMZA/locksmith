@@ -92,7 +92,7 @@ pub async fn create(
     validate_description(&input.description)?;
     let secret = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 exists_or_404(
                     c,
@@ -149,7 +149,7 @@ pub async fn get_one(
 ) -> Result<Json<Secret>, ApiError> {
     let row = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "SELECT project_id, environment_id, ",
@@ -191,7 +191,7 @@ pub async fn list(
     let page: Page = params.resolve()?;
     let rows = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 exists_or_404(
                     c,
@@ -245,7 +245,7 @@ pub async fn patch(
     input.validate()?;
     let row = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "UPDATE secrets SET name = COALESCE($4, name), \
@@ -289,7 +289,7 @@ pub async fn delete(
 ) -> Result<StatusCode, ApiError> {
     let status = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let n = sql::query(
                     "DELETE FROM secrets WHERE id = $1 AND project_id = $2 AND environment_id = $3",

@@ -851,6 +851,64 @@ async fn org_header_member_acts_in_the_team_org_and_no_header_is_the_personal_or
     assert_eq!(send(&app, "/whoami", Some(&t.bob), &[]).await.1, t.bob_org);
 }
 
+/// Design decision 2: the membership is validated in the transaction that binds the org. A binding
+/// taken while bob was a member is refused by the next tenant transaction once he is removed,
+/// before any of the handler's statements run, with the same `404` as an org that does not exist.
+#[tokio::test]
+async fn a_tenant_transaction_checks_the_membership_again() {
+    use axum::response::IntoResponse as _;
+    use ls_control_plane::db::{NotAMember, Scope, sql};
+    use ls_control_plane::problem::ApiError;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    let key = TestKey::new("k1", 1);
+    let issuer = Issuer::start_db(&[&key]).await;
+    let app = issuer.app(false);
+    let t = team(&issuer, &key, &app).await;
+    let pg = issuer.pg.as_ref().unwrap();
+    let db = pg.app_db(Default::default());
+    let team_id: uuid::Uuid = t.team.parse().unwrap();
+    let bob = Scope {
+        org_id: team_id,
+        member: Some(t.bob_id),
+    };
+    static RAN: AtomicU32 = AtomicU32::new(0);
+    let members = |scope: Scope| {
+        db.with_org(scope, |c| {
+            Box::pin(async move {
+                RAN.fetch_add(1, Ordering::SeqCst);
+                sql::query_scalar::<_, i64>("SELECT count(*) FROM memberships")
+                    .fetch_one(c)
+                    .await
+            })
+        })
+    };
+
+    // A member: the transaction runs and sees the team's two memberships, not his other orgs'.
+    assert_eq!(members(bob).await.unwrap(), 2);
+    assert_eq!(RAN.load(Ordering::SeqCst), 1);
+
+    let mut c = pg.admin().await;
+    sql::query("DELETE FROM memberships WHERE org_id = $1 AND user_id = $2")
+        .bind(team_id)
+        .bind(t.bob_id)
+        .execute(&mut c)
+        .await
+        .unwrap();
+
+    // Removed: the same binding is refused, and the closure never runs.
+    let err = members(bob).await.unwrap_err();
+    assert!(matches!(&err, sql::Error::Configuration(e) if e.is::<NotAMember>()));
+    assert_eq!(RAN.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        ApiError::from(err).into_response().status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // A scope with nobody to check (the personal org, the dev header, a service) is unchanged.
+    assert_eq!(members(Scope::from(team_id)).await.unwrap(), 1);
+}
+
 #[tokio::test]
 async fn org_header_non_member_unknown_and_malformed_get_the_same_404() {
     let key = TestKey::new("k1", 1);

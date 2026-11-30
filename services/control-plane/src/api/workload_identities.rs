@@ -176,7 +176,7 @@ pub async fn create(
     let (name, agent_id, id) = (input.name, input.agent_id, Uuid::now_v7());
     let created_row = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 exists_or_404(
                     &mut *c,
@@ -239,7 +239,7 @@ pub async fn list(
     let page: Page = params.resolve()?;
     let rows = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let rows = sql::query(concat!(
                     "SELECT ",
@@ -278,7 +278,7 @@ pub async fn get_one(
 ) -> Result<Json<WorkloadIdentity>, ApiError> {
     let out = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "SELECT ",
@@ -316,7 +316,7 @@ pub async fn delete(
 ) -> Result<axum::http::StatusCode, ApiError> {
     let status = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row =
                     sql::query("DELETE FROM workload_identities WHERE id = $1 RETURNING agent_id")

@@ -58,6 +58,19 @@ pub struct OrgBinding {
     /// The signed-in person's role in the org, read on this request. `None` with the dev header
     /// (it names no person) and for a person with no membership row in their personal org.
     pub role: Option<OrgRole>,
+    /// The signed-in person, when they chose this org with [`ORG_HEADER`]: every tenant
+    /// transaction of the request then checks their membership again (see [`crate::db::Scope`]).
+    /// `None` for the personal org, which needs no membership, and with the dev header.
+    pub member: Option<Uuid>,
+}
+
+impl From<OrgBinding> for crate::db::Scope {
+    fn from(org: OrgBinding) -> Self {
+        Self {
+            org_id: org.org_id,
+            member: org.member,
+        }
+    }
 }
 
 /// The org named by [`ORG_HEADER`]: `None` when the header is absent, `404` when it is sent more
@@ -109,7 +122,14 @@ impl FromRequestParts<AppState> for OrgBinding {
                 return Err(ApiError::not_found());
             }
             tracing::Span::current().record("org.id", tracing::field::display(org_id));
-            return Ok(Self { org_id, role });
+            // This first check answers early and reads the role; each tenant transaction of
+            // the request repeats it, so a removal in between cannot slip through.
+            let member = (org_id != user.org_id).then_some(user.user_id);
+            return Ok(Self {
+                org_id,
+                role,
+                member,
+            });
         }
         if !state.dev_auth() {
             return Err(ApiError::unauthenticated());
@@ -124,7 +144,11 @@ impl FromRequestParts<AppState> for OrgBinding {
             .and_then(|s| Uuid::parse_str(s.trim()).ok())
             .ok_or_else(ApiError::unauthenticated)?;
         tracing::Span::current().record("org.id", tracing::field::display(org_id));
-        Ok(Self { org_id, role: None })
+        Ok(Self {
+            org_id,
+            role: None,
+            member: None,
+        })
     }
 }
 
