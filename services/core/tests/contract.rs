@@ -110,14 +110,16 @@ fn good_body(path: &str) -> Option<Value> {
         "/v1/enrollment-secrets/verify" => {
             json!({"enrollment_secret": "lse_nope", "enrollment_hash": null})
         }
+        "/v1/invite-tokens/mint" => json!({}),
+        "/v1/invite-tokens/hash" => json!({"token": "A".repeat(43)}),
         // verify and unwrap need a prior response; see `chained_operations_match_the_contract`.
         _ => return None,
     })
 }
 
 #[test]
-fn the_contract_has_the_ten_operations() {
-    assert_eq!(operations().len(), 10);
+fn the_contract_has_the_twelve_operations() {
+    assert_eq!(operations().len(), 12);
 }
 
 #[tokio::test]
@@ -136,6 +138,10 @@ async fn every_operation_rejects_a_missing_or_wrong_token_with_401() {
 async fn every_operation_rejects_bad_input_with_400() {
     for (path, id) in operations() {
         for body in [json!({}), json!({"unexpected": 1}), json!([])] {
+            // Minting an invite token takes no input: an empty object is its valid body.
+            if path == "/v1/invite-tokens/mint" && body == json!({}) {
+                continue;
+            }
             let (st, v) = post(&path, Some(BEARER), body.clone()).await;
             assert_eq!(st, StatusCode::BAD_REQUEST, "{id} with {body}");
             assert_matches_contract(&path, 400, &v);
@@ -205,6 +211,18 @@ async fn chained_operations_match_the_contract() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_matches_contract("/v1/enrollment-secrets/generate", 200, &generated);
+    let (st, invite) = call("/v1/invite-tokens/mint", json!({})).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_matches_contract("/v1/invite-tokens/mint", 200, &invite);
+    let (st, v) = call("/v1/invite-tokens/hash", json!({"token": invite["token"]})).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["token_hash"], invite["token_hash"]);
+    let (_, other) = call("/v1/invite-tokens/mint", json!({})).await;
+    assert_ne!(other["token"], invite["token"]);
+    let (st, v) = call("/v1/invite-tokens/hash", json!({"token": "not a token"})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(!v.to_string().contains("not a token"));
+
     for hash in [generated["enrollment_hash"].clone(), Value::Null] {
         let (st, v) = call(
             "/v1/enrollment-secrets/verify",

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, bindingDetails, createClient } from "./index";
-import { bindingSummaries } from "./fixtures";
+import { bindingSummaries, forbidden, inviteCreated, lastOwner, members, notFound, pendingInvite } from "./fixtures";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -35,6 +35,42 @@ describe("console client", () => {
       "http://x/v1/orgs/current/members",
       "http://x/v1/orgs/current/members?cursor=c2",
     ]);
+  });
+
+  it("manages members and invites, sending the invite token in the body only", async () => {
+    const f = stub(
+      json(members[1]),
+      new Response(null, { status: 204 }),
+      json(inviteCreated, 201),
+      json({ items: [pendingInvite] }),
+      new Response(null, { status: 204 }),
+      json({ org_id: "o1", role: "member" }),
+    );
+    const c = createClient("org", "http://x", () => "tok");
+    expect(await c.setMemberRole("u2", "admin")).toEqual(members[1]);
+    await c.removeMember("u3");
+    expect(await c.createInvite("new@acme.test", "member")).toEqual(inviteCreated);
+    expect(await c.listInvites()).toEqual([pendingInvite]);
+    await c.revokeInvite("i1");
+    expect(await c.acceptInvite(inviteCreated.token)).toEqual({ org_id: "o1", role: "member" });
+    const sent = f.mock.calls.map((x) => [(x[1] as RequestInit).method, x[0], (x[1] as RequestInit).body]);
+    expect(sent).toEqual([
+      ["PATCH", "http://x/v1/orgs/current/members/u2", '{"role":"admin"}'],
+      ["DELETE", "http://x/v1/orgs/current/members/u3", undefined],
+      ["POST", "http://x/v1/orgs/current/invites", '{"email":"new@acme.test","role":"member"}'],
+      ["GET", "http://x/v1/orgs/current/invites", undefined],
+      ["DELETE", "http://x/v1/orgs/current/invites/i1", undefined],
+      ["POST", "http://x/v1/invites/accept", JSON.stringify({ token: inviteCreated.token })],
+    ]);
+    for (const [, url] of sent) expect(url).not.toContain(inviteCreated.token);
+  });
+
+  it("turns a refused member action into an ApiError with the status", async () => {
+    stub(json(forbidden, 403), json(notFound, 404), json(lastOwner, 409));
+    const c = createClient("org", "http://x", () => "tok");
+    await expect(c.createInvite("a@acme.test", "owner")).rejects.toMatchObject({ name: "ApiError", status: 403 });
+    await expect(c.acceptInvite("nope")).rejects.toMatchObject({ status: 404 });
+    await expect(c.removeMember("u1")).rejects.toMatchObject({ status: 409, message: lastOwner.detail });
   });
 
   it("uses the right method and path for project and environment writes", async () => {

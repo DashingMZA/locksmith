@@ -184,6 +184,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/invite-tokens/hash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hash a presented org invite token
+         * @description The SHA-256 of a presented invite token, so the caller can find the invite it stored by hash. A value that is not shaped like a token is a 400. The token is never echoed.
+         */
+        post: operations["hashInviteToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/invite-tokens/mint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mint an org invite token
+         * @description Makes an org invite token (32 random bytes as base64url text) and the SHA-256 of that text. The token is returned only here; the core keeps nothing. The caller shows the token once and stores only `token_hash`.
+         */
+        post: operations["mintInviteToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workload-tokens/mint": {
         parameters: {
             query?: never;
@@ -327,6 +367,14 @@ export interface components {
             enrollment_hash: string;
             enrollment_secret: string;
         };
+        /** @description A presented invite token. */
+        HashInviteTokenRequest: {
+            token: string;
+        };
+        HashedInviteToken: {
+            /** @description SHA-256 of the token text, lower-case hex. */
+            token_hash: string;
+        };
         /** @description One public key in the JWKS (RFC 7517, RFC 8037 `OKP`/`Ed25519`). */
         Jwk: {
             /** @constant */
@@ -353,6 +401,8 @@ export interface components {
             /** Format: uuid */
             org_id: string;
         };
+        /** @description Takes no input: the core makes no authorization decision and stores nothing. */
+        MintInviteTokenRequest: Record<string, never>;
         /** @description Mint an agent token for a workload identity whose external token the caller has already had verified (`verifyWorkloadToken`). */
         MintWorkloadTokenRequest: {
             /** Format: uuid */
@@ -361,6 +411,12 @@ export interface components {
             org_id: string;
             /** Format: uuid */
             policy_id: string;
+        };
+        /** @description `token` is shown to the inviter once and never stored; the caller stores only `token_hash`. It is an org invite credential, not a vault secret. */
+        MintedInviteToken: {
+            token: string;
+            /** @description SHA-256 of the token text, lower-case hex. */
+            token_hash: string;
         };
         MintedToken: {
             /** Format: date-time */
@@ -933,6 +989,103 @@ export interface operations {
                 };
             };
             /** @description A dependency (the Argon2id worker or the random source) is unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    hashInviteToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HashInviteTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description `no-store` */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HashedInviteToken"];
+                };
+            };
+            /** @description Malformed or out-of-range input. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid caller credentials; nothing was done. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    mintInviteToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MintInviteTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description `no-store` */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MintedInviteToken"];
+                };
+            };
+            /** @description Malformed or out-of-range input. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid caller credentials; nothing was done. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The random source is unavailable; retry. */
             503: {
                 headers: {
                     [name: string]: unknown;

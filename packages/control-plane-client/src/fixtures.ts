@@ -1,6 +1,37 @@
 // Fixture data for the MCP tool switches and clients, shaped like the control-plane responses.
-// Test and story data only: ids and names, never a token or a secret value.
-import type { BindingSummary, McpClient, McpToolSetting } from "./index";
+// Test and story data only: ids and names, never a real token or a secret value.
+import type { BindingSummary, Invite, InviteCreated, McpClient, McpToolSetting, Member, Problem } from "./index";
+
+/** `GET /v1/orgs/current/members`: one member of each role. */
+export const members: Member[] = [
+  { user_id: "u1", email: "owner@acme.test", role: "owner", created_at: "2026-11-01T09:00:00.000Z" },
+  { user_id: "u2", email: "admin@acme.test", role: "admin", created_at: "2026-11-02T09:00:00.000Z" },
+  { user_id: "u3", email: "member@acme.test", role: "member", created_at: "2026-11-03T09:00:00.000Z" },
+];
+
+/** A pending invite, as listed: no token. */
+export const pendingInvite: Invite = {
+  id: "i1",
+  email: "new@acme.test",
+  role: "member",
+  invited_by: "u1",
+  created_at: "2026-11-20T09:00:00.000Z",
+  expires_at: "2026-11-27T09:00:00.000Z",
+  accepted_at: null,
+  revoked_at: null,
+};
+/** The create answer. The token is fake: the right shape (43 base64url characters), all `A`. */
+export const inviteCreated: InviteCreated = { invite: pendingInvite, token: "A".repeat(43) };
+
+const problem = (kind: string, title: string, status: number, detail?: string): Problem => ({
+  type: `urn:locksmith:problem:${kind}`,
+  title,
+  status,
+  ...(detail ? { detail } : {}),
+});
+export const forbidden = problem("forbidden", "Forbidden", 403);
+export const notFound = problem("not-found", "Resource not found", 404);
+export const lastOwner = problem("conflict", "Conflict", 409, "the organization must keep at least one owner");
 
 export const mcpToolSettings: McpToolSetting[] = [
   {

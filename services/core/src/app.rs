@@ -17,6 +17,7 @@ use crate::auth::{self, ServiceToken};
 use crate::checkpoint_api::{self, CheckpointSigner};
 use crate::dek_api::{self, DekKeyWrapper, HandleStore};
 use crate::enrollment_api;
+use crate::invite_api;
 use crate::workload_api;
 
 #[derive(Clone)]
@@ -134,6 +135,8 @@ pub fn router(state: AppState) -> Router {
             "/v1/enrollment-secrets/verify",
             post(enrollment_api::verify),
         )
+        .route("/v1/invite-tokens/mint", post(invite_api::mint))
+        .route("/v1/invite-tokens/hash", post(invite_api::hash_token))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_service_token,

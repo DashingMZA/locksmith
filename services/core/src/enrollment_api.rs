@@ -122,6 +122,11 @@ impl PresentedSecret {
 pub struct EnrollmentInput(SecretString);
 
 impl EnrollmentInput {
+    /// The presented text (also the request field of an invite token, see `invite_api`).
+    pub(crate) fn expose(&self) -> &str {
+        self.0.expose_secret()
+    }
+
     pub fn parse(&self) -> Option<PresentedSecret> {
         PresentedSecret::parse(self.0.expose_secret())
     }
