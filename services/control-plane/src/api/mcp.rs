@@ -173,7 +173,7 @@ pub async fn list_tools(
 ) -> Result<Json<McpToolSettingList>, ApiError> {
     let rows = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(
                 async move { Ok::<_, ApiError>(mcp_store::all_settings(c, org.org_id).await?) },
             )
@@ -227,7 +227,7 @@ pub async fn update_tool(
     let enabled = input.enabled;
     state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 sql::query(
                     "INSERT INTO mcp_tool_settings (org_id, layer, tool, enabled) \
@@ -275,7 +275,7 @@ pub async fn list_clients(
     let page: Page = params.resolve()?;
     let rows = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let rows = sql::query(sqlx_core::sql_str::AssertSqlSafe(format!(
                     "SELECT {CLIENT_COLS} FROM mcp_clients \
@@ -313,7 +313,7 @@ pub async fn revoke_client(
 ) -> Result<Json<McpClient>, ApiError> {
     let client = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(sqlx_core::sql_str::AssertSqlSafe(format!(
                     "UPDATE mcp_clients SET revoked_at = now() \
@@ -328,7 +328,7 @@ pub async fn revoke_client(
         .await?;
     tracing::info!(mcp.client.row = %row_id, "mcp client revoked");
     if client.layer == McpLayer::Hub {
-        revoke_consent_at_issuer(&state, org.org_id, &client).await;
+        revoke_consent_at_issuer(&state, org, &client).await;
     }
     Ok(Json(client))
 }
@@ -337,7 +337,8 @@ pub async fn revoke_client(
 /// `auth_time` rule enforces it, so nothing here changes the API's answer: a failure is logged
 /// with a static reason and recorded as an `mcp.issuer_revoke` event with outcome `error`.
 /// Skipped when no issuer admin is configured (it was logged once at start).
-async fn revoke_consent_at_issuer(state: &AppState, org_id: Uuid, client: &McpClient) {
+async fn revoke_consent_at_issuer(state: &AppState, org: OrgBinding, client: &McpClient) {
+    let org_id = org.org_id;
     let Some(admin) = state.issuer_admin() else {
         return;
     };
@@ -361,7 +362,7 @@ async fn revoke_consent_at_issuer(state: &AppState, org_id: Uuid, client: &McpCl
     let event = crate::audit::mcp_issuer_revoke(DEV_AUTH_ACTOR, org_id, outcome, reason);
     let appended = state
         .db()
-        .with_org(org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 crate::audit::append(c, org_id, &event).await?;
                 Ok::<_, ApiError>(())

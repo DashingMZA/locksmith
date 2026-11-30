@@ -138,7 +138,7 @@ async fn cors_preflight_allows_a_configured_web_origin() {
             .header("access-control-request-method", "PATCH")
             .header(
                 "access-control-request-headers",
-                "authorization,content-type",
+                "authorization,content-type,x-locksmith-org",
             )
             .body(Body::empty())
             .unwrap()
@@ -167,6 +167,7 @@ async fn cors_preflight_allows_a_configured_web_origin() {
         .to_str()
         .unwrap();
     assert!(headers.contains("authorization"), "{headers}");
+    assert!(headers.contains("x-locksmith-org"), "{headers}");
     assert!(h.get("access-control-allow-credentials").is_none());
     let bad = app()
         .oneshot(preflight("https://console.example.com.evil.example"))

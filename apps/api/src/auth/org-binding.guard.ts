@@ -9,14 +9,20 @@ import type { HumanIdentity } from "./human-auth.js";
 
 type AuthedRequest = Request & { identity?: HumanIdentity };
 
+/** The org a signed-in person wants to act in (T6 decision 2). The gateway's service routes reuse the name. */
+const ORG_HEADER = "x-locksmith-org";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Binds the request to an org (Rust `auth::OrgBinding`). A bearer token is a human credential: it
  * is verified and its user resolved (a first sign-in creates the personal org), and a bad one is
- * never downgraded to the dev header. Without a token, the dev header names the org only when dev
- * auth is on. Every failure is the same 401. The org goes on the tenant context, so the tenant
- * interceptor opens the request's transaction.
+ * never downgraded to the dev header. Without `X-Locksmith-Org` the person acts in their personal
+ * org. With it they act in the org it names, but only once the tenant transaction has found their
+ * membership there: an org they are not a member of, one that does not exist and a value that is not
+ * a UUID are the same 404, and never fall back to another org. Without a token, the dev header names
+ * the org only when dev auth is on, and `X-Locksmith-Org` is ignored. Every authentication failure
+ * is the same 401. The org goes on the tenant context, so the tenant interceptor opens the request's
+ * transaction.
  */
 @Injectable()
 export class OrgBindingGuard implements CanActivate {
@@ -32,8 +38,17 @@ export class OrgBindingGuard implements CanActivate {
     if (req.headers.authorization !== undefined) {
       await this.auth.canActivate(context);
       const { orgId, userId } = await this.users.resolve(req.identity!);
-      this.tenant.setOrgId(orgId);
       this.tenant.setUserId(userId);
+      const header = req.headers[ORG_HEADER];
+      if (header === undefined) {
+        this.tenant.setOrgId(orgId);
+        return true;
+      }
+      const selected = typeof header === "string" ? header.trim().toLowerCase() : "";
+      if (!UUID.test(selected)) throw new ProblemException("not-found");
+      // Naming the personal org is the same as naming none.
+      if (selected === orgId) this.tenant.setOrgId(orgId);
+      else this.tenant.selectOrg(selected);
       return true;
     }
     if (!this.devAuth) throw new ProblemException("unauthenticated");
