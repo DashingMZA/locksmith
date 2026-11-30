@@ -165,6 +165,12 @@ export interface Client {
   listAuditEvents(opts?: { cursor?: string | null; limit?: number }): Promise<AuditEventPage>;
   auditStatus(): Promise<AuditStatus>;
   getOrg(id: string): Promise<Org>;
+  /** A signed-in person creates a team org and becomes its owner. Works from a client with no org. */
+  createOrg(name: string): Promise<Org>;
+  /** Owner or admin. The request is bound to `orgId` itself, whichever org the client was created with. */
+  renameOrg(orgId: string, name: string): Promise<Org>;
+  /** Owner only; refused (409) while the org holds a secret, and for a personal org. */
+  deleteOrg(orgId: string): Promise<void>;
   /** The orgs the signed-in person belongs to. With the dev org header: that org alone, as owner. */
   listOrgs(): Promise<OrgMembership[]>;
   /** Members of the bound org. */
@@ -256,6 +262,8 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
   }
 
   const q = (cursor: string | null) => (cursor ? { cursor } : {});
+  // The path org of a rename or delete must be the org the request is bound to.
+  const inOrg = (org_id: string) => ({ "x-locksmith-org": org_id });
   return {
     listAgents: () => all((cursor) => run(c.GET("/v1/agents", { params: { query: q(cursor) } }))),
     createAgent: (body) => run(c.POST("/v1/agents", { body })),
@@ -272,6 +280,10 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
       run(c.GET("/v1/audit/events", { params: { query: { ...(limit ? { limit } : {}), ...q(cursor ?? null) } } })),
     auditStatus: () => run(c.GET("/v1/audit/status")),
     getOrg: (org_id) => run(c.GET("/v1/orgs/{org_id}", { params: { path: { org_id } } })),
+    createOrg: (name) => run(c.POST("/v1/orgs", { body: { name } })),
+    renameOrg: (org_id, name) =>
+      run(c.PATCH("/v1/orgs/{org_id}", { params: { path: { org_id } }, body: { name }, headers: inOrg(org_id) })),
+    deleteOrg: (org_id) => run(c.DELETE("/v1/orgs/{org_id}", { params: { path: { org_id } }, headers: inOrg(org_id) })),
     listOrgs: () => all((cursor) => run(c.GET("/v1/orgs", { params: { query: q(cursor) } }))),
     listMembers: () => all((cursor) => run(c.GET("/v1/orgs/current/members", { params: { query: q(cursor) } }))),
     setMemberRole: (user_id, role) =>
