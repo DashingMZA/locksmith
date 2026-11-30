@@ -79,6 +79,10 @@ export class TenantService {
   async run<T>(orgId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
     if (!UUID.test(orgId)) throw new Error("invalid org id");
     const userId = orgId === this.orgId() ? this.userId() : undefined;
+    // Fail closed: an org chosen by header is never bound without a person to check the membership of.
+    if (!userId && orgId === this.orgId() && this.cls.get<boolean | undefined>(CLS_SELECTED)) {
+      throw new ProblemException("not-found");
+    }
     return this.db.transaction().execute(async (tx) => {
       if (userId) {
         await sql`select set_config('app.login_user', ${userId}, true)`.execute(tx);
