@@ -3,6 +3,7 @@ import { sql, type Transaction } from "kysely";
 import { ClsService } from "nestjs-cls";
 import { KYSELY, type Database } from "../db/db.module.js";
 import type { DB } from "../db/types.js";
+import type { OrgRole } from "../orgs/orgs.schemas.js";
 
 export type Tx = Transaction<DB>;
 
@@ -10,6 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CLS_ORG = "tenant.orgId";
 const CLS_TX = "tenant.tx";
 const CLS_USER = "tenant.userId";
+const CLS_ROLE = "tenant.role";
 
 /**
  * Request-scoped tenant transactions (decision A0-5). Every query for an org runs inside a
@@ -40,6 +42,15 @@ export class TenantService {
 
   userId(): string | undefined {
     return this.cls.get<string | undefined>(CLS_USER);
+  }
+
+  /** The signed-in person's role in the bound org, set with the org by the binding guard (T6 decision 6). */
+  setRole(role: OrgRole): void {
+    this.cls.set(CLS_ROLE, role);
+  }
+
+  role(): OrgRole | undefined {
+    return this.cls.get<OrgRole | undefined>(CLS_ROLE);
   }
 
   /** The request's open transaction; throws outside a tenant-scoped request. */
