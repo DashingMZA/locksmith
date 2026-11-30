@@ -46,7 +46,6 @@ export class TenantService {
   }
 
   /** The signed-in person's role in the bound org, read under lock when the request's transaction opens (T6 decision 6). */
-
   role(): OrgRole | undefined {
     return this.cls.get<OrgRole | undefined>(CLS_ROLE);
   }
