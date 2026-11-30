@@ -73,7 +73,7 @@ pub async fn create(
     validate_description(&input.description)?;
     let project = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "INSERT INTO projects (org_id, name, description) VALUES ($1, $2, $3) RETURNING ",
@@ -111,7 +111,7 @@ pub async fn get_one(
 ) -> Result<Json<Project>, ApiError> {
     let row = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "SELECT ",
@@ -149,7 +149,7 @@ pub async fn list(
     let page: Page = params.resolve()?;
     let rows = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let rows = sql::query(concat!(
                     "SELECT ",
@@ -190,7 +190,7 @@ pub async fn patch(
     input.validate()?;
     let row = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "UPDATE projects SET name = COALESCE($2, name), \
@@ -231,7 +231,7 @@ pub async fn delete(
 ) -> Result<StatusCode, ApiError> {
     let status = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let n = sql::query("DELETE FROM projects WHERE id = $1")
                     .bind(project_id)

@@ -127,7 +127,7 @@ pub async fn list_events(
         .transpose()?;
     let mut rows = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let rows = sql::query(
                     "SELECT seq, id, at, kind, actor, target, outcome, attrs::text AS attrs, prev_hash, hash \
@@ -224,7 +224,7 @@ pub async fn status(
 ) -> Result<Json<AuditStatus>, ApiError> {
     let status = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let head_seq: Option<i64> = sql::query_scalar("SELECT seq FROM audit_heads")
                     .fetch_optional(&mut *c)

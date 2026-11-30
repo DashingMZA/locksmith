@@ -93,25 +93,31 @@ impl Database {
     ///
     /// ```ignore
     /// let names: Vec<String> = db
-    ///     .with_org(org.org_id, |c| Box::pin(async move {
+    ///     .with_org(org, |c| Box::pin(async move {
     ///         sql::query_scalar("SELECT name FROM projects ORDER BY id").fetch_all(c).await
     ///     }))
     ///     .await?;
     /// ```
-    pub async fn with_org<T, E, F>(&self, org_id: Uuid, f: F) -> Result<T, E>
+    ///
+    /// `scope` is the org id, or a request's `OrgBinding`. For a person who chose the org with
+    /// `X-Locksmith-Org`, the binding carries them as [`Scope::member`], and their membership is
+    /// read again here, in this transaction, before the org is bound: without it the transaction
+    /// fails with [`NotAMember`] (a `404`) and `f` never runs.
+    pub async fn with_org<T, E, F>(&self, scope: impl Into<Scope>, f: F) -> Result<T, E>
     where
         T: Send,
         E: From<sql::Error> + Send,
         F: for<'c> FnOnce(&'c mut PgConnection) -> TxFuture<'c, T, E> + Send,
     {
+        let scope = scope.into();
         let span = tracing::info_span!(
             "db.transaction",
             otel.kind = "client",
             db.system.name = "postgresql",
-            org_id = %org_id,
+            org_id = %scope.org_id,
             error = tracing::field::Empty,
         );
-        self.transaction(Some(org_id), f).instrument(span).await
+        self.transaction(Some(scope), f).instrument(span).await
     }
 
     /// Run `f` in a transaction with no org bound. Under `FORCE ROW LEVEL SECURITY` every
@@ -163,22 +169,45 @@ impl Database {
         self.run(None, Some(login), f).instrument(span).await
     }
 
-    async fn transaction<T, E, F>(&self, org_id: Option<Uuid>, f: F) -> Result<T, E>
+    async fn transaction<T, E, F>(&self, scope: Option<Scope>, f: F) -> Result<T, E>
     where
         E: From<sql::Error>,
         F: for<'c> FnOnce(&'c mut PgConnection) -> TxFuture<'c, T, E>,
     {
-        self.run(org_id, None, f).await
+        self.run(scope, None, f).await
     }
 
-    async fn run<T, E, F>(&self, org_id: Option<Uuid>, login: Option<Login>, f: F) -> Result<T, E>
+    async fn run<T, E, F>(&self, scope: Option<Scope>, login: Option<Login>, f: F) -> Result<T, E>
     where
         E: From<sql::Error>,
         F: for<'c> FnOnce(&'c mut PgConnection) -> TxFuture<'c, T, E>,
     {
         let mut tx = self.pool.begin().await.inspect_err(|_| mark_error())?;
-        if let Some(org_id) = org_id {
-            bind_org(&mut tx, org_id)
+        if let Some(scope) = scope {
+            if let Some(user_id) = scope.member {
+                // Before any org is bound, `app.login_user` shows exactly that person's own
+                // membership rows. It is cleared again so `f` sees the bound org only.
+                let member: bool = sql::query_scalar(
+                    "SELECT set_config('app.login_user', $1, true) IS NOT NULL \
+                        AND EXISTS (SELECT 1 FROM memberships WHERE org_id = $2 AND user_id = $3)",
+                )
+                .bind(user_id.to_string())
+                .bind(scope.org_id)
+                .bind(user_id)
+                .fetch_one(&mut *tx)
+                .await
+                .inspect_err(|_| mark_error())?;
+                if !member {
+                    mark_error();
+                    let _ = tx.rollback().await;
+                    return Err(sql::Error::Configuration(Box::new(NotAMember)).into());
+                }
+                sql::query("SELECT set_config('app.login_user', '', true)")
+                    .execute(&mut *tx)
+                    .await
+                    .inspect_err(|_| mark_error())?;
+            }
+            bind_org(&mut tx, scope.org_id)
                 .await
                 .inspect_err(|_| mark_error())?;
         }
@@ -240,6 +269,39 @@ struct Login {
     subject: String,
     email: Option<String>,
 }
+
+/// What a tenant transaction is bound to: the org and, when a signed-in person chose that org with
+/// `X-Locksmith-Org`, the person whose membership must still hold when the transaction opens
+/// (T6 design decision 2: the header is validated in the transaction that binds the org).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scope {
+    pub org_id: Uuid,
+    pub member: Option<Uuid>,
+}
+
+impl From<Uuid> for Scope {
+    /// An org with nobody's membership to check: the personal org, the dev header, a service.
+    fn from(org_id: Uuid) -> Self {
+        Self {
+            org_id,
+            member: None,
+        }
+    }
+}
+
+/// The person a transaction was opened for is not, or is no longer, a member of its org. It
+/// travels inside [`sql::Error::Configuration`], so every error type that takes a database error
+/// carries it; `ApiError` answers it as the same `404` as an org that does not exist.
+#[derive(Debug)]
+pub struct NotAMember;
+
+impl fmt::Display for NotAMember {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("not a member of the org")
+    }
+}
+
+impl std::error::Error for NotAMember {}
 
 /// Bind `org_id` as the tenant for the rest of the current transaction (transaction-local, so it
 /// resets at commit or rollback). [`Database::with_org`] does this first; a sign-in transaction
