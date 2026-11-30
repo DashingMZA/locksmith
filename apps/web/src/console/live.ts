@@ -84,6 +84,8 @@ const ids = {
 let identities: WorkloadIdentity[] = [];
 /** The organization's workload identities. The Machines page reads them once per project it opens. */
 export const workloadIdentities = (): readonly WorkloadIdentity[] => identities;
+/** The agents the console knows on the control plane, including those created since the page loaded. */
+export const agentNames = () => [...ids.agent.keys()];
 /** The console's name for an agent id, or the id itself for an agent it does not know. */
 export const agentNameOf = (agentId: string) => [...ids.agent].find(([, v]) => v === agentId)?.[0] ?? agentId;
 const orgRole = (role: string) => {
@@ -332,11 +334,14 @@ export async function load(
   // The viewer first: the console reads the first member as "me". The API names nobody, so a member is shown
   // by email, and the viewer by the name in their token. With the dev org header nobody is the viewer.
   const mine = (m: { email?: string | null }) => Boolean(viewer?.email) && m.email === viewer?.email;
-  // Invites need a signed-in person; with the dev org header the API refuses the list.
+  // Invites need a signed-in owner or admin: the API refuses the list to a member, and with the dev org header.
+  // Asking anyway would stop a member's console from opening at all.
   const now = Date.now();
-  const invites = viewer
-    ? (await api.listInvites()).filter((i) => !i.accepted_at && !i.revoked_at && Date.parse(i.expires_at) > now)
-    : [];
+  const role = own?.chosen.role ?? "owner";
+  const invites =
+    viewer && (role === "owner" || role === "admin")
+      ? (await api.listInvites()).filter((i) => !i.accepted_at && !i.revoked_at && Date.parse(i.expires_at) > now)
+      : [];
   for (const m of members) if (m.email) ids.member.set(m.email, m.user_id);
   for (const i of invites) ids.invite.set(i.email, i.id);
   const pending = invites.map((i) => ({

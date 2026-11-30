@@ -481,3 +481,33 @@ test("machines are the organization's workload identities, reading what their ag
   });
   expect(workloadIdentities().map((w) => w.name)).toEqual(["workers"]);
 });
+
+test("a member's console opens without the invite list, which only owners and admins may read", async () => {
+  let asked = false;
+  const api = {
+    getOrg: async () => ({ id: "o2", name: "Team", region: "eu", ...stamp }),
+    listProjects: async () => [],
+    listAgents: async () => [],
+    listAuditEvents: async () => ({ items: [] }),
+    listMcpTools: async () => [],
+    listMcpClients: async () => [],
+    listMembers: async () => [{ user_id: "u2", email: "bob@real.example", role: "member", created_at: at }],
+    listWorkloadIdentities: async () => [],
+    listInvites: async () => {
+      asked = true;
+      throw new Error("Forbidden");
+    },
+  } as unknown as Client;
+  const team = { id: "o2", name: "Team", personal: false, role: "member" };
+  await load(
+    api,
+    "current",
+    { name: "Bob", email: "bob@real.example" },
+    {
+      orgs: [{ id: "o1", name: "Personal", personal: true, role: "owner" }, team],
+      chosen: team,
+    },
+  );
+  expect(asked).toBe(false);
+  expect(seed.members.map((m) => [m.email, m.role])).toEqual([["bob@real.example", "Member"]]);
+});

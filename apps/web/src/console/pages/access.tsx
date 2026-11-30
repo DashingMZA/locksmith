@@ -9,9 +9,9 @@ import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { useState } from "react";
-import { Empty, Head, Icon, ago, agents, type PageProps, type Pages } from "../kit";
+import { Empty, Head, Icon, ago, type PageProps, type Pages } from "../kit";
 import { live } from "../data";
-import { write } from "../live";
+import { agentNames, write } from "../live";
 import { toMachine, useAccess, type Kind } from "./access-store";
 import "./access.css";
 
@@ -147,9 +147,9 @@ function Machines({ project, say }: PageProps) {
               {live.on && (
                 <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                   Signs in as
-                  <Dropdown name="agent" defaultValue={agents[0]?.name ?? ""} aria-label="Signs in as">
-                    {agents.map((g) => (
-                      <Option key={g.name}>{g.name}</Option>
+                  <Dropdown name="agent" aria-label="Signs in as">
+                    {agentNames().map((g) => (
+                      <Option key={g}>{g}</Option>
                     ))}
                   </Dropdown>
                 </Label>
