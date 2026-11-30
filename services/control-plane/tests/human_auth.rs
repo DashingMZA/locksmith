@@ -154,12 +154,21 @@ impl Issuer {
                 .map_or_else(common::unreachable_db, |pg| pg.app_db(Default::default())),
         )
         .with_human_auth(human);
-        app::with_layers(app::routes().route("/whoami", get(whoami)), state)
+        app::with_layers(
+            app::routes()
+                .route("/whoami", get(whoami))
+                .route("/role", get(role)),
+            state,
+        )
     }
 }
 
 async fn whoami(org: OrgBinding) -> String {
     org.org_id.to_string()
+}
+
+async fn role(org: OrgBinding) -> String {
+    format!("{:?}", org.role)
 }
 
 async fn call(app: &Router, token: Option<&str>, dev_org: Option<&str>) -> (StatusCode, String) {
@@ -674,4 +683,238 @@ async fn auth_linked_identity_does_not_create_a_second_personal_org_event() {
     call(&app, Some(&key.mint(&b)), None).await;
     let rows = ledger(issuer.pg.as_ref().unwrap()).await;
     assert_eq!(kinds(&rows), ["org.personal_created"]);
+}
+
+// T6 task 4.1: `X-Locksmith-Org` chooses the org of a signed-in person's request, after a
+// membership check on every request.
+
+const ORG: &str = "x-locksmith-org";
+const NOT_FOUND: &str =
+    r#"{"type":"urn:locksmith:problem:not-found","title":"Resource not found","status":404}"#;
+
+/// `GET uri` with a bearer token and any extra headers.
+async fn send(
+    app: &Router,
+    uri: &str,
+    token: Option<&str>,
+    headers: &[(&str, &str)],
+) -> (StatusCode, String) {
+    let mut b = Request::builder().uri(uri);
+    if let Some(t) = token {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    for (name, value) in headers {
+        b = b.header(*name, *value);
+    }
+    let resp = app
+        .clone()
+        .oneshot(b.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8(body.to_vec()).unwrap())
+}
+
+/// Alice and bob signed in (a personal org each), plus a team org alice owns and bob is a member
+/// of, planted by the superuser. Returns the tokens, the user ids and the org ids as text.
+struct Team {
+    alice: String,
+    bob: String,
+    carol: String,
+    bob_id: uuid::Uuid,
+    alice_org: String,
+    bob_org: String,
+    team: String,
+}
+
+async fn team(issuer: &Issuer, key: &TestKey, app: &Router) -> Team {
+    let token = |sub: &str| key.mint(&claims(sub));
+    let (alice, bob, carol) = (token("alice"), token("bob"), token("carol"));
+    let (_, alice_org) = call(app, Some(&alice), None).await;
+    let (_, bob_org) = call(app, Some(&bob), None).await;
+    call(app, Some(&carol), None).await;
+    let mut c = issuer.pg.as_ref().unwrap().admin().await;
+    let user = |sub: &'static str| {
+        ls_control_plane::db::sql::query_scalar::<_, uuid::Uuid>(
+            "SELECT id FROM users WHERE subject = $1",
+        )
+        .bind(sub)
+    };
+    let alice_id = user("alice").fetch_one(&mut c).await.unwrap();
+    let bob_id = user("bob").fetch_one(&mut c).await.unwrap();
+    let team: uuid::Uuid = ls_control_plane::db::sql::query_scalar(
+        "INSERT INTO orgs (name) VALUES ('Team') RETURNING id",
+    )
+    .fetch_one(&mut c)
+    .await
+    .unwrap();
+    ls_control_plane::db::sql::query(
+        "INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'member')",
+    )
+    .bind(team)
+    .bind(alice_id)
+    .bind(bob_id)
+    .execute(&mut c)
+    .await
+    .unwrap();
+    Team {
+        alice,
+        bob,
+        carol,
+        bob_id,
+        alice_org,
+        bob_org,
+        team: team.to_string(),
+    }
+}
+
+#[tokio::test]
+async fn org_header_member_acts_in_the_team_org_and_no_header_is_the_personal_org() {
+    let key = TestKey::new("k1", 1);
+    let issuer = Issuer::start_db(&[&key]).await;
+    let app = issuer.app(false);
+    let t = team(&issuer, &key, &app).await;
+    let team_header = [(ORG, t.team.as_str())];
+
+    // With the header: the team org, its data and the caller's role there.
+    let (status, body) = send(&app, "/whoami", Some(&t.bob), &team_header).await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, t.team.as_str()));
+    let (status, body) = send(&app, "/v1/orgs/current", Some(&t.bob), &team_header).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let org: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        (org["id"].as_str(), org["name"].as_str()),
+        (Some(t.team.as_str()), Some("Team"))
+    );
+    let role_of = |token: &str, headers: &[(&str, &str)]| {
+        let (app, token) = (app.clone(), token.to_owned());
+        let headers: Vec<(String, String)> = headers
+            .iter()
+            .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+            .collect();
+        async move {
+            let headers: Vec<(&str, &str)> = headers
+                .iter()
+                .map(|(n, v)| (n.as_str(), v.as_str()))
+                .collect();
+            send(&app, "/role", Some(&token), &headers).await.1
+        }
+    };
+    assert_eq!(role_of(&t.bob, &team_header).await, "Some(Member)");
+    assert_eq!(role_of(&t.alice, &team_header).await, "Some(Owner)");
+    // The personal org is not readable under the team's binding.
+    let personal = format!("/v1/orgs/{}", t.bob_org);
+    assert_eq!(
+        send(&app, &personal, Some(&t.bob), &team_header).await.0,
+        StatusCode::NOT_FOUND
+    );
+    // The value is trimmed and case-insensitive.
+    let upper = format!(" {} ", t.team.to_uppercase());
+    assert_eq!(
+        send(&app, "/whoami", Some(&t.bob), &[(ORG, &upper)])
+            .await
+            .1,
+        t.team
+    );
+
+    // Without the header, or naming the personal org: the personal org, as its owner.
+    for headers in [&[][..], &[(ORG, t.bob_org.as_str())][..]] {
+        let (status, body) = send(&app, "/v1/orgs/current", Some(&t.bob), headers).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let org: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            (org["id"].as_str(), org["name"].as_str()),
+            (Some(t.bob_org.as_str()), Some("Personal"))
+        );
+        assert_eq!(role_of(&t.bob, headers).await, "Some(Owner)");
+    }
+
+    // A removed member is refused on the next request, and is not moved to another org.
+    let mut c = issuer.pg.as_ref().unwrap().admin().await;
+    ls_control_plane::db::sql::query(
+        "DELETE FROM memberships WHERE org_id = $1::uuid AND user_id = $2",
+    )
+    .bind(&t.team)
+    .bind(t.bob_id)
+    .execute(&mut c)
+    .await
+    .unwrap();
+    for uri in ["/whoami", "/v1/orgs/current"] {
+        let (status, body) = send(&app, uri, Some(&t.bob), &team_header).await;
+        assert_eq!(
+            (status, body.as_str()),
+            (StatusCode::NOT_FOUND, NOT_FOUND),
+            "{uri}"
+        );
+    }
+    assert_eq!(send(&app, "/whoami", Some(&t.bob), &[]).await.1, t.bob_org);
+}
+
+#[tokio::test]
+async fn org_header_non_member_unknown_and_malformed_get_the_same_404() {
+    let key = TestKey::new("k1", 1);
+    let issuer = Issuer::start_db(&[&key]).await;
+    let app = issuer.app(false);
+    let t = team(&issuer, &key, &app).await;
+    let unknown = uuid::Uuid::now_v7().to_string();
+    let simple = t.team.replace('-', "");
+    let braced = format!("{{{}}}", t.team);
+
+    // Carol is in no org but her own; alice is in the team but not in bob's personal org.
+    let cases: [(&str, &[(&str, &str)]); 8] = [
+        (&t.carol, &[(ORG, &t.team)]),
+        (&t.carol, &[(ORG, &unknown)]),
+        (&t.carol, &[(ORG, &t.alice_org)]),
+        (&t.alice, &[(ORG, &t.bob_org)]),
+        (&t.carol, &[(ORG, "not-a-uuid")]),
+        (&t.carol, &[(ORG, "")]),
+        // Other UUID spellings and a repeated header are malformed, even for a member.
+        (&t.alice, &[(ORG, &simple)]),
+        (&t.alice, &[(ORG, &t.team), (ORG, &t.alice_org)]),
+    ];
+    for (token, headers) in cases {
+        for uri in ["/whoami", "/v1/orgs/current", "/v1/agents"] {
+            let (status, body) = send(&app, uri, Some(token), headers).await;
+            assert_eq!(
+                (status, body.as_str()),
+                (StatusCode::NOT_FOUND, NOT_FOUND),
+                "{uri} {headers:?}"
+            );
+        }
+    }
+    let (status, body) = send(&app, "/whoami", Some(&t.alice), &[(ORG, &braced)]).await;
+    assert_eq!((status, body.as_str()), (StatusCode::NOT_FOUND, NOT_FOUND));
+    // Naming the org in the path does not help either.
+    let path = format!("/v1/orgs/{}", t.team);
+    let (status, body) = send(&app, &path, Some(&t.carol), &[(ORG, &t.team)]).await;
+    assert_eq!((status, body.as_str()), (StatusCode::NOT_FOUND, NOT_FOUND));
+}
+
+#[tokio::test]
+async fn org_header_is_ignored_without_a_bearer_token_and_on_the_dev_path() {
+    let key = TestKey::new("k1", 1);
+    let issuer = Issuer::start_db(&[&key]).await;
+    let t = team(&issuer, &key, &issuer.app(false)).await;
+
+    // Dev auth off: the header alone authenticates nothing.
+    let (status, _) = send(&issuer.app(false), "/whoami", None, &[(ORG, &t.team)]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Dev auth on: the dev header binds as before, whatever X-Locksmith-Org says, with no role.
+    let dev = issuer.app(true);
+    assert_eq!(
+        send(&dev, "/whoami", None, &[(ORG, &t.team)]).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    for other in [t.alice_org.as_str(), "not-a-uuid"] {
+        let headers = [("x-locksmith-dev-org", DEV_ORG), (ORG, other)];
+        let (status, body) = send(&dev, "/whoami", None, &headers).await;
+        assert_eq!((status, body.as_str()), (StatusCode::OK, DEV_ORG));
+        assert_eq!(send(&dev, "/role", None, &headers).await.1, "None");
+    }
+    // A bad token is refused before the header is looked at.
+    for org in [t.team.as_str(), "not-a-uuid"] {
+        let (status, _) = send(&dev, "/whoami", Some("not-a-jwt"), &[(ORG, org)]).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
 }

@@ -57,6 +57,33 @@ pub async fn resolve(db: &Database, identity: &HumanIdentity) -> Result<Resolved
     .await
 }
 
+/// The role of `user_id` in `org_id`, or `None` without a membership (T6 design decision 7). No
+/// org is bound: the transaction-local `app.login_user` shows exactly that user's own membership
+/// rows, so an org the user is not in cannot be told from one that does not exist.
+pub async fn role_in(
+    db: &Database,
+    user_id: Uuid,
+    org_id: Uuid,
+) -> Result<Option<String>, ApiError> {
+    db.without_org(move |c| {
+        Box::pin(async move {
+            sql::query("SELECT set_config('app.login_user', $1, true)")
+                .bind(user_id.to_string())
+                .execute(&mut *c)
+                .await?;
+            let role = sql::query_scalar(
+                "SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2",
+            )
+            .bind(org_id)
+            .bind(user_id)
+            .fetch_optional(c)
+            .await?;
+            Ok(role)
+        })
+    })
+    .await
+}
+
 /// Ledger a refusal for an identity that already has a user (an org to attribute it to). An
 /// identity with no user has no org chain to write to and gets no row at all. Best effort: the
 /// refusal stands whether or not the event could be written.
@@ -151,6 +178,12 @@ async fn resolve_in_tx(
     .bind(org_id)
     .fetch_one(&mut *c)
     .await?;
+    // As the 0023 backfill does for older users: every user is an owner of their personal org.
+    sql::query("INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'owner')")
+        .bind(org_id)
+        .bind(user_id)
+        .execute(&mut *c)
+        .await?;
     if linked.is_none() {
         let event = audit::org_personal_created(user_id, org_id, issuer);
         audit::append(c, org_id, &event).await?;

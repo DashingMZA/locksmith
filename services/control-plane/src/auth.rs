@@ -1,7 +1,8 @@
 //! Org binding. A human request carries a bearer access token, verified against the configured
 //! OIDC issuer's JWKS ([`human`], [`jwks`]); the dev-only `X-Locksmith-Dev-Org` header is
-//! honoured only when dev auth is enabled and no bearer token is sent. Handlers depend only on
-//! [`OrgBinding`].
+//! honoured only when dev auth is enabled and no bearer token is sent. A signed-in person acts in
+//! their personal org, or in the org named by [`ORG_HEADER`] when they have a membership in it
+//! (T6 design decision 2). Handlers depend only on [`OrgBinding`].
 //!
 //! The `/internal/v1` routes use [`ServiceOrgBinding`] instead: the caller is the gateway
 //! service, authenticated by a static bearer token compared in constant time (S3 design
@@ -27,10 +28,53 @@ pub const DEV_ORG_HEADER: &str = "x-locksmith-dev-org";
 /// The org an internal (service-token) request acts for.
 pub const SERVICE_ORG_HEADER: &str = "x-locksmith-org";
 
+/// The org a signed-in person chooses to act in. Honoured only with a bearer token and only after
+/// a membership check; the same header name as [`SERVICE_ORG_HEADER`].
+pub const ORG_HEADER: &str = SERVICE_ORG_HEADER;
+
+/// A person's role in an org (T6 design decision 6): data for member management, not a policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrgRole {
+    Owner,
+    Admin,
+    Member,
+}
+
+impl OrgRole {
+    fn parse(role: &str) -> Option<Self> {
+        match role {
+            "owner" => Some(Self::Owner),
+            "admin" => Some(Self::Admin),
+            "member" => Some(Self::Member),
+            _ => None,
+        }
+    }
+}
+
 /// The org a request is bound to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OrgBinding {
     pub org_id: Uuid,
+    /// The signed-in person's role in the org, read on this request. `None` with the dev header
+    /// (it names no person) and for a person with no membership row in their personal org.
+    pub role: Option<OrgRole>,
+}
+
+/// The org named by [`ORG_HEADER`]: `None` when the header is absent, `404` when it is sent more
+/// than once or is not a hyphenated UUID (the same answer as an org that does not exist).
+fn selected_org(parts: &Parts) -> Result<Option<Uuid>, ApiError> {
+    let mut values = parts.headers.get_all(ORG_HEADER).iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    value
+        .to_str()
+        .ok()
+        .map(str::trim)
+        .filter(|s| s.len() == 36 && values.next().is_none())
+        .and_then(|s| Uuid::try_parse(s).ok())
+        .map(Some)
+        .ok_or_else(ApiError::not_found)
 }
 
 /// Rejection for a request with no valid org binding: `401` problem details, no detail about why.
@@ -54,10 +98,18 @@ impl FromRequestParts<AppState> for OrgBinding {
         // downgraded to the dev header. Without human auth configured it is refused too.
         if let Some(value) = parts.headers.get(header::AUTHORIZATION) {
             let (_, user) = human_login(state, value.as_bytes()).await?;
-            tracing::Span::current().record("org.id", tracing::field::display(user.org_id));
-            return Ok(Self {
-                org_id: user.org_id,
-            });
+            // The header is only a request: the membership row decides, read on every request so
+            // a removed member is refused next time. A miss is `404` and never another org.
+            let org_id = selected_org(parts)?.unwrap_or(user.org_id);
+            let role = users::role_in(state.db(), user.user_id, org_id)
+                .await?
+                .as_deref()
+                .and_then(OrgRole::parse);
+            if role.is_none() && org_id != user.org_id {
+                return Err(ApiError::not_found());
+            }
+            tracing::Span::current().record("org.id", tracing::field::display(org_id));
+            return Ok(Self { org_id, role });
         }
         if !state.dev_auth() {
             return Err(ApiError::unauthenticated());
@@ -72,7 +124,7 @@ impl FromRequestParts<AppState> for OrgBinding {
             .and_then(|s| Uuid::parse_str(s.trim()).ok())
             .ok_or_else(ApiError::unauthenticated)?;
         tracing::Span::current().record("org.id", tracing::field::display(org_id));
-        Ok(Self { org_id })
+        Ok(Self { org_id, role: None })
     }
 }
 

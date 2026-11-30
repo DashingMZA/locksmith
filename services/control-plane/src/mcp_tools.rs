@@ -192,6 +192,7 @@ async fn org_of(state: &AppState, principal: &McpPrincipal) -> Result<OrgBinding
     let user = caller(state, principal).await?;
     Ok(OrgBinding {
         org_id: user.org_id,
+        role: None,
     })
 }
 
@@ -384,6 +385,7 @@ async fn revoke_grant(
     let user = caller(state, principal).await?;
     let org = OrgBinding {
         org_id: user.org_id,
+        role: None,
     };
     let grant_id = a.grant_id;
     let agent_id = state

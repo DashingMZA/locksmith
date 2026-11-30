@@ -278,6 +278,7 @@ fn cors(web: &[HeaderValue]) -> CorsLayer {
             HeaderName::from_static("content-type"),
             HeaderName::from_static("authorization"),
             HeaderName::from_static("x-locksmith-dev-org"),
+            HeaderName::from_static("x-locksmith-org"),
         ])
 }
 
