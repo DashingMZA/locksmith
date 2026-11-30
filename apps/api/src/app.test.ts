@@ -68,11 +68,12 @@ describe("CORS for the web console", () => {
         .options("/v1/projects")
         .set("origin", origin)
         .set("access-control-request-method", "PATCH")
-        .set("access-control-request-headers", "authorization,content-type");
+        .set("access-control-request-headers", "authorization,content-type,x-locksmith-org");
     const ok = await preflight("https://console.example.com");
     expect(ok.headers["access-control-allow-origin"]).toBe("https://console.example.com");
     expect(ok.headers["access-control-allow-methods"]).toContain("PATCH");
     expect(ok.headers["access-control-allow-headers"]).toContain("authorization");
+    expect(ok.headers["access-control-allow-headers"]).toContain("x-locksmith-org");
     expect(ok.headers["access-control-allow-credentials"]).toBeUndefined();
     const bad = await preflight("https://console.example.com.evil.example");
     expect(bad.headers["access-control-allow-origin"]).toBeUndefined();

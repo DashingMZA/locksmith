@@ -115,9 +115,9 @@ const plant = (org: string, user: string, role: string) =>
     [org, user, role],
   );
 /**
- * A member action as `user` in `org`, through the real service and transaction as the app role. Until the org
- * can be chosen per request (T6 task 4.1) the guard binds a person to their personal org only, so a caller acting
- * in an org that is not their own (two owners of one org, a member who leaves) is reachable only this way.
+ * A member action as `user` in `org`, through the real service and transaction as the app role, for the cases
+ * that need two calls to overlap in one org. The same actions over HTTP with `X-Locksmith-Org` are in
+ * `auth/org-binding.test.ts`.
  */
 const inOrg = <T>(org: string, user: string, fn: (m: MembersService) => Promise<T>): Promise<T> =>
   app.get(ClsService, { strict: false }).run(() => {

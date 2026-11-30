@@ -93,9 +93,10 @@ export class MembersService {
   }
 
   /** Owners and admins manage invites; anyone else is refused. */
-  private async manager(): Promise<{ me: string; orgId: string; tx: Tx; role: OrgRole }> {
+  private manager(): { me: string; orgId: string; tx: Tx; role: OrgRole } {
     const c = this.caller();
-    const role = await this.role(c.tx, c.orgId, c.me);
+    // Read by the tenant transaction when it bound the org.
+    const role = this.tenant.role();
     if (role !== "owner" && role !== "admin") throw new ProblemException("forbidden");
     return { ...c, role };
   }
@@ -176,7 +177,7 @@ export class MembersService {
    * stored and the token is returned this once. No email is sent (decision 4): the inviter passes the token on.
    */
   async invite(email: string, role: OrgRole): Promise<InviteCreated> {
-    const { me, orgId, tx, role: mine } = await this.manager();
+    const { me, orgId, tx, role: mine } = this.manager();
     if (role === "owner" && mine !== "owner") throw new ProblemException("forbidden");
     const minted = await this.core.mintInviteToken().catch(() => {
       // Never forward the cause: it could echo core response text.
@@ -200,7 +201,7 @@ export class MembersService {
 
   /** `GET /v1/orgs/current/invites`: every invite of the org, pending or not, ordered by id. */
   async invites(page: Page): Promise<{ items: Invite[]; next?: string }> {
-    const { orgId, tx } = await this.manager();
+    const { orgId, tx } = this.manager();
     let q = tx.selectFrom("invites").select(INVITE_COLS).where("org_id", "=", orgId);
     if (page.after) q = q.where("id", ">", page.after);
     const p = paged(
@@ -215,7 +216,7 @@ export class MembersService {
 
   /** `DELETE /v1/orgs/current/invites/{invite_id}`: only an invite that is still open can be revoked. */
   async revoke(id: string): Promise<void> {
-    const { me, orgId, tx } = await this.manager();
+    const { me, orgId, tx } = this.manager();
     const row = await tx
       .updateTable("invites")
       .set({ revoked_at: sql<Date>`now()` })
