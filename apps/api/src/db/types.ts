@@ -136,6 +136,14 @@ export interface AuditVerifyRuns {
   truncated_at: Int8 | null;
 }
 
+export interface DeletedRows {
+  deleted_at: Generated<Timestamp>;
+  id: Generated<string>;
+  org_id: string;
+  row: Json;
+  table_name: string;
+}
+
 export interface Environments {
   created_at: Generated<Timestamp>;
   description: Generated<string>;
@@ -383,6 +391,7 @@ export interface DB {
   audit_stream_cursor: AuditStreamCursor;
   audit_stream_destinations: AuditStreamDestinations;
   audit_verify_runs: AuditVerifyRuns;
+  deleted_rows: DeletedRows;
   environments: Environments;
   gateway_audit: GatewayAudit;
   gateway_bindings: GatewayBindings;
