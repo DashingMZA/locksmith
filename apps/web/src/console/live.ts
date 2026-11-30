@@ -10,6 +10,57 @@ import { NOW } from "./time";
 const secs = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 const put = <T>(into: T[], rows: T[]) => void into.splice(0, into.length, ...rows);
 
+/** One of the signed-in person's organizations, as `GET /v1/orgs` lists them. */
+export interface OrgChoice {
+  id: string;
+  name: string;
+  personal: boolean;
+  role: string;
+}
+const ORG_KEY = "locksmith.org";
+const cap = (role: string) => role[0]!.toUpperCase() + role.slice(1);
+let orgs: OrgChoice[] = [];
+let chosen = -1;
+// The organization the console is showing, for the calls that name it in their path.
+let currentOrg = "";
+
+/** Remembers, in this browser only, which organization to open next time. An id is not a secret. */
+export function rememberOrg(orgId: string) {
+  try {
+    localStorage.setItem(ORG_KEY, orgId);
+  } catch {
+    // Storage can be blocked; the console then opens the personal organization.
+  }
+}
+/** The organization to open: the one this browser last chose if the person is still in it, else their personal one. */
+export function chooseOrg(list: OrgChoice[]): OrgChoice | undefined {
+  let want: string | null = null;
+  try {
+    want = localStorage.getItem(ORG_KEY);
+  } catch {
+    // As above.
+  }
+  return list.find((o) => o.id === want) ?? list.find((o) => o.personal) ?? list[0];
+}
+/** Opens the console again on fresh data: everything is read once per page load. */
+function reopen() {
+  location.hash = "#/home";
+  location.reload();
+}
+/** The workspace the console opens on: the chosen organization, or the sample data's organization. */
+export const startWorkspace = () => (chosen >= 0 ? chosen : seed.workspaces.length > 1 ? 1 : 0);
+/**
+ * Opens another of the person's organizations: the page reloads on its data, since everything is read once
+ * per page load. False on sample data, where the caller keeps its own behaviour.
+ */
+export function switchOrg(i: number): boolean {
+  const o = orgs[i];
+  if (!o) return false;
+  rememberOrg(o.id);
+  reopen();
+  return true;
+}
+
 let api: Client | undefined;
 const setApi = (c: Client) => void (api = c);
 // The console names things (a project, an agent); the API wants their ids.
@@ -99,6 +150,24 @@ export const remote = {
   async revokeClient(clientId: string) {
     await api!.revokeMcpClient(clientId);
   },
+  /** Creates a team organization owned by the signed-in person, and opens it. */
+  async createOrg(name: string) {
+    rememberOrg((await api!.createOrg(name)).id);
+    reopen();
+  },
+  async renameOrg(name: string) {
+    await api!.renameOrg(currentOrg, name);
+  },
+  /** Deletes the organization the console is showing (the control plane refuses while it holds secrets), then opens the personal one. */
+  async deleteOrg() {
+    await api!.deleteOrg(currentOrg);
+    try {
+      localStorage.removeItem(ORG_KEY);
+    } catch {
+      // Storage can be blocked; the deleted id then simply matches nothing next time.
+    }
+    reopen();
+  },
   /** Returns the invite's token. It is shown once, in a link, and kept nowhere else. */
   async invite(email: string, role: string) {
     const made = await api!.createInvite(email, orgRole(role));
@@ -151,7 +220,12 @@ export function write<T>(
 }
 
 /** `orgId` is "current" for a signed-in person: the control plane takes the organization from the token. */
-export async function load(client: Client, orgId: string, viewer?: { name: string; email: string }): Promise<void> {
+export async function load(
+  client: Client,
+  orgId: string,
+  viewer?: { name: string; email: string },
+  own?: { orgs: OrgChoice[]; chosen: OrgChoice },
+): Promise<void> {
   const api = client;
   const [org, projects, agents, audit, tools, clients, members] = await Promise.all([
     api.getOrg(orgId),
@@ -188,6 +262,7 @@ export async function load(client: Client, orgId: string, viewer?: { name: strin
   );
 
   seed.live.on = true;
+  currentOrg = org.id;
   projects.forEach((p, i) => {
     ids.project.set(p.name, p.id);
     for (const e of envs[i]!) ids.env.set(`${p.name}/${e.name}`, e.id);
@@ -216,7 +291,15 @@ export async function load(client: Client, orgId: string, viewer?: { name: strin
   );
   put(seed.events, audit.items.map(toEvent));
   older = audit.next ?? null;
-  put(seed.workspaces, [{ name: org.name, org: true, sub: org.region }]);
+  // Every organization the person is in, so the switcher can offer them; with the dev org header, just this one.
+  if (own) {
+    orgs = own.orgs;
+    chosen = own.orgs.indexOf(own.chosen);
+    put(
+      seed.workspaces,
+      own.orgs.map((o) => ({ name: o.name, org: !o.personal, sub: o.personal ? "Personal" : cap(o.role) })),
+    );
+  } else put(seed.workspaces, [{ name: org.name, org: true, sub: org.region }]);
   // The viewer first: the console reads the first member as "me". The API names nobody, so a member is shown
   // by email, and the viewer by the name in their token. With the dev org header nobody is the viewer.
   const mine = (m: { email?: string | null }) => Boolean(viewer?.email) && m.email === viewer?.email;
@@ -227,7 +310,6 @@ export async function load(client: Client, orgId: string, viewer?: { name: strin
     : [];
   for (const m of members) if (m.email) ids.member.set(m.email, m.user_id);
   for (const i of invites) ids.invite.set(i.email, i.id);
-  const cap = (role: string) => role[0]!.toUpperCase() + role.slice(1);
   const pending = invites.map((i) => ({
     name: i.email.split("@")[0]!,
     email: i.email,

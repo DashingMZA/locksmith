@@ -23,7 +23,7 @@ import { Icon, Logo, SectionHead, TabBusy, TabLoader, type IconName } from "./ki
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
-import { hasOlderEvents, write } from "./live";
+import { hasOlderEvents, startWorkspace, switchOrg, write } from "./live";
 import { paid } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
@@ -359,8 +359,9 @@ function Workspace({ at, limit }: { at: number; limit: { best: PlanId; cap: numb
               type="button"
               aria-current={i === at || undefined}
               onClick={() => {
-                // Each workspace is its own account: switching to another one asks to sign in to it.
-                if (i !== at) location.hash = `#/switch/${i}`;
+                // On sample data each workspace is its own account: switching asks to sign in to it. A real
+                // person's organizations share one sign-in, so the console just opens the other one.
+                if (i !== at && !switchOrg(i)) location.hash = `#/switch/${i}`;
                 shut();
               }}
             >
@@ -422,8 +423,7 @@ export function Console() {
   const [agents, setAgents] = useState(seed.agents);
   const [paused, setPaused] = useState(false);
   const [note, say] = useState("");
-  // The sample data opens on its organization (the second workspace); a real one is the only workspace.
-  const [at, setAt] = useState(seed.workspaces.length > 1 ? 1 : 0);
+  const [at, setAt] = useState(startWorkspace);
   const ws = seed.workspaces[at]!;
   const live = sessions.filter((s) => s.state === "active");
   const page = route[0] ?? "home";
@@ -489,7 +489,10 @@ export function Console() {
   }, []);
   const unread = useNotices()[0].filter((n) => !n.read).length;
   const HubPage = pageFor(`hub/${page}`);
-  const [planOf, setPlanOf] = useState<PlanId[]>(["Free", "Team"]); // one subscription per workspace
+  // One subscription per workspace. shortcut: a real organization's plan is not read yet, so each shows Free.
+  const [planOf, setPlanOf] = useState<PlanId[]>(() =>
+    seed.live.on ? seed.workspaces.map(() => "Free") : ["Free", "Team"],
+  );
   // The account's best plan sets how many workspaces it may have (Free 1, Team 3, Enterprise by arrangement).
   const best = bestPlan(planOf);
   const wsCap = workspaceCap(best);
@@ -875,11 +878,18 @@ export function Console() {
                   </section>
                 ) : (
                   <Welcome
-                    create={(w) => {
-                      seed.workspaces.push(w);
-                      setPlanOf((x) => [...x, "Free"]);
-                      setAt(seed.workspaces.length - 1);
-                    }}
+                    create={(w) =>
+                      write(
+                        // A person has one personal workspace; what they can add is an organization.
+                        (r) => (w.org ? r.createOrg(w.name) : r.unsupported("Creating another personal workspace")),
+                        () => {
+                          seed.workspaces.push(w);
+                          setPlanOf((x) => [...x, "Free"]);
+                          setAt(seed.workspaces.length - 1);
+                        },
+                        say,
+                      )
+                    }
                   />
                 )
               ) : (

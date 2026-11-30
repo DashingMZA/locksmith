@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { Client } from "@locksmith/control-plane-client";
 import * as seed from "./data";
-import { hasOlderEvents, load, write } from "./live";
+import { chooseOrg, hasOlderEvents, load, rememberOrg, startWorkspace, write } from "./live";
 
 const at = "2026-11-01T00:00:00Z";
 const stamp = { created_at: at, updated_at: at };
@@ -315,4 +315,47 @@ test("write calls the API with the API's ids and changes the page only when the 
     ["revokeInvite", "i1"],
   ]);
   expect(said.at(-1)).toMatch(/no role named Superuser/);
+});
+
+test("the console opens the organization this browser last chose, if the person is still in it", async () => {
+  const orgs = [
+    { id: "o1", name: "Ada", personal: true, role: "owner" },
+    { id: "o2", name: "Acme", personal: false, role: "admin" },
+  ];
+  localStorage.clear();
+  expect(chooseOrg(orgs)?.id).toBe("o1"); // nothing chosen yet: the personal one
+  rememberOrg("o2");
+  expect(chooseOrg(orgs)?.id).toBe("o2");
+  expect(chooseOrg([orgs[0]!])?.id).toBe("o1"); // removed from Acme since: back to the personal one
+  expect(chooseOrg([])).toBeUndefined();
+
+  const api = {
+    getOrg: async () => ({ id: "o2", name: "Acme", region: "eu", ...stamp }),
+    listProjects: async () => [],
+    listAgents: async () => [],
+    listAuditEvents: async () => ({ items: [] }),
+    listMcpTools: async () => [],
+    listMcpClients: async () => [],
+    listMembers: async () => [],
+    listInvites: async () => [],
+  } as unknown as Client;
+  const renamed: unknown[][] = [];
+  Object.assign(api, { renameOrg: async (...a: unknown[]) => void renamed.push(a) });
+  await load(api, "current", { name: "Ada", email: "ada@real.example" }, { orgs, chosen: orgs[1]! });
+  // The switcher offers every organization, and the console starts on the chosen one.
+  expect(seed.workspaces).toEqual([
+    { name: "Ada", org: false, sub: "Personal" },
+    { name: "Acme", org: true, sub: "Admin" },
+  ]);
+  expect(startWorkspace()).toBe(1);
+
+  // Renaming goes to the organization the console is showing.
+  let done = false;
+  write(
+    (r) => r.renameOrg("Acme Ltd"),
+    () => void (done = true),
+    () => {},
+  );
+  await new Promise((r) => setTimeout(r));
+  expect([renamed, done]).toEqual([[["o2", "Acme Ltd"]], true]);
 });
