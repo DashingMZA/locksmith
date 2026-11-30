@@ -57,6 +57,7 @@ test("load replaces the sample rows with the control plane's and drops what it c
       { user_id: "u2", email: "dana@real.example", role: "admin", created_at: at },
       { user_id: "u1", email: "ada@real.example", role: "owner", created_at: at },
     ],
+    listInvites: async () => [],
     listMcpClients: async () => [
       {
         id: "c1",
@@ -154,11 +155,40 @@ test("write calls the API with the API's ids and changes the page only when the 
       };
       return o?.cursor ? { items: [{ ...e, seq: 1 }] } : { items: [{ ...e, seq: 2 }], next: "page-2" };
     },
+    listMembers: async () => [{ user_id: "u2", email: "dana@real.example", role: "member", created_at: at }],
+    listInvites: async () => [
+      {
+        id: "i1",
+        email: "new@real.example",
+        role: "admin",
+        invited_by: "u1",
+        created_at: at,
+        expires_at: "2999-01-01T00:00:00Z",
+        accepted_at: null,
+        revoked_at: null,
+      },
+      {
+        id: "i2",
+        email: "gone@real.example",
+        role: "member",
+        invited_by: "u1",
+        created_at: at,
+        expires_at: "2999-01-01T00:00:00Z",
+        accepted_at: null,
+        revoked_at: at,
+      },
+    ],
+    createInvite: async (...a: unknown[]) => (
+      calls.push(["createInvite", ...a]),
+      { invite: { id: "i3" }, token: "tok" }
+    ),
+    revokeInvite: async (...a: unknown[]) => void calls.push(["revokeInvite", ...a]),
+    setMemberRole: async (...a: unknown[]) => void calls.push(["setMemberRole", ...a]),
+    removeMember: async (...a: unknown[]) => void calls.push(["removeMember", ...a]),
     updateProject: async (...a: unknown[]) => void calls.push(["updateProject", ...a]),
     deleteProject: async (...a: unknown[]) => void calls.push(["deleteProject", ...a]),
     listMcpTools: async () => [],
     listMcpClients: async () => [],
-    listMembers: async () => [],
     createEnvironment: async (...a: unknown[]) => (calls.push(["createEnvironment", ...a]), { id: "e2" }),
     revokeGrant: async (...a: unknown[]) => void calls.push(["revokeGrant", ...a]),
     createGrant: async (...a: unknown[]) => (calls.push(["createGrant", ...a]), { id: "g2" }),
@@ -166,7 +196,12 @@ test("write calls the API with the API's ids and changes the page only when the 
       throw new Error("agent is in use");
     },
   } as unknown as Client;
-  await load(api, "o1");
+  await load(api, "o1", { name: "Ada", email: "ada@real.example" });
+  // A pending invite is listed after the members; a revoked one is not.
+  expect(seed.members.map((m) => [m.email, m.role, m.invited ?? false])).toEqual([
+    ["dana@real.example", "Member", false],
+    ["new@real.example", "Admin", true],
+  ]);
   calls.length = 0;
   const settle = () => new Promise((r) => setTimeout(r));
   let done = 0;
@@ -242,4 +277,42 @@ test("write calls the API with the API's ids and changes the page only when the 
   );
   await settle();
   expect(said.at(-1)).toMatch(/no id for shop/);
+
+  // Member actions go by the API's ids; the invite's token comes back to be shown once.
+  calls.length = 0;
+  let token: string | undefined;
+  write(
+    (r) => r.invite("zoe@real.example", "Member"),
+    (t) => void (token = t),
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.setRole("dana@real.example", "Admin"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.removeMember("dana@real.example"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.cancelInvite("new@real.example"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.setRole("dana@real.example", "Superuser"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(token).toBe("tok");
+  expect(calls).toEqual([
+    ["createInvite", "zoe@real.example", "member"],
+    ["setMemberRole", "u2", "admin"],
+    ["removeMember", "u2"],
+    ["revokeInvite", "i1"],
+  ]);
+  expect(said.at(-1)).toMatch(/no role named Superuser/);
 });

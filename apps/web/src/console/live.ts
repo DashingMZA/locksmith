@@ -18,6 +18,14 @@ const ids = {
   env: new Map<string, string>(),
   agent: new Map<string, string>(),
   grant: new Map<string, string>(),
+  // By email: the page knows people and invites by their address.
+  member: new Map<string, string>(),
+  invite: new Map<string, string>(),
+};
+const orgRole = (role: string) => {
+  const r = role.toLowerCase();
+  if (r !== "owner" && r !== "admin" && r !== "member") throw new Error(`The control plane has no role named ${role}.`);
+  return r;
 };
 const id = (kind: keyof typeof ids, key: string) => {
   const v = ids[kind].get(key);
@@ -90,6 +98,23 @@ export const remote = {
   },
   async revokeClient(clientId: string) {
     await api!.revokeMcpClient(clientId);
+  },
+  /** Returns the invite's token. It is shown once, in a link, and kept nowhere else. */
+  async invite(email: string, role: string) {
+    const made = await api!.createInvite(email, orgRole(role));
+    ids.invite.set(email, made.invite.id);
+    return made.token;
+  },
+  async cancelInvite(email: string) {
+    await api!.revokeInvite(id("invite", email));
+    ids.invite.delete(email);
+  },
+  async setRole(email: string, role: string) {
+    await api!.setMemberRole(id("member", email), orgRole(role));
+  },
+  async removeMember(email: string) {
+    await api!.removeMember(id("member", email));
+    ids.member.delete(email);
   },
   async saveDescription(project: string, description: string) {
     await api!.updateProject(id("project", project), { description });
@@ -195,12 +220,28 @@ export async function load(client: Client, orgId: string, viewer?: { name: strin
   // The viewer first: the console reads the first member as "me". The API names nobody, so a member is shown
   // by email, and the viewer by the name in their token. With the dev org header nobody is the viewer.
   const mine = (m: { email?: string | null }) => Boolean(viewer?.email) && m.email === viewer?.email;
+  // Invites need a signed-in person; with the dev org header the API refuses the list.
+  const now = Date.now();
+  const invites = viewer
+    ? (await api.listInvites()).filter((i) => !i.accepted_at && !i.revoked_at && Date.parse(i.expires_at) > now)
+    : [];
+  for (const m of members) if (m.email) ids.member.set(m.email, m.user_id);
+  for (const i of invites) ids.invite.set(i.email, i.id);
+  const cap = (role: string) => role[0]!.toUpperCase() + role.slice(1);
+  const pending = invites.map((i) => ({
+    name: i.email.split("@")[0]!,
+    email: i.email,
+    role: cap(i.role),
+    team: "",
+    seen: NOW,
+    invited: true,
+  }));
   const people = [...members]
     .sort((x, y) => Number(mine(y)) - Number(mine(x)))
     .map((m) => ({
       name: (mine(m) && viewer?.name) || m.email || "Unknown",
       email: m.email ?? "",
-      role: m.role[0]!.toUpperCase() + m.role.slice(1),
+      role: cap(m.role),
       team: "",
       seen: NOW,
       joined: secs(m.created_at),
@@ -209,8 +250,8 @@ export async function load(client: Client, orgId: string, viewer?: { name: strin
   put(
     seed.members,
     people.length
-      ? people
-      : [{ name: viewer?.name || "You", email: viewer?.email ?? "", role: "Owner", team: "", seen: NOW }],
+      ? [...people, ...pending]
+      : [{ name: viewer?.name || "You", email: viewer?.email ?? "", role: "Owner", team: "", seen: NOW }, ...pending],
   );
   put(seed.sessions, []);
   put(seed.shares, []);

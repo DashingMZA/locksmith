@@ -853,7 +853,7 @@ export function Console() {
               ) : page === "sm" ? (
                 <Soon id="secrets" tab={route[1]} space="secrets-lobby" sub={route[2]} say={say} />
               ) : page === "members" ? (
-                <Members acl={acl} tab={route[1]} />
+                <Members acl={acl} tab={route[1]} say={say} />
               ) : page === "account" ? (
                 <Account appearance={appearance} setAppearance={setAppearance} />
               ) : page === "app" ? (
@@ -1337,11 +1337,13 @@ function Sharing({ say }: { say: (note: string) => void }) {
   );
 }
 
-function Members({ acl, tab }: { acl: Acl; tab?: string }) {
+function Members({ acl, tab, say }: { acl: Acl; tab?: string; say: (note: string) => void }) {
   const at = tab === "groups" || tab === "roles" ? tab : "users";
   const roles = seed.roles;
-  const [users, setUsers] = useState(() => seed.members.map((m, i) => ({ ...m, i, invited: false })));
+  const [users, setUsers] = useState(() => seed.members.map((m, i) => ({ ...m, i, invited: m.invited ?? false })));
   const [inviting, setInviting] = useState(false);
+  // A new invite's link, held only while its panel is open. On sample data there is none.
+  const [link, setLink] = useState<{ email: string; url: string } | null>(null);
   const noGroups = useLocked("groups");
   const Groups = paid.pages["members/groups"];
   const plan = useContext(PlanContext);
@@ -1358,20 +1360,18 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
   const invite = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const email = String(f.get("email")).trim();
-    setUsers((us) => [
-      ...us,
-      {
-        name: email.split("@")[0]!,
-        email,
-        role: String(f.get("role")),
-        team: String(f.get("group")),
-        seen: NOW,
-        i: -1,
-        invited: true,
+    const email = String(f.get("email")).trim().toLowerCase(),
+      role = String(f.get("role")),
+      team = String(f.get("group") ?? "");
+    write(
+      (r) => r.invite(email, role),
+      (token) => {
+        setUsers((us) => [...us, { name: email.split("@")[0]!, email, role, team, seen: NOW, i: -1, invited: true }]);
+        setInviting(false);
+        setLink(token ? { email, url: `${location.origin}${location.pathname}#/invite/${token}` } : null);
       },
-    ]);
-    setInviting(false);
+      say,
+    );
   };
   return (
     <section>
@@ -1427,6 +1427,22 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
       )}
       {at === "users" && (
         <>
+          {link && (
+            <Card
+              className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5"
+              role="status"
+            >
+              <h2>Send this link to {link.email}</h2>
+              <p>
+                It is shown once and works for 7 days. Locksmith does not email it: whoever opens it and signs in with
+                that address joins the organization.
+              </p>
+              <code className="block break-all">{link.url}</code>
+              <Button variant="outline" size="sm" type="button" style={{ marginTop: 12 }} onClick={() => setLink(null)}>
+                I have copied it
+              </Button>
+            </Card>
+          )}
           {inviting && (
             <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
               <form className="contents" onSubmit={invite} aria-label="Invite user">
@@ -1472,7 +1488,10 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                   </Button>
                 </div>
                 <p className="hint">
-                  They get an email with a link. Until they accept, they are listed as invited and can open nothing.
+                  {seed.live.on
+                    ? "You get a link to send them; Locksmith does not email it."
+                    : "They get an email with a link."}{" "}
+                  Until they accept, they are listed as invited and can open nothing.
                 </p>
               </form>
             </Card>
@@ -1504,7 +1523,16 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                         <Dropdown
                           aria-label={`Role of ${u.name}`}
                           value={u.role}
-                          onChange={(e) => setUsers((us) => us.map((x) => (x === u ? { ...x, role: e } : x)))}
+                          onChange={(e) =>
+                            write(
+                              (r) =>
+                                u.invited
+                                  ? r.unsupported("Changing the role of a pending invite")
+                                  : r.setRole(u.email, e),
+                              () => setUsers((us) => us.map((x) => (x === u ? { ...x, role: e } : x))),
+                              say,
+                            )
+                          }
                         >
                           {roles.map((r) => (
                             <Option key={r.name}>{r.name}</Option>
@@ -1549,7 +1577,13 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                           className="text-(--destructive-text)"
                           type="button"
                           aria-label={`${u.invited ? "Cancel invite for" : "Remove"} ${u.name}`}
-                          onClick={() => setUsers((us) => us.filter((x) => x !== u))}
+                          onClick={() =>
+                            write(
+                              (r) => (u.invited ? r.cancelInvite(u.email) : r.removeMember(u.email)),
+                              () => setUsers((us) => us.filter((x) => x !== u)),
+                              say,
+                            )
+                          }
                         >
                           {u.invited ? "Cancel invite" : "Remove"}
                         </Button>
