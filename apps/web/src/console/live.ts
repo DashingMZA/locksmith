@@ -3,7 +3,7 @@
 // yet (sessions, members, groups, sharing, integrations) are removed, so nothing invented sits next to real data.
 // shortcut: read once per page load. Changes go through `write`; an action that is not wired to it yet still
 // changes only the page's own copy.
-import type { Client } from "@locksmith/control-plane-client";
+import type { AuditEvent, Client } from "@locksmith/control-plane-client";
 import * as seed from "./data";
 import { NOW } from "./time";
 
@@ -18,12 +18,35 @@ const ids = {
   env: new Map<string, string>(),
   agent: new Map<string, string>(),
   grant: new Map<string, string>(),
+  // By email: the page knows people and invites by their address.
+  member: new Map<string, string>(),
+  invite: new Map<string, string>(),
+};
+const orgRole = (role: string) => {
+  const r = role.toLowerCase();
+  if (r !== "owner" && r !== "admin" && r !== "member") throw new Error(`The control plane has no role named ${role}.`);
+  return r;
 };
 const id = (kind: keyof typeof ids, key: string) => {
   const v = ids[kind].get(key);
   if (!v) throw new Error(`The console has no id for ${key}. Reload the page.`);
   return v;
 };
+const toEvent = (e: AuditEvent): seed.Event => ({
+  seq: e.seq,
+  at: secs(e.at),
+  label: e.kind,
+  target: e.target ?? "",
+  actor: e.actor,
+  // Anything that is not a plain success reads as a denial, never as a success.
+  outcome: e.outcome === "ok" ? "ok" : e.outcome === "redaction_failed" ? "redaction_failed" : "denied",
+  digest: e.digest.slice(0, 8),
+});
+// Where the next page of older audit events starts; null when everything is loaded, or on sample data.
+let older: string | null = null;
+/** True while the control plane has audit events older than those shown. */
+export const hasOlderEvents = () => older !== null;
+
 const iso = (ts: number | null) => (ts === null ? null : new Date(ts * 1000).toISOString());
 
 /** The changes the console can make through the API, by the names the pages use. */
@@ -75,6 +98,38 @@ export const remote = {
   },
   async revokeClient(clientId: string) {
     await api!.revokeMcpClient(clientId);
+  },
+  /** Returns the invite's token. It is shown once, in a link, and kept nowhere else. */
+  async invite(email: string, role: string) {
+    const made = await api!.createInvite(email, orgRole(role));
+    ids.invite.set(email, made.invite.id);
+    return made.token;
+  },
+  async cancelInvite(email: string) {
+    await api!.revokeInvite(id("invite", email));
+    ids.invite.delete(email);
+  },
+  async setRole(email: string, role: string) {
+    await api!.setMemberRole(id("member", email), orgRole(role));
+  },
+  async removeMember(email: string) {
+    await api!.removeMember(id("member", email));
+    ids.member.delete(email);
+  },
+  async saveDescription(project: string, description: string) {
+    await api!.updateProject(id("project", project), { description });
+  },
+  /** The control plane deletes the project's environments, secrets and grants with it. */
+  async deleteProject(project: string) {
+    await api!.deleteProject(id("project", project));
+    ids.project.delete(project);
+    for (const k of ids.env.keys()) if (k.startsWith(`${project}/`)) ids.env.delete(k);
+  },
+  /** Appends the next page of older audit events to the list. */
+  async olderEvents() {
+    const page = await api!.listAuditEvents({ cursor: older, limit: 100 });
+    seed.events.push(...page.items.map(toEvent));
+    older = page.next ?? null;
   },
   /** For an action no endpoint serves: it refuses, so the console never says it saved what it did not. */
   async unsupported(what: string): Promise<never> {
@@ -159,29 +214,34 @@ export async function load(client: Client, orgId: string, viewer?: { name: strin
       lastSeen: secs(a.updated_at), // shortcut: the API has no last-seen time; this is the last change to the agent
     })),
   );
-  put(
-    seed.events,
-    audit.items.map((e) => ({
-      seq: e.seq,
-      at: secs(e.at),
-      label: e.kind,
-      target: e.target ?? "",
-      actor: e.actor,
-      // Anything that is not a plain success reads as a denial, never as a success.
-      outcome: e.outcome === "ok" ? "ok" : e.outcome === "redaction_failed" ? "redaction_failed" : "denied",
-      digest: e.digest.slice(0, 8),
-    })),
-  );
+  put(seed.events, audit.items.map(toEvent));
+  older = audit.next ?? null;
   put(seed.workspaces, [{ name: org.name, org: true, sub: org.region }]);
   // The viewer first: the console reads the first member as "me". The API names nobody, so a member is shown
   // by email, and the viewer by the name in their token. With the dev org header nobody is the viewer.
   const mine = (m: { email?: string | null }) => Boolean(viewer?.email) && m.email === viewer?.email;
+  // Invites need a signed-in person; with the dev org header the API refuses the list.
+  const now = Date.now();
+  const invites = viewer
+    ? (await api.listInvites()).filter((i) => !i.accepted_at && !i.revoked_at && Date.parse(i.expires_at) > now)
+    : [];
+  for (const m of members) if (m.email) ids.member.set(m.email, m.user_id);
+  for (const i of invites) ids.invite.set(i.email, i.id);
+  const cap = (role: string) => role[0]!.toUpperCase() + role.slice(1);
+  const pending = invites.map((i) => ({
+    name: i.email.split("@")[0]!,
+    email: i.email,
+    role: cap(i.role),
+    team: "",
+    seen: NOW,
+    invited: true,
+  }));
   const people = [...members]
     .sort((x, y) => Number(mine(y)) - Number(mine(x)))
     .map((m) => ({
       name: (mine(m) && viewer?.name) || m.email || "Unknown",
       email: m.email ?? "",
-      role: m.role[0]!.toUpperCase() + m.role.slice(1),
+      role: cap(m.role),
       team: "",
       seen: NOW,
       joined: secs(m.created_at),
@@ -190,8 +250,8 @@ export async function load(client: Client, orgId: string, viewer?: { name: strin
   put(
     seed.members,
     people.length
-      ? people
-      : [{ name: viewer?.name || "You", email: viewer?.email ?? "", role: "Owner", team: "", seen: NOW }],
+      ? [...people, ...pending]
+      : [{ name: viewer?.name || "You", email: viewer?.email ?? "", role: "Owner", team: "", seen: NOW }, ...pending],
   );
   put(seed.sessions, []);
   put(seed.shares, []);

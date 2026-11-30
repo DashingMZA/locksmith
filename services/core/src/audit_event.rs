@@ -175,6 +175,25 @@ mod tests {
         }
     }
 
+    /// T6 task 4.2: the org lifecycle kinds are accepted, with the org as target and ids only.
+    #[test]
+    fn maps_org_lifecycle_events() {
+        for (kind_in, kind_out) in [
+            ("org.created", kind::ORG_CREATED),
+            ("org.renamed", kind::ORG_RENAMED),
+            ("org.deleted", kind::ORG_DELETED),
+        ] {
+            let mut v = base();
+            v["kind"] = json!(kind_in);
+            v["actor"] = json!({"type": "user", "id": "44444444-4444-4444-8444-444444444444"});
+            v["target"] = json!({"type": "org", "id": "11111111-1111-4111-8111-111111111111"});
+            v["attrs"] = json!({"role": "owner"});
+            let e = req(v).unwrap().to_event().unwrap();
+            assert_eq!(e.kind, kind_out);
+            assert!(matches!(e.target, Some(Target::Org(_))));
+        }
+    }
+
     #[test]
     fn refuses_what_is_not_allow_listed() {
         for (field, value, why) in [

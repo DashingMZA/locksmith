@@ -384,6 +384,8 @@ export interface Member {
   seen: number;
   /** When the person joined; set for members read from the control plane, which reports no last-active time. */
   joined?: number;
+  /** An invite that has not been accepted yet. */
+  invited?: boolean;
 }
 export const members: Member[] = [
   { name: "Tomer Levy", email: "tomer@acme.example", role: "Owner", team: "Platform", seen: NOW - 2 * m },
