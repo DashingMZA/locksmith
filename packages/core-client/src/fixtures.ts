@@ -3,7 +3,7 @@
 // token, key or secret value appears here.
 import type {
   AgentTokenVerdict, AppendAuditEventResponse, EnrollmentSecretVerdict, GeneratedEnrollmentSecret,
-  JwkSet, MintedToken, Problem, SignCheckpointResponse, UnwrapDekResponse, WorkloadTokenVerdict, WrapDekResponse,
+  HashedInviteToken, JwkSet, MintedInviteToken, MintedToken, Problem, SignCheckpointResponse, UnwrapDekResponse, WorkloadTokenVerdict, WrapDekResponse,
 } from "./index";
 
 export const fixtureIds = {
@@ -48,6 +48,12 @@ export const verifyEnrollmentSecret: EnrollmentSecretVerdict = { valid: true, or
 export const verifyEnrollmentSecretInvalid: EnrollmentSecretVerdict = {
   valid: false, org_id: fixtureIds.org, agent_id: fixtureIds.agent, reason: "wrong_secret",
 };
+// Fake: the right shape (43 base64url chars) and the SHA-256 of that text.
+export const mintInviteToken: MintedInviteToken = {
+  token: "A".repeat(43),
+  token_hash: "0f007385b6f9d4b7eeb2748605afe1a984a0a3bfa3f014d09e2a784ce9e5cd1a",
+};
+export const hashInviteToken: HashedInviteToken = { token_hash: mintInviteToken.token_hash };
 
 export const unauthorized: Problem = { type: "about:blank", title: "Unauthorized", status: 401, detail: null };
 export const badRequest: Problem = { type: "about:blank", title: "Bad Request", status: 400, detail: "invalid request" };
@@ -56,5 +62,5 @@ export const badRequest: Problem = { type: "about:blank", title: "Bad Request", 
 export const fixtures = {
   appendAuditEvent, signAuditCheckpoint, mintAgentToken, verifyAgentToken,
   mintWorkloadToken, verifyWorkloadToken, wrapDek, unwrapDek,
-  generateEnrollmentSecret, verifyEnrollmentSecret, getAgentTokenJwks,
+  generateEnrollmentSecret, verifyEnrollmentSecret, getAgentTokenJwks, mintInviteToken, hashInviteToken,
 } as const;

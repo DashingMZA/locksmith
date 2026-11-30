@@ -1,4 +1,14 @@
-import { Member } from "../orgs/members.schemas.js";
+import {
+  AcceptedInvite,
+  AcceptInvite,
+  Invite,
+  InviteCreated,
+  InviteParams,
+  Member,
+  MemberParams,
+  NewInvite,
+  PatchMember,
+} from "../orgs/members.schemas.js";
 import { NewOrg, Org, OrgListItem, OrgParams } from "../orgs/orgs.schemas.js";
 import {
   Environment,
@@ -129,6 +139,49 @@ routes.push(
     path: "/v1/orgs/current/members",
     query: PageQuerySchema,
     responses: { 200: Paged(Member), ...E(400, 401, 403, 503) },
+  }),
+);
+
+// T6 member management and invites: Nest-only too.
+const memberPath = "/v1/orgs/current/members/{user_id}";
+const invitesPath = "/v1/orgs/current/invites";
+routes.push(
+  defineRoute({
+    method: "PATCH",
+    path: memberPath,
+    params: MemberParams,
+    body: PatchMember,
+    responses: { 200: Member, ...E(400, 401, 403, 404, 409, 503) },
+  }),
+  defineRoute({
+    method: "DELETE",
+    path: memberPath,
+    params: MemberParams,
+    responses: { 204: null, ...E(401, 403, 404, 409, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: invitesPath,
+    body: NewInvite,
+    responses: { 201: InviteCreated, ...E(400, 401, 403, 503) },
+  }),
+  defineRoute({
+    method: "GET",
+    path: invitesPath,
+    query: PageQuerySchema,
+    responses: { 200: Paged(Invite), ...E(400, 401, 403, 503) },
+  }),
+  defineRoute({
+    method: "DELETE",
+    path: `${invitesPath}/{invite_id}`,
+    params: InviteParams,
+    responses: { 204: null, ...E(401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: "/v1/invites/accept",
+    body: AcceptInvite,
+    responses: { 200: AcceptedInvite, ...E(400, 401, 403, 404, 503) },
   }),
 );
 

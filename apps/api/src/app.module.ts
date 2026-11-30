@@ -6,6 +6,7 @@ import { LoggerModule } from "nestjs-pino";
 import { AuthModule } from "./auth/auth.module.js";
 import { UsersModule } from "./users/users.module.js";
 import { OrgsModule } from "./orgs/orgs.module.js";
+import { MembersModule } from "./orgs/members.module.js";
 import { AgentsModule } from "./agents/agents.module.js";
 import { ProjectsModule } from "./projects/projects.module.js";
 import { SecretsModule } from "./secrets/secrets.module.js";
@@ -38,6 +39,7 @@ import { REDACT_PATHS, loggerFormatters, loggerSerializers } from "./logging.js"
     AuthModule,
     UsersModule,
     OrgsModule,
+    MembersModule,
     AgentsModule,
     ProjectsModule,
     SecretsModule,

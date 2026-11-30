@@ -145,6 +145,33 @@ mod tests {
         assert_eq!(req(v).unwrap().to_event().unwrap(), direct);
     }
 
+    /// T6: a member event names the org as target and the member, invite and role in `attrs`.
+    #[test]
+    fn maps_member_and_invite_events() {
+        for (kind_in, kind_out) in [
+            ("member.invited", kind::MEMBER_INVITED),
+            ("invite.accepted", kind::INVITE_ACCEPTED),
+            ("invite.revoked", kind::INVITE_REVOKED),
+            ("member.role_changed", kind::MEMBER_ROLE_CHANGED),
+            ("member.removed", kind::MEMBER_REMOVED),
+            ("member.left", kind::MEMBER_LEFT),
+        ] {
+            let mut v = base();
+            v["kind"] = json!(kind_in);
+            v["actor"] = json!({"type": "user", "id": "44444444-4444-4444-8444-444444444444"});
+            v["target"] = json!({"type": "org", "id": "11111111-1111-4111-8111-111111111111"});
+            v["attrs"] = json!({
+                "member_id": "33333333-3333-4333-8333-333333333333",
+                "invite_id": "55555555-5555-4555-8555-555555555555",
+                "role": "admin"
+            });
+            let e = req(v).unwrap().to_event().unwrap();
+            assert_eq!(e.kind, kind_out);
+            assert!(matches!(e.actor, Actor::User(_)));
+            assert!(matches!(e.target, Some(Target::Org(_))));
+        }
+    }
+
     #[test]
     fn refuses_what_is_not_allow_listed() {
         for (field, value, why) in [

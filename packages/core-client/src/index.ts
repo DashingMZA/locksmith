@@ -2,7 +2,8 @@
 // services/core/openapi.json (`npm run gen`); a drift test fails when they disagree.
 // Nothing here logs or persists a request or response body: tokens only live in the objects
 // handed to the caller, and the API carries no plaintext vault secret or key bytes by design
-// (the agent enrollment secret from generateEnrollmentSecret is returned once, for display).
+// (the agent enrollment secret from generateEnrollmentSecret and the org invite token from
+// mintInviteToken are each returned once, for display).
 import createClient, { type Client } from "openapi-fetch";
 import type { components, paths } from "./schema";
 
@@ -29,6 +30,8 @@ export type GenerateEnrollmentSecretRequest = S["GenerateEnrollmentSecretRequest
 export type GeneratedEnrollmentSecret = S["GeneratedEnrollmentSecret"];
 export type VerifyEnrollmentSecretRequest = S["VerifyEnrollmentSecretRequest"];
 export type EnrollmentSecretVerdict = S["EnrollmentSecretVerdict"];
+export type MintedInviteToken = S["MintedInviteToken"];
+export type HashedInviteToken = S["HashedInviteToken"];
 export type Problem = S["Problem"];
 
 export type CoreRawClient = Client<paths>;
@@ -86,6 +89,10 @@ export function createCoreClient(opts: CoreClientOptions) {
     /** `enrollment_hash: null` for an unknown agent (the core then runs the dummy-hash path). */
     verifyEnrollmentSecret: async (body: VerifyEnrollmentSecretRequest) =>
       unwrap(await raw.POST("/v1/enrollment-secrets/verify", { body })),
+    /** A new org invite token: show `token` to the inviter once; store only `token_hash`. */
+    mintInviteToken: async () => unwrap(await raw.POST("/v1/invite-tokens/mint", { body: {} })),
+    /** The hash an invite was stored under. A value not shaped like a token is a 400 `CoreError`. */
+    hashInviteToken: async (token: string) => unwrap(await raw.POST("/v1/invite-tokens/hash", { body: { token } })),
   };
 }
 export type CoreClient = ReturnType<typeof createCoreClient>;

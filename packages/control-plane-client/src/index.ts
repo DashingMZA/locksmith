@@ -22,6 +22,12 @@ export type OrgMembership = Items<"/v1/orgs">;
 export type OrgRole = OrgMembership["role"];
 /** One member of the bound org. */
 export type Member = Items<"/v1/orgs/current/members">;
+/** An invite as listed: never its token. */
+export type Invite = Items<"/v1/orgs/current/invites">;
+type Json<R> = R extends { content: { "application/json": infer T } } ? T : never;
+/** The create answer: the only time the invite token is returned. Never cache or store it. */
+export type InviteCreated = Json<paths["/v1/orgs/current/invites"]["post"]["responses"][201]>;
+export type AcceptedInvite = Json<paths["/v1/invites/accept"]["post"]["responses"][200]>;
 export type Project = components["schemas"]["Project"];
 export type NewProject = components["schemas"]["NewProject"];
 export type Environment = components["schemas"]["Environment"];
@@ -163,6 +169,16 @@ export interface Client {
   listOrgs(): Promise<OrgMembership[]>;
   /** Members of the bound org. */
   listMembers(): Promise<Member[]>;
+  /** Owners and admins only; the last owner cannot be demoted (409). */
+  setMemberRole(userId: string, role: OrgRole): Promise<Member>;
+  /** Removes a member of the bound org; with the caller's own id it is "leave". The last owner stays (409). */
+  removeMember(userId: string): Promise<void>;
+  /** Invites an address. No email is sent: pass the returned `token` on yourself; it is shown this once. */
+  createInvite(email: string, role: OrgRole): Promise<InviteCreated>;
+  listInvites(): Promise<Invite[]>;
+  revokeInvite(id: string): Promise<void>;
+  /** Joins the inviting org. The token goes in the body; any failure is the same 404. */
+  acceptInvite(token: string): Promise<AcceptedInvite>;
   listProjects(): Promise<Project[]>;
   createProject(body: NewProject): Promise<Project>;
   updateProject(id: string, body: Patch): Promise<Project>;
@@ -258,6 +274,14 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     getOrg: (org_id) => run(c.GET("/v1/orgs/{org_id}", { params: { path: { org_id } } })),
     listOrgs: () => all((cursor) => run(c.GET("/v1/orgs", { params: { query: q(cursor) } }))),
     listMembers: () => all((cursor) => run(c.GET("/v1/orgs/current/members", { params: { query: q(cursor) } }))),
+    setMemberRole: (user_id, role) =>
+      run(c.PATCH("/v1/orgs/current/members/{user_id}", { params: { path: { user_id } }, body: { role } })),
+    removeMember: (user_id) => run(c.DELETE("/v1/orgs/current/members/{user_id}", { params: { path: { user_id } } })),
+    createInvite: (email, role) => run(c.POST("/v1/orgs/current/invites", { body: { email, role } })),
+    listInvites: () => all((cursor) => run(c.GET("/v1/orgs/current/invites", { params: { query: q(cursor) } }))),
+    revokeInvite: (invite_id) =>
+      run(c.DELETE("/v1/orgs/current/invites/{invite_id}", { params: { path: { invite_id } } })),
+    acceptInvite: (token) => run(c.POST("/v1/invites/accept", { body: { token } })),
     listProjects: () => all((cursor) => run(c.GET("/v1/projects", { params: { query: q(cursor) } }))),
     createProject: (body) => run(c.POST("/v1/projects", { body })),
     updateProject: (project_id, body) =>

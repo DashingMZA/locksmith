@@ -46,7 +46,7 @@ pub(crate) fn problem(status: StatusCode, detail: &'static str) -> Response {
         .into_response()
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().fold(String::with_capacity(64), |mut s, b| {
         let _ = write!(s, "{b:02x}");
         s

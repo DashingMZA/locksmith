@@ -63,3 +63,5 @@ e009ecf947a1cbde65c3dae35023062e15315809:packages/control-plane-client/src/index
 crates/ls-envelope/vectors/hpke-v1.json:generic-api-key:54
 # b2 dev-only compose agent signing seed (public placeholder, not a secret) (worker captain-america, 2026-11-24).
 9b326952d700a3331c31da7abe3de60420ffa1be:infra/compose/.env.example:generic-api-key:31
+# t6 invite-token fixture: the SHA-256 of a fake token ("A" x 43), not a credential (owner, 2026-11-30).
+143240a9a53a5087a46d4ca91539a822522af704:packages/core-client/src/fixtures.ts:generic-api-key:54
