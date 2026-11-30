@@ -227,7 +227,7 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
         <h2 id="set-danger">Delete {org ? "this organization" : "this workspace"}</h2>
         <p className="text-muted-foreground">
           {seed.live.on
-            ? `${name} can be deleted once it holds no secrets: delete or move them first. Your personal workspace cannot be deleted. This cannot be undone.`
+            ? `Deleting closes ${name} at once: nobody can open it and its agents stop. Its data is kept, then removed for good after the retention period that regulations require. It can be deleted once it holds no secrets, and your personal workspace cannot be deleted.`
             : `Deletes every project, secret, grant and connection in ${name}. Agents lose access at once. This cannot be undone, so export what you need first.`}
         </p>
         <div className="set-form flex flex-wrap items-center gap-2" style={{ marginTop: 12 }}>
