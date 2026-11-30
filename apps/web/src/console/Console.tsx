@@ -880,7 +880,8 @@ export function Console() {
                   <Welcome
                     create={(w) =>
                       write(
-                        (r) => r.unsupported("Creating an organization"),
+                        // A person has one personal workspace; what they can add is an organization.
+                        (r) => (w.org ? r.createOrg(w.name) : r.unsupported("Creating another personal workspace")),
                         () => {
                           seed.workspaces.push(w);
                           setPlanOf((x) => [...x, "Free"]);

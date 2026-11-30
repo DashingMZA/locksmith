@@ -7,6 +7,7 @@ import { Button } from "@locksmith-hq/ui/button";
 import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
 import * as seed from "./data";
+import { write } from "./live";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { FEATURES, GateBadge, useLocked, type Feature } from "./plans";
 import "./settings.css";
@@ -89,8 +90,17 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
       onSubmit={(e) => {
         e.preventDefault();
         if (noSignIn) return;
-        setSaved(s);
-        say("Settings saved");
+        // The control plane keeps the name only: with it, any other change here is refused, not half-saved.
+        const beyondName = JSON.stringify({ ...s, name: saved.name }) !== JSON.stringify(saved);
+        write(
+          (r) => (beyondName ? r.unsupported("Saving these settings") : r.renameOrg(s.name.trim())),
+          () => {
+            setSaved(s);
+            ws.name = s.name.trim() || ws.name;
+            say("Settings saved");
+          },
+          say,
+        );
       }}
     >
       <div className="screen-head">
@@ -216,8 +226,9 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
       >
         <h2 id="set-danger">Delete {org ? "this organization" : "this workspace"}</h2>
         <p className="text-muted-foreground">
-          Deletes every project, secret, grant and connection in {name}. Agents lose access at once. This cannot be
-          undone, so export what you need first.
+          {seed.live.on
+            ? `Deleting closes ${name} at once: nobody can open it and its agents stop. Its data is kept, then removed for good after the retention period that regulations require. It can be deleted once it holds no secrets, and your personal workspace cannot be deleted.`
+            : `Deletes every project, secret, grant and connection in ${name}. Agents lose access at once. This cannot be undone, so export what you need first.`}
         </p>
         <div className="set-form flex flex-wrap items-center gap-2" style={{ marginTop: 12 }}>
           <Input
@@ -227,7 +238,18 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
             onChange={(e) => setConfirm(e.target.value)}
             autoComplete="off"
           />
-          <Button variant="destructive" type="button" disabled={confirm !== name}>
+          <Button
+            variant="destructive"
+            type="button"
+            disabled={confirm !== name}
+            onClick={() =>
+              write(
+                (r) => r.deleteOrg(),
+                () => {}, // on sample data there is nothing to delete
+                say,
+              )
+            }
+          >
             Delete {name}
           </Button>
         </div>

@@ -339,6 +339,8 @@ test("the console opens the organization this browser last chose, if the person 
     listMembers: async () => [],
     listInvites: async () => [],
   } as unknown as Client;
+  const renamed: unknown[][] = [];
+  Object.assign(api, { renameOrg: async (...a: unknown[]) => void renamed.push(a) });
   await load(api, "current", { name: "Ada", email: "ada@real.example" }, { orgs, chosen: orgs[1]! });
   // The switcher offers every organization, and the console starts on the chosen one.
   expect(seed.workspaces).toEqual([
@@ -346,4 +348,14 @@ test("the console opens the organization this browser last chose, if the person 
     { name: "Acme", org: true, sub: "Admin" },
   ]);
   expect(startWorkspace()).toBe(1);
+
+  // Renaming goes to the organization the console is showing.
+  let done = false;
+  write(
+    (r) => r.renameOrg("Acme Ltd"),
+    () => void (done = true),
+    () => {},
+  );
+  await new Promise((r) => setTimeout(r));
+  expect([renamed, done]).toEqual([[["o2", "Acme Ltd"]], true]);
 });

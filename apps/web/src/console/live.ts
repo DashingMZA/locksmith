@@ -21,6 +21,8 @@ const ORG_KEY = "locksmith.org";
 const cap = (role: string) => role[0]!.toUpperCase() + role.slice(1);
 let orgs: OrgChoice[] = [];
 let chosen = -1;
+// The organization the console is showing, for the calls that name it in their path.
+let currentOrg = "";
 
 /** Remembers, in this browser only, which organization to open next time. An id is not a secret. */
 export function rememberOrg(orgId: string) {
@@ -40,6 +42,11 @@ export function chooseOrg(list: OrgChoice[]): OrgChoice | undefined {
   }
   return list.find((o) => o.id === want) ?? list.find((o) => o.personal) ?? list[0];
 }
+/** Opens the console again on fresh data: everything is read once per page load. */
+function reopen() {
+  location.hash = "#/home";
+  location.reload();
+}
 /** The workspace the console opens on: the chosen organization, or the sample data's organization. */
 export const startWorkspace = () => (chosen >= 0 ? chosen : seed.workspaces.length > 1 ? 1 : 0);
 /**
@@ -50,8 +57,7 @@ export function switchOrg(i: number): boolean {
   const o = orgs[i];
   if (!o) return false;
   rememberOrg(o.id);
-  location.hash = "#/home";
-  location.reload();
+  reopen();
   return true;
 }
 
@@ -143,6 +149,24 @@ export const remote = {
   },
   async revokeClient(clientId: string) {
     await api!.revokeMcpClient(clientId);
+  },
+  /** Creates a team organization owned by the signed-in person, and opens it. */
+  async createOrg(name: string) {
+    rememberOrg((await api!.createOrg(name)).id);
+    reopen();
+  },
+  async renameOrg(name: string) {
+    await api!.renameOrg(currentOrg, name);
+  },
+  /** Deletes the organization the console is showing (the control plane refuses while it holds secrets), then opens the personal one. */
+  async deleteOrg() {
+    await api!.deleteOrg(currentOrg);
+    try {
+      localStorage.removeItem(ORG_KEY);
+    } catch {
+      // Storage can be blocked; the deleted id then simply matches nothing next time.
+    }
+    reopen();
   },
   /** Returns the invite's token. It is shown once, in a link, and kept nowhere else. */
   async invite(email: string, role: string) {
@@ -238,6 +262,7 @@ export async function load(
   );
 
   seed.live.on = true;
+  currentOrg = org.id;
   projects.forEach((p, i) => {
     ids.project.set(p.name, p.id);
     for (const e of envs[i]!) ids.env.set(`${p.name}/${e.name}`, e.id);
