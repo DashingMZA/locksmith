@@ -34,13 +34,11 @@ export class OrgBindingGuard implements CanActivate {
       await this.auth.canActivate(context);
       const { orgId: personalOrgId, userId } = await this.users.resolve(req.identity!);
       const orgId = this.selected(req.headers[ORG_HEADER]) ?? personalOrgId;
-      // The membership is checked before the org is bound: a non-member, a removed member and an
+      // The membership is checked in the request's own transaction, right after it binds the org
+      // (`TenantService.runInRequest`, with the row locked): a non-member, a removed member and an
       // unknown org all get the same 404, and a miss never falls back to another org.
-      const role = await this.users.roleIn(userId, orgId);
-      if (!role) throw new ProblemException("not-found");
       this.tenant.setOrgId(orgId);
       this.tenant.setUserId(userId);
-      this.tenant.setRole(role);
       return true;
     }
     if (!this.devAuth) throw new ProblemException("unauthenticated");

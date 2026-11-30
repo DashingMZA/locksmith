@@ -4,7 +4,6 @@ import { AUDIT_SINK, issuerHost, type AuditSink } from "../audit/audit-sink.js";
 import type { HumanIdentity } from "../auth/human-auth.js";
 import { KYSELY, type Database } from "../db/db.module.js";
 import type { DB } from "../db/types.js";
-import type { OrgRole } from "../orgs/orgs.schemas.js";
 import { ProblemException } from "../platform/problem.js";
 
 /** Name of an auto-created personal org (Rust `users::PERSONAL_ORG_NAME`). */
@@ -89,24 +88,6 @@ export class UsersService {
         });
       }
       return { userId: user.id, orgId, created: true, orgCreated: !linked };
-    });
-  }
-
-  /**
-   * The person's role in an org, or undefined when they are not a member (or the org does not exist):
-   * the same answer, so a caller cannot tell the two apart. `app.login_user` lets row-level security
-   * show the person's own membership rows before any org is bound (T6 decision 7).
-   */
-  async roleIn(userId: string, orgId: string): Promise<OrgRole | undefined> {
-    return this.db.transaction().execute(async (tx) => {
-      await sql`select set_config('app.login_user', ${userId}, true)`.execute(tx);
-      const row = await tx
-        .selectFrom("memberships")
-        .select("role")
-        .where("user_id", "=", userId)
-        .where("org_id", "=", orgId)
-        .executeTakeFirst();
-      return row?.role as OrgRole | undefined;
     });
   }
 

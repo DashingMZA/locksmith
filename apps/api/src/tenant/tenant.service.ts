@@ -3,6 +3,7 @@ import { sql, type Transaction } from "kysely";
 import { ClsService } from "nestjs-cls";
 import { KYSELY, type Database } from "../db/db.module.js";
 import type { DB } from "../db/types.js";
+import { ProblemException } from "../platform/problem.js";
 import type { OrgRole } from "../orgs/orgs.schemas.js";
 
 export type Tx = Transaction<DB>;
@@ -44,10 +45,7 @@ export class TenantService {
     return this.cls.get<string | undefined>(CLS_USER);
   }
 
-  /** The signed-in person's role in the bound org, set with the org by the binding guard (T6 decision 6). */
-  setRole(role: OrgRole): void {
-    this.cls.set(CLS_ROLE, role);
-  }
+  /** The signed-in person's role in the bound org, read under lock when the request's transaction opens (T6 decision 6). */
 
   role(): OrgRole | undefined {
     return this.cls.get<OrgRole | undefined>(CLS_ROLE);
@@ -72,11 +70,28 @@ export class TenantService {
   /** Runs `fn` with the transaction exposed through `tx()` for the rest of the request. */
   async runInRequest<T>(orgId: string, fn: () => Promise<T>): Promise<T> {
     return this.run(orgId, async (tx) => {
+      // A signed-in person must be a member of the bound org, checked in this transaction with the
+      // row share-locked, so a concurrent removal waits for the request (T6 decision 2). Any miss is
+      // the same 404; `app.login_user` lets row-level security show the person's own row.
+      const userId = this.userId();
+      if (userId) {
+        await sql`select set_config('app.login_user', ${userId}, true)`.execute(tx);
+        const row = await tx
+          .selectFrom("memberships")
+          .select("role")
+          .where("user_id", "=", userId)
+          .where("org_id", "=", orgId)
+          .forShare()
+          .executeTakeFirst();
+        if (!row) throw new ProblemException("not-found");
+        this.cls.set(CLS_ROLE, row.role as OrgRole);
+      }
       this.cls.set(CLS_TX, tx);
       try {
         return await fn();
       } finally {
         this.cls.set(CLS_TX, undefined);
+        this.cls.set(CLS_ROLE, undefined);
       }
     });
   }
