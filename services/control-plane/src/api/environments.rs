@@ -77,7 +77,7 @@ pub async fn create(
     validate_description(&input.description)?;
     let env = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 exists_or_404(
                     c,
@@ -125,7 +125,7 @@ pub async fn get_one(
 ) -> Result<Json<Environment>, ApiError> {
     let row = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "SELECT project_id, ",
@@ -165,7 +165,7 @@ pub async fn list(
     let page: Page = params.resolve()?;
     let rows = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 exists_or_404(
                     c,
@@ -213,7 +213,7 @@ pub async fn patch(
     input.validate()?;
     let row = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "UPDATE environments SET name = COALESCE($3, name), \
@@ -255,7 +255,7 @@ pub async fn delete(
 ) -> Result<StatusCode, ApiError> {
     let status = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let n = sql::query("DELETE FROM environments WHERE id = $1 AND project_id = $2")
                     .bind(environment_id)

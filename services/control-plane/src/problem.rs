@@ -160,6 +160,10 @@ impl IntoResponse for ApiError {
 impl From<sql::Error> for ApiError {
     fn from(e: sql::Error) -> Self {
         use sqlx_core::error::ErrorKind;
+        // A person removed from the org they chose: the same answer as an org that does not exist.
+        if matches!(&e, sql::Error::Configuration(inner) if inner.is::<crate::db::NotAMember>()) {
+            return Self::not_found();
+        }
         if let Some(db) = e.as_database_error() {
             match db.kind() {
                 ErrorKind::UniqueViolation => {

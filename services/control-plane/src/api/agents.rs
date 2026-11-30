@@ -308,7 +308,7 @@ pub async fn create(
     let (secret, hash) = new_enrollment(org.org_id, agent_id).await?;
     let agent = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "INSERT INTO agents (id, org_id, name, description, enrollment_hash) \
@@ -364,7 +364,7 @@ pub async fn list(
     let page: Page = params.resolve()?;
     let rows = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let rows = sql::query(concat!(
                     "SELECT ",
@@ -402,7 +402,7 @@ pub async fn get_one(
 ) -> Result<Json<Agent>, ApiError> {
     let agent = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "SELECT ",
@@ -440,7 +440,7 @@ pub async fn delete(
 ) -> Result<StatusCode, ApiError> {
     let status = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 // The grants go with the agent (ON DELETE CASCADE); count them for the event.
                 let grants: i64 =
@@ -491,7 +491,7 @@ pub async fn rotate_enrollment(
     let (secret, hash) = new_enrollment(org.org_id, agent_id).await?;
     let agent = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "UPDATE agents SET enrollment_hash = $2, updated_at = now() \
@@ -569,7 +569,7 @@ pub async fn create_grant(
     };
     let grant = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 exists_or_404(
                     &mut *c,
@@ -655,7 +655,7 @@ pub async fn list_grants(
     let page: Page = params.resolve()?;
     let rows = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 exists_or_404(
                     &mut *c,
@@ -713,7 +713,7 @@ pub async fn revoke_grant_as(
 ) -> Result<StatusCode, ApiError> {
     let status = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 let n = sql::query("DELETE FROM agent_grants WHERE id = $1 AND agent_id = $2")
                     .bind(grant_id)

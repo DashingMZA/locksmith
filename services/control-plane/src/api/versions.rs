@@ -197,7 +197,7 @@ pub async fn create(
     let org_id = org.org_id;
     let version = state
         .db()
-        .with_org(org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 require_secret(c, project_id, environment_id, secret_id, true).await?;
                 let next: i32 = sql::query_scalar(
@@ -262,7 +262,7 @@ pub async fn list(
 ) -> Result<Json<SecretVersionList>, ApiError> {
     let items = state
         .db()
-        .with_org(org.org_id, move |c| {
+        .with_org(org, move |c| {
             Box::pin(async move {
                 require_secret(c, project_id, environment_id, secret_id, false).await?;
                 let rows = sql::query(
