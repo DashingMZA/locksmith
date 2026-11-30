@@ -207,7 +207,17 @@
       "owner": "nest"
     },
     {
+      "method": "DELETE",
+      "path": "/v1/orgs/{org_id}",
+      "owner": "nest"
+    },
+    {
       "method": "GET",
+      "path": "/v1/orgs/{org_id}",
+      "owner": "nest"
+    },
+    {
+      "method": "PATCH",
       "path": "/v1/orgs/{org_id}",
       "owner": "nest"
     },

@@ -9,7 +9,7 @@ import { TenantService } from "./tenant.service.js";
 
 // Task 2.5: tenant isolation against a real Postgres, as the app role (not owner, not BYPASSRLS).
 // The container needs Docker; the migrations are the Rust control plane's own SQL files.
-const MIGRATIONS = ["0001_roles.sql", "0002_tenancy_schema.sql"];
+const MIGRATIONS = ["0001_roles.sql", "0002_tenancy_schema.sql", "0027_org_deleted_at.sql"];
 const ORG_A = "0192f3a0-0000-7000-8000-00000000000a";
 const ORG_B = "0192f3a0-0000-7000-8000-00000000000b";
 const ADMIN_PASSWORD = "admin-test-only";

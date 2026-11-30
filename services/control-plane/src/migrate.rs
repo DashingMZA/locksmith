@@ -130,6 +130,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "agent sessions",
         include_str!("../migrations/0026_agent_sessions.sql"),
     ),
+    (
+        27,
+        "org deleted at",
+        include_str!("../migrations/0027_org_deleted_at.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

@@ -307,6 +307,7 @@ export interface OauthTokenMaterial {
 export interface Orgs {
   agents_paused: Generated<boolean>;
   created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
   id: Generated<string>;
   name: string;
   region: Generated<string>;

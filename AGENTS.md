@@ -45,6 +45,9 @@ This repository is the free product, and it must build and run with nothing else
 - Use Rust for anything that touches plaintext secrets, keys or proxies. The NestJS API never receives plaintext secrets or key bytes; it calls the Rust core.
 - Any test that needs an AWS API (STS, S3, DynamoDB, SQS, Cognito, KMS...) runs against Floci (https://github.com/floci-io/floci, `floci` in compose, `localhost:4566`), never real AWS, moto or LocalStack.
 
+## Data rules
+- **Nothing is deleted for real.** Every delete of product data is a soft delete: mark the row (for example `deleted_at`), make every read and every access path treat it as gone, and keep the data. It is removed permanently only by a purge after the retention period that regulations require. Do not write a new `DELETE FROM` for product data. Organizations follow this rule (migration 0027); the older hard deletes of projects, environments, secrets, agents, grants, memberships and workload identities predate it and are to be converted.
+
 ## UI rules
 - **Every web UI is built from the design system.** Websites and apps (`apps/web`, `apps/desktop`, `apps/docs` and any new one) use the `@locksmith-hq/ui` components and `@locksmith-hq/ui/styles` from `design-system/`. Do not hand-write a button, input, dialog, table or other control that the kit has, and do not add another UI library. If the kit lacks what you need, add it to the kit first (owner-reviewed), then use it.
 - **Every design system component is built on shadcn/ui** (https://ui.shadcn.com). When shadcn has the component, use its source and give it the Locksmith look in `design-system/ui/styles/theme.css`; delete from the source only the classes that `design-system/ui/theme.test.mjs` lists. When it has none, write ours the shadcn way: compose shadcn parts, pass `className` and native props through, set a `data-slot`, use lucide icons. See `design-system/README.md`.

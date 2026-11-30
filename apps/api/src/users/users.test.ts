@@ -13,7 +13,13 @@ import { UsersService } from "./users.service.js";
 
 // Task 4.2: user and personal-org creation and the sign-in and sign-out audit events, against a
 // real Postgres as the app role (row-level security applies). Mirrors the Rust `users` tests.
-const MIGRATIONS = ["0001_roles.sql", "0002_tenancy_schema.sql", "0011_users.sql", "0023_memberships.sql"];
+const MIGRATIONS = [
+  "0001_roles.sql",
+  "0002_tenancy_schema.sql",
+  "0011_users.sql",
+  "0023_memberships.sql",
+  "0027_org_deleted_at.sql",
+];
 const ADMIN_PASSWORD = "admin-test-only";
 const ISS = "https://id.example.test/realms/acme";
 

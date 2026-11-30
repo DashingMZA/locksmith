@@ -3,6 +3,7 @@ import { z } from "zod";
 /** Rust `MAX_NAME_CHARS`, counted in Unicode scalar values like `chars().count()`. */
 export const MAX_NAME_CHARS = 200;
 
+/** The body of a create, and of a rename. */
 export const NewOrg = z.strictObject({ name: z.string() });
 
 /** Plain strings, as in the frozen contract (the `format` is not part of the compared shape). */

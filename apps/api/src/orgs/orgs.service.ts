@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { sql } from "kysely";
+import { AUDIT_SINK, type AdminAuditEvent, type AuditSink } from "../audit/audit-sink.js";
 import { type Page, paged } from "../platform/paging.js";
 import { ProblemException } from "../platform/problem.js";
 import { TenantService, type Tx } from "../tenant/tenant.service.js";
@@ -37,16 +38,111 @@ export function uuidv7(now = Date.now()): string {
 
 @Injectable()
 export class OrgsService {
-  constructor(@Inject(TenantService) private readonly tenant: TenantService) {}
+  constructor(
+    @Inject(TenantService) private readonly tenant: TenantService,
+    @Inject(AUDIT_SINK) private readonly audit: AuditSink,
+  ) {}
 
-  /** Dev-only create: the id is bound as the org context, and the insert runs through row-level security. */
-  async create(name: string): Promise<Org> {
+  private event(kind: AdminAuditEvent["kind"], orgId: string, me: string): Promise<void> {
+    // Ids only: the name of an org never goes to the ledger.
+    return this.audit.appendAdmin({
+      kind,
+      orgId,
+      actor: { type: "user", id: me },
+      target: { type: "org", id: orgId },
+      attrs: {},
+    });
+  }
+
+  /** The signed-in person acting in the bound org as an owner, or as an admin too when `admin` is set. */
+  private manager(admin: boolean): { me: string; orgId: string; tx: Tx } {
+    const me = this.tenant.userId();
+    // The dev header names an org but nobody to hold accountable (as for member management).
+    if (!me) throw new ProblemException("unauthenticated");
+    const role = this.tenant.role();
+    if (role !== "owner" && !(admin && role === "admin")) throw new ProblemException("forbidden");
+    return { me, orgId: this.tenant.orgId()!, tx: this.tenant.tx() };
+  }
+
+  /**
+   * The id is bound as the org context, and the inserts run through row-level security. With `owner` (a signed-in
+   * person) it is a team org: they become its owner and `org.created` goes to the ledger. Without, it is the
+   * dev-only create, which records nothing, as before.
+   *
+   * The ledger is appended by the Rust core on its own connection, and its rows reference the org, so the org must
+   * be committed first (T6 decision 8: write, append, undo on a failed append).
+   */
+  async create(name: string, owner?: string): Promise<Org> {
     validateName(name);
     const id = uuidv7();
-    return this.tenant.run(id, async (tx) => {
+    const org = await this.tenant.run(id, async (tx) => {
       const row = await tx.insertInto("orgs").values({ id, name }).returning(COLS).executeTakeFirstOrThrow();
+      if (owner) await tx.insertInto("memberships").values({ org_id: id, user_id: owner, role: "owner" }).execute();
       return toOrg(row);
     });
+    if (owner) {
+      await this.event("org.created", id, owner).catch(async (e: unknown) => {
+        // Nothing is deleted for real: the unaudited org is marked deleted, so nobody can list or select it.
+        await this.tenant.run(id, (tx) =>
+          tx
+            .updateTable("orgs")
+            .set({ deleted_at: sql<Date>`now()` })
+            .where("id", "=", id)
+            .execute(),
+        );
+        throw e;
+      });
+    }
+    return org;
+  }
+
+  /** `PATCH /v1/orgs/{org_id}`: an owner or admin renames the bound org. */
+  async rename(name: string): Promise<Org> {
+    const { me, orgId, tx } = this.manager(true);
+    validateName(name);
+    const row = await tx
+      .updateTable("orgs")
+      .set({ name, updated_at: sql<Date>`now()` })
+      .where("id", "=", orgId)
+      .returning(COLS)
+      .executeTakeFirstOrThrow();
+    await this.event("org.renamed", orgId, me);
+    return toOrg(row);
+  }
+
+  /**
+   * `DELETE /v1/orgs/{org_id}`: an owner deletes the bound team org, refused while it holds a secret. Everything
+   * runs in the request's transaction, so a failed ledger append undoes all of it.
+   *
+   * It is a soft delete, like every delete in Locksmith: the org is marked `deleted_at` and from then on no
+   * request can act in it (`TenantService.run` and the Rust `Database::with_org` both refuse to bind it), so it is
+   * on nobody's list and cannot be selected. Its rows and its ledger stay until the retention purge that
+   * regulations require, which is a later change. Open invites and MCP clients are revoked, because they are
+   * accepted or used without binding the org first.
+   */
+  async remove(): Promise<void> {
+    const { me, orgId, tx } = this.manager(false);
+    // A request with no org selected acts in the personal org, so it must always exist.
+    const personal = await tx.selectFrom("users").select("id").where("personal_org_id", "=", orgId).executeTakeFirst();
+    if (personal) throw new ProblemException("conflict", "a personal organization cannot be deleted");
+    const secret = await tx.selectFrom("secrets").select("id").where("org_id", "=", orgId).executeTakeFirst();
+    if (secret) throw new ProblemException("conflict", "the organization still has secrets");
+    const now = sql<Date>`now()`;
+    await tx
+      .updateTable("invites")
+      .set({ revoked_at: now })
+      .where("org_id", "=", orgId)
+      .where("accepted_at", "is", null)
+      .where("revoked_at", "is", null)
+      .execute();
+    await tx
+      .updateTable("mcp_clients")
+      .set({ revoked_at: now })
+      .where("org_id", "=", orgId)
+      .where("revoked_at", "is", null)
+      .execute();
+    await tx.updateTable("orgs").set({ deleted_at: now }).where("id", "=", orgId).execute();
+    await this.event("org.deleted", orgId, me);
   }
 
   /** The bound org, read in the request's tenant transaction. */
@@ -77,7 +173,8 @@ export class OrgsService {
       .innerJoin("orgs as o", "o.id", "m.org_id")
       .innerJoin("users as u", "u.id", "m.user_id")
       .select(["o.id", "o.name", "m.role", sql<boolean>`u.personal_org_id = o.id`.as("personal")])
-      .where("m.user_id", "=", userId);
+      .where("m.user_id", "=", userId)
+      .where("o.deleted_at", "is", null);
     if (page.after) q = q.where("o.id", ">", page.after);
     const rows = await q
       .orderBy("o.id")

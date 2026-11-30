@@ -907,6 +907,23 @@ async fn a_tenant_transaction_checks_the_membership_again() {
 
     // A scope with nobody to check (the personal org, the dev header, a service) is unchanged.
     assert_eq!(members(Scope::from(team_id)).await.unwrap(), 1);
+
+    // A deleted org (soft delete: its rows stay) binds for nobody, a service included.
+    sql::query("UPDATE orgs SET deleted_at = now() WHERE id = $1")
+        .bind(team_id)
+        .execute(&mut c)
+        .await
+        .unwrap();
+    let ran = RAN.load(Ordering::SeqCst);
+    let err = members(Scope::from(team_id)).await.unwrap_err();
+    assert!(
+        matches!(&err, sql::Error::Configuration(e) if e.is::<ls_control_plane::db::OrgDeleted>())
+    );
+    assert_eq!(RAN.load(Ordering::SeqCst), ran);
+    assert_eq!(
+        ApiError::from(err).into_response().status(),
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]

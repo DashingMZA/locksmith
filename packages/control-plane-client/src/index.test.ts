@@ -55,6 +55,24 @@ describe("console client", () => {
     ]);
   });
 
+  it("creates an org with no org of its own, and renames and deletes one bound to that org", async () => {
+    const org = { id: "o2", name: "Acme", region: "us-east-1", created_at: "t", updated_at: "t" };
+    const f = stub(json(org, 201), json({ ...org, name: "Acme 2" }), new Response(null, { status: 204 }));
+    const c = createClient("", "http://x", () => "tok");
+    expect(await c.createOrg("Acme")).toEqual(org);
+    expect((await c.renameOrg("o2", "Acme 2")).name).toBe("Acme 2");
+    expect(await c.deleteOrg("o2")).toBeUndefined();
+    const sent = f.mock.calls.map((x) => {
+      const init = x[1] as RequestInit;
+      return [init.method, x[0], init.body, (init.headers as Record<string, string>)["x-locksmith-org"]];
+    });
+    expect(sent).toEqual([
+      ["POST", "http://x/v1/orgs", '{"name":"Acme"}', undefined],
+      ["PATCH", "http://x/v1/orgs/o2", '{"name":"Acme 2"}', "o2"],
+      ["DELETE", "http://x/v1/orgs/o2", undefined, "o2"],
+    ]);
+  });
+
   it("manages members and invites, sending the invite token in the body only", async () => {
     const f = stub(
       json(members[1]),

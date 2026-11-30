@@ -25,6 +25,7 @@ const MIGRATIONS = [
   "0006_agents.sql",
   "0011_users.sql",
   "0013_workload_identities.sql",
+  "0027_org_deleted_at.sql",
 ];
 const DEV_ORG = "x-locksmith-dev-org";
 const GH = "https://token.actions.githubusercontent.com";

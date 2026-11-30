@@ -210,6 +210,21 @@ impl Database {
             bind_org(&mut tx, scope.org_id)
                 .await
                 .inspect_err(|_| mark_error())?;
+            // A deleted organization is kept, with its data, until the retention purge, but
+            // nothing acts in it any more: people, agents and the gateway all stop here. An id
+            // with no row at all (the dev header may name one) is not a deleted organization.
+            let deleted: bool = sql::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM orgs WHERE id = $1 AND deleted_at IS NOT NULL)",
+            )
+            .bind(scope.org_id)
+            .fetch_one(&mut *tx)
+            .await
+            .inspect_err(|_| mark_error())?;
+            if deleted {
+                mark_error();
+                let _ = tx.rollback().await;
+                return Err(sql::Error::Configuration(Box::new(OrgDeleted)).into());
+            }
         }
         if let Some(login) = login {
             sql::query(
@@ -302,6 +317,19 @@ impl fmt::Display for NotAMember {
 }
 
 impl std::error::Error for NotAMember {}
+
+/// The organization a transaction was opened for has been deleted (soft delete: its rows are kept
+/// until the retention purge). Carried like [`NotAMember`], and answered as the same `404`.
+#[derive(Debug)]
+pub struct OrgDeleted;
+
+impl fmt::Display for OrgDeleted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the org is deleted")
+    }
+}
+
+impl std::error::Error for OrgDeleted {}
 
 /// Bind `org_id` as the tenant for the rest of the current transaction (transaction-local, so it
 /// resets at commit or rollback). [`Database::with_org`] does this first; a sign-in transaction
