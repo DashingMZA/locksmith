@@ -23,8 +23,9 @@ const clientId: string | undefined = import.meta.env.VITE_OIDC_CLIENT_ID;
 
 /** Reads the control plane when one is configured. False when the person has to sign in first. */
 async function open(): Promise<boolean> {
-  const base = url?.replace(/\/$/, "");
-  if (base === undefined) return true; // sample data
+  // Unset or empty (an unset repository variable reaches the build as "") means sample data; "/" means this origin.
+  if (!url) return true;
+  const base = url.replace(/\/$/, "");
   if (!(issuer && clientId)) {
     if (org) await load(createClient(org, base), org);
     return true;

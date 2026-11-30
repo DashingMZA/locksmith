@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { Client } from "@locksmith/control-plane-client";
 import * as seed from "./data";
-import { load, write } from "./live";
+import { hasOlderEvents, load, write } from "./live";
 
 const at = "2026-11-01T00:00:00Z";
 const stamp = { created_at: at, updated_at: at };
@@ -140,7 +140,22 @@ test("write calls the API with the API's ids and changes the page only when the 
     listGrants: async () => [
       { id: "g1", agent_id: "a1", secret_id: "s1", secret_name: "X", mode: "relay", created_at: at },
     ],
-    listAuditEvents: async () => ({ items: [] }),
+    listAuditEvents: async (o?: { cursor?: string | null }) => {
+      calls.push(["listAuditEvents", o?.cursor ?? null]);
+      const e = {
+        id: "1",
+        at,
+        kind: "relay.used",
+        actor: "ci",
+        outcome: "ok",
+        digest: "aaaaaaaa",
+        prev_digest: "",
+        attrs: {},
+      };
+      return o?.cursor ? { items: [{ ...e, seq: 1 }] } : { items: [{ ...e, seq: 2 }], next: "page-2" };
+    },
+    updateProject: async (...a: unknown[]) => void calls.push(["updateProject", ...a]),
+    deleteProject: async (...a: unknown[]) => void calls.push(["deleteProject", ...a]),
     listMcpTools: async () => [],
     listMcpClients: async () => [],
     listMembers: async () => [],
@@ -152,6 +167,7 @@ test("write calls the API with the API's ids and changes the page only when the 
     },
   } as unknown as Client;
   await load(api, "o1");
+  calls.length = 0;
   const settle = () => new Promise((r) => setTimeout(r));
   let done = 0;
 
@@ -190,4 +206,40 @@ test("write calls the API with the API's ids and changes the page only when the 
     "Adding a secret from the console is not connected to the control plane yet.",
     "agent is in use",
   ]);
+
+  // Older audit events load by the cursor the first page gave, until there is none.
+  expect([seed.events.map((e) => e.seq), hasOlderEvents()]).toEqual([[2], true]);
+  write(
+    (r) => r.olderEvents(),
+    () => done++,
+    (m) => said.push(m),
+  );
+  await settle();
+  expect([seed.events.map((e) => e.seq), hasOlderEvents()]).toEqual([[2, 1], false]);
+
+  // A project's description and its deletion go by the project's id.
+  calls.length = 0;
+  write(
+    (r) => r.saveDescription("shop", "The shop"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.deleteProject("shop"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(calls).toEqual([
+    ["updateProject", "p1", { description: "The shop" }],
+    ["deleteProject", "p1"],
+  ]);
+  // The deleted project's ids are forgotten: a later change to it is refused, not sent.
+  write(
+    (r) => r.createEnv("shop", "qa"),
+    () => done++,
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(said.at(-1)).toMatch(/no id for shop/);
 });
