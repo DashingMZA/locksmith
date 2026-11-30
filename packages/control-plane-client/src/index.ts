@@ -208,7 +208,8 @@ export interface Client {
 
 /**
  * `getToken` supplies the human bearer token (read per request, so a renewed token is used).
- * With a token the dev org header is not sent: the control plane takes the org from the token.
+ * With a token the dev org header is not sent: the control plane takes the person from the token,
+ * and `orgId`, when not empty, is sent as `X-Locksmith-Org` to choose one of their organizations.
  */
 export function createClient(orgId: string, baseUrl = "", getToken?: () => string | undefined): Client {
   // openapi-fetch builds a Request, which needs an absolute URL: use a placeholder origin for a
@@ -232,7 +233,10 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
   });
   c.use({
     onRequest({ request }) {
+      // With a token the control plane knows the person; `orgId` then names which of their
+      // organizations to act in (it checks the membership), and none means their personal one.
       if (!getToken?.()) request.headers.set("x-locksmith-dev-org", orgId);
+      else if (orgId) request.headers.set("x-locksmith-org", orgId);
       return request;
     },
   });

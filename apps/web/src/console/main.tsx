@@ -13,7 +13,7 @@ import "./console.css";
 import { Loader } from "@locksmith-hq/ui/loader";
 import { createAuth } from "./auth";
 import { SignIn } from "./SignIn";
-import { load } from "./live";
+import { chooseOrg, load, rememberOrg } from "./live";
 
 const root = createRoot(document.getElementById("root")!);
 const url: string | undefined = import.meta.env.VITE_API_URL;
@@ -47,21 +47,28 @@ async function open(): Promise<boolean> {
   }
   // A session that ends later (expiry, Sign out) goes back to the sign-in page.
   auth.subscribe((n) => n.status === "signed-out" && page(n.notice));
-  const api = createClient("", base, () => auth.token());
+  const token = () => auth.token();
+  const personal = createClient("", base, token);
   // An invite link is #/invite/<token>. The token is spent here and leaves the address bar either way.
   const invite = /^#\/invite\/([\w-]+)$/.exec(location.hash)?.[1];
   if (invite) {
     history.replaceState(null, "", `${location.pathname}#/members`);
     try {
-      await api.acceptInvite(invite);
+      rememberOrg((await personal.acceptInvite(invite)).org_id); // open the organization just joined
     } catch {
       throw new Error("This invite link does not work any more. Ask the person who invited you for a new one.");
     }
   }
-  await load(api, "current", {
-    name: s.user.name ?? s.user.email ?? "",
-    email: s.user.email ?? "",
-  });
+  const mine = await personal.listOrgs();
+  const chosen = chooseOrg(mine);
+  // The personal organization needs no header; another one is named on every request.
+  const api = chosen && !chosen.personal ? createClient(chosen.id, base, token) : personal;
+  await load(
+    api,
+    "current",
+    { name: s.user.name ?? s.user.email ?? "", email: s.user.email ?? "" },
+    chosen && { orgs: mine, chosen },
+  );
   return true;
 }
 
