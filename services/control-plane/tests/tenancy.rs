@@ -88,7 +88,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
             .fetch_all(&mut admin)
             .await
             .unwrap();
-    assert_eq!(applied, (1..=27).collect::<Vec<i64>>());
+    assert_eq!(applied, (1..=28).collect::<Vec<i64>>());
 
     // Restart: once the roles exist, locksmith_owner itself can run the (no-op) migrations.
     migrate::run(pg.options("locksmith_owner", OWNER_PASSWORD))
@@ -98,7 +98,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
         .fetch_one(&mut admin)
         .await
         .unwrap();
-    assert_eq!(count, 27);
+    assert_eq!(count, 28);
 
     let tables: Vec<(String, String, bool, bool)> = sql::query_as(
         "SELECT c.relname::text, pg_get_userbyid(c.relowner)::text, c.relrowsecurity, c.relforcerowsecurity
@@ -124,6 +124,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
             "audit_stream_cursor",
             "audit_stream_destinations",
             "audit_verify_runs",
+            "deleted_rows",
             "environments",
             "gateway_audit",
             "gateway_bindings",
@@ -158,7 +159,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
     .fetch_one(&mut admin)
     .await
     .unwrap();
-    assert_eq!(policies, 33);
+    assert_eq!(policies, 34);
 
     let value_like: Vec<String> = sql::query_scalar(
         "SELECT table_name || '.' || column_name FROM information_schema.columns
@@ -716,6 +717,69 @@ async fn secret_versions_are_isolated_append_only_and_cascade() {
         .await
         .unwrap();
     assert_eq!(left, 0);
+
+    // Data rule: the secret and its version are kept in `deleted_rows`, sealed as stored, under
+    // their own org. The cascade is covered, not only the statement.
+    let mut admin = pg.admin().await;
+    let kept: Vec<(String, Uuid, bool)> = sql::query_as(
+        "SELECT table_name, org_id, row ? 'ciphertext' FROM deleted_rows ORDER BY table_name COLLATE \"C\"",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        kept,
+        [
+            ("secret_versions".to_owned(), a, true),
+            ("secret_versions".to_owned(), a, true),
+            ("secrets".to_owned(), a, false)
+        ]
+    );
+    // Every product table keeps its deleted rows; a table added later must join this list.
+    let covered: Vec<String> = sql::query_scalar(
+        "SELECT event_object_table::text FROM information_schema.triggers
+         WHERE trigger_name = 'keep_deleted_row' ORDER BY event_object_table::text COLLATE \"C\"",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        covered,
+        [
+            "agent_budget_usage",
+            "agent_grants",
+            "agent_sessions",
+            "agents",
+            "audit_stream_destinations",
+            "environments",
+            "gateway_audit",
+            "memberships",
+            "notification_rules",
+            "oauth_connection_grants",
+            "oauth_connections",
+            "oauth_token_material",
+            "projects",
+            "secret_versions",
+            "secrets",
+            "workload_identities"
+        ]
+    );
+    admin.close().await.unwrap();
+
+    // The app role can neither read the kept rows nor remove or forge one.
+    for stmt in [
+        "SELECT count(*) FROM deleted_rows",
+        "DELETE FROM deleted_rows",
+        "INSERT INTO deleted_rows (org_id, table_name, row) SELECT current_org_id(), 'secrets', '{}'",
+    ] {
+        let err = db
+            .with_org(a, move |c| {
+                Box::pin(async move { sql::query(stmt).execute(c).await })
+            })
+            .await
+            .expect_err(stmt);
+        assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{stmt}: {err}");
+    }
     db.close().await;
 }
 

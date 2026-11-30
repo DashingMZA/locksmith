@@ -135,6 +135,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "org deleted at",
         include_str!("../migrations/0027_org_deleted_at.sql"),
     ),
+    (
+        28,
+        "deleted rows",
+        include_str!("../migrations/0028_deleted_rows.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.
