@@ -10,6 +10,12 @@ logs="$root/target/e2e-web"
 mkdir -p "$logs"
 compose=(docker compose -f infra/compose/compose.yaml --env-file infra/compose/.env.example --profile auth)
 if [ -z "${CREW_EXTRA_CA:-}" ] && [ -r "${SSL_CERT_FILE:-}" ] && [ -f "${SSL_CERT_FILE:-}" ]; then export CREW_EXTRA_CA="$SSL_CERT_FILE"; fi
+# The core image's build secret defaults to /dev/null, which compose's bake builder refuses to read without a
+# privilege flag; an empty file of our own needs none.
+if [ -z "${CREW_EXTRA_CA:-}" ]; then
+  : >"$logs/no-extra-ca.pem"
+  export CREW_EXTRA_CA="$logs/no-extra-ca.pem"
+fi
 "${compose[@]}" up -d --wait postgres openbao core keycloak mailpit
 
 set -a
