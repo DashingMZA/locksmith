@@ -25,14 +25,17 @@ for _ in $(seq 1 60); do
   docker exec "$name" pg_isready -q -U postgres -d locksmith && break
   sleep 1
 done
-docker exec "$name" pg_isready -q -U postgres -d locksmith || { echo "api-types: postgres did not start" >&2; exit 1; }
-# pg_isready can answer during the init-time restart; the TCP login is the real readiness check.
+# pg_isready can answer during the init-time restart (and fail a moment later, while the server
+# restarts), so it only shortens the wait; the TCP login below is the readiness check.
 port=$(docker port "$name" 5432/tcp | head -1 | sed 's/.*://')
 url="postgres://postgres:${pw}@127.0.0.1:${port}/locksmith"
+# Inside the container, so the host needs no psql; over TCP, which the init-time server lacks.
+ready() { docker exec -e PGPASSWORD="$pw" "$name" psql -q -h 127.0.0.1 -U postgres -d locksmith -c 'select 1' >/dev/null 2>&1; }
 for _ in $(seq 1 30); do
-  PGPASSWORD="$pw" psql -q -h 127.0.0.1 -p "$port" -U postgres -d locksmith -c 'select 1' >/dev/null 2>&1 && break
+  ready && break
   sleep 1
 done
+ready || { echo "api-types: postgres did not start" >&2; exit 1; }
 
 # The bootstrap superuser is the owner login for the first run (migration 0001 creates the roles).
 DATABASE_OWNER_URL="$url" cargo run -q -p ls-control-plane --bin locksmith-migrate
