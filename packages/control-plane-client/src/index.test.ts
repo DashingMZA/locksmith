@@ -23,6 +23,24 @@ describe("console client", () => {
     expect((f.mock.calls[0]![1] as RequestInit).headers).toMatchObject({ authorization: "Bearer tok" });
   });
 
+  it("names the organization only on a signed-in request, and only when one is chosen", async () => {
+    const headers = (f: ReturnType<typeof stub>) =>
+      (f.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+    let f = stub(json({ items: [] }));
+    await createClient("o2", "http://x", () => "tok").listProjects();
+    expect(headers(f)).toMatchObject({ authorization: "Bearer tok", "x-locksmith-org": "o2" });
+    expect(headers(f)["x-locksmith-dev-org"]).toBeUndefined();
+    // No organization chosen: the control plane uses the personal one.
+    f = stub(json({ items: [] }));
+    await createClient("", "http://x", () => "tok").listProjects();
+    expect(headers(f)["x-locksmith-org"]).toBeUndefined();
+    // Without a token only the dev header is sent.
+    f = stub(json({ items: [] }));
+    await createClient("o2", "http://x").listProjects();
+    expect(headers(f)).toMatchObject({ "x-locksmith-dev-org": "o2" });
+    expect(headers(f)["x-locksmith-org"]).toBeUndefined();
+  });
+
   it("lists the caller's orgs and the bound org's members", async () => {
     const org = { id: "o1", name: "Personal", personal: true, role: "owner" };
     const member = { user_id: "u1", email: "a@acme.test", role: "member", created_at: "2026-01-01T00:00:00.000Z" };
