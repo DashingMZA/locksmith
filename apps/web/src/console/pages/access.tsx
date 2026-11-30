@@ -23,7 +23,7 @@ const HOW: Record<Kind, string> = {
 };
 
 /** The audience a workload identity expects by default: the control plane's own address, as the GitHub action asks. */
-export const defaultAudience = (api = import.meta.env.VITE_API_URL ?? "/", here = location.href) =>
+const defaultAudience = (api = import.meta.env.VITE_API_URL ?? "/", here = location.href) =>
   new URL(api, here).href.replace(/\/$/, "");
 
 // ---------------------------------------------------------------- Machines
