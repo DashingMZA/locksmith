@@ -142,6 +142,23 @@ routes.push(
   }),
 );
 
+// T6 rename and delete of the bound org: Nest-only too. (A signed-in create is the frozen `POST /v1/orgs`.)
+routes.push(
+  defineRoute({
+    method: "PATCH",
+    path: "/v1/orgs/{org_id}",
+    params: OrgParams,
+    body: NewOrg,
+    responses: { 200: Org, ...E(400, 401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "DELETE",
+    path: "/v1/orgs/{org_id}",
+    params: OrgParams,
+    responses: { 204: null, ...E(401, 403, 404, 409, 503) },
+  }),
+);
+
 // T6 member management and invites: Nest-only too.
 const memberPath = "/v1/orgs/current/members/{user_id}";
 const invitesPath = "/v1/orgs/current/invites";

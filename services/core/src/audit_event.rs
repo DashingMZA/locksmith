@@ -145,10 +145,13 @@ mod tests {
         assert_eq!(req(v).unwrap().to_event().unwrap(), direct);
     }
 
-    /// T6: a member event names the org as target and the member, invite and role in `attrs`.
+    /// T6: an org or member event names the org as target and the member, invite and role in `attrs`.
     #[test]
     fn maps_member_and_invite_events() {
         for (kind_in, kind_out) in [
+            ("org.created", kind::ORG_CREATED),
+            ("org.renamed", kind::ORG_RENAMED),
+            ("org.deleted", kind::ORG_DELETED),
             ("member.invited", kind::MEMBER_INVITED),
             ("invite.accepted", kind::INVITE_ACCEPTED),
             ("invite.revoked", kind::INVITE_REVOKED),
