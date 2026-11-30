@@ -356,7 +356,7 @@ function Workspace({ at, limit }: { at: number; limit: { best: PlanId; cap: numb
           {seed.workspaces.map((x, i) => (
             <Button
               variant="ghost"
-              key={x.name}
+              key={x.id ?? x.name}
               type="button"
               aria-current={i === at || undefined}
               onClick={() => {
