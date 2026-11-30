@@ -4,6 +4,8 @@ const NEST_ONLY =
   "Nest-only read (T6): the Rust service has no such route to compare; covered by apps/api members.test.ts";
 const NEST_ONLY_WRITE =
   "Nest-only write (T6): the Rust service has no such route to compare; covered by apps/api member-actions.test.ts";
+const NEST_ONLY_ORG =
+  "Nest-only write (T6): the Rust service has no such route to compare; covered by apps/api org-actions.test.ts";
 export const EXCLUDED: Record<string, string> = {
   "GET /v1/orgs": NEST_ONLY,
   "GET /v1/orgs/current/members": NEST_ONLY,
@@ -13,4 +15,6 @@ export const EXCLUDED: Record<string, string> = {
   "GET /v1/orgs/current/invites": NEST_ONLY_WRITE,
   "DELETE /v1/orgs/current/invites/{invite_id}": NEST_ONLY_WRITE,
   "POST /v1/invites/accept": NEST_ONLY_WRITE,
+  "PATCH /v1/orgs/{org_id}": NEST_ONLY_ORG,
+  "DELETE /v1/orgs/{org_id}": NEST_ONLY_ORG,
 };
