@@ -4,7 +4,7 @@ import { Test } from "@nestjs/testing";
 import pino from "pino";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { validateEnv } from "./env.js";
+import { corsFor, validateEnv } from "./env.js";
 import { REDACT_PATHS, loggerFormatters } from "./logging.js";
 
 describe("env", () => {
@@ -30,6 +30,53 @@ describe("env", () => {
         LOCKSMITH_CORE_SERVICE_TOKEN: "t",
       }).PORT,
     ).toBe(3000);
+  });
+});
+
+describe("CORS for the web console", () => {
+  const base = {
+    DATABASE_URL: "postgres://x",
+    LOCKSMITH_CORE_URL: "http://core:8081",
+    LOCKSMITH_CORE_SERVICE_TOKEN: "t",
+  };
+
+  it("accepts exact origins and refuses anything wider", () => {
+    expect(() =>
+      validateEnv({ ...base, LOCKSMITH_WEB_ORIGINS: "https://console.example.com, http://localhost:5173" }),
+    ).not.toThrow();
+    for (const bad of [
+      "*",
+      "https://*.example.com",
+      "https://console.example.com/app",
+      "console.example.com",
+      "ftp://console.example.com",
+      "https://user@console.example.com",
+    ]) {
+      expect(() => validateEnv({ ...base, LOCKSMITH_WEB_ORIGINS: bad }), bad).toThrow(/LOCKSMITH_WEB_ORIGINS/);
+    }
+  });
+
+  it("answers the console's preflight and no other origin's", async () => {
+    expect(corsFor(undefined)).toBeUndefined();
+    expect(corsFor(" , ")).toBeUndefined();
+    const mod = await Test.createTestingModule({}).compile();
+    const app = mod.createNestApplication({ logger: false });
+    app.enableCors(corsFor("https://console.example.com")!);
+    await app.init();
+    const preflight = (origin: string) =>
+      request(app.getHttpServer())
+        .options("/v1/projects")
+        .set("origin", origin)
+        .set("access-control-request-method", "PATCH")
+        .set("access-control-request-headers", "authorization,content-type");
+    const ok = await preflight("https://console.example.com");
+    expect(ok.headers["access-control-allow-origin"]).toBe("https://console.example.com");
+    expect(ok.headers["access-control-allow-methods"]).toContain("PATCH");
+    expect(ok.headers["access-control-allow-headers"]).toContain("authorization");
+    expect(ok.headers["access-control-allow-credentials"]).toBeUndefined();
+    const bad = await preflight("https://console.example.com.evil.example");
+    expect(bad.headers["access-control-allow-origin"]).toBeUndefined();
+    await app.close();
   });
 });
 

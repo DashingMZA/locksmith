@@ -22,6 +22,8 @@ import { Bell } from "lucide-react";
 import { Icon, Logo, SectionHead, TabBusy, TabLoader, type IconName } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
+import { signOut } from "./auth";
+import { hasOlderEvents, write } from "./live";
 import { paid } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
@@ -294,7 +296,7 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
       <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
         <h2>Sign out</h2>
         <p className="text-muted-foreground">Ends this browser's session. Agents and their grants are not affected.</p>
-        <Button variant="outline" type="button" style={{ marginTop: 12 }}>
+        <Button variant="outline" type="button" style={{ marginTop: 12 }} onClick={signOut}>
           Sign out
         </Button>
       </Card>
@@ -420,7 +422,8 @@ export function Console() {
   const [agents, setAgents] = useState(seed.agents);
   const [paused, setPaused] = useState(false);
   const [note, say] = useState("");
-  const [at, setAt] = useState(1);
+  // The sample data opens on its organization (the second workspace); a real one is the only workspace.
+  const [at, setAt] = useState(seed.workspaces.length > 1 ? 1 : 0);
   const ws = seed.workspaces[at]!;
   const live = sessions.filter((s) => s.state === "active");
   const page = route[0] ?? "home";
@@ -687,7 +690,7 @@ export function Console() {
                       User settings
                     </a>
                     <AppearanceSeg value={appearance} set={setAppearance} />
-                    <Button variant="ghost" type="button">
+                    <Button variant="ghost" type="button" onClick={signOut}>
                       <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                         <Icon name="power" />
                       </span>
@@ -810,13 +813,7 @@ export function Console() {
                 tab === "agents" ? (
                   <Agents db={db} />
                 ) : tab === "activity" ? (
-                  <section>
-                    <Head
-                      title="Activity"
-                      sub="Every request the gateway relayed or blocked for this workspace's agents."
-                    />
-                    <Log events={seed.events} />
-                  </section>
+                  <Activity say={say} />
                 ) : tab === "sessions" ? (
                   <Overview db={db} />
                 ) : (
@@ -1525,7 +1522,9 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                           Invited
                         </Badge>
                       ) : (
-                        <span className="text-muted-foreground">Active {ago(u.seen)}</span>
+                        <span className="text-muted-foreground">
+                          {u.joined ? `Joined ${ago(u.joined)}` : `Active ${ago(u.seen)}`}
+                        </span>
                       )}
                     </TableCell>
                     <TableCell className="num nowrap">
@@ -1987,6 +1986,34 @@ const LOG_KIND = {
   },
 } as const;
 
+/** The gateway's activity, newest first. With a control plane, older pages load on request. */
+function Activity({ say }: { say: (note: string) => void }) {
+  const [, redraw] = useState(0);
+  return (
+    <section>
+      <Head title="Activity" sub="Every request the gateway relayed or blocked for this workspace's agents." />
+      <Log events={seed.events} />
+      {hasOlderEvents() && (
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          className="mt-3"
+          onClick={() =>
+            write(
+              (r) => r.olderEvents(),
+              () => redraw((n) => n + 1),
+              say,
+            )
+          }
+        >
+          Load older
+        </Button>
+      )}
+    </section>
+  );
+}
+
 const Log = ({ events }: { events: seed.Event[] }) =>
   events.length === 0 ? (
     <p className="m-0 border-t border-border px-2.5 py-3 text-muted-foreground">Nothing in the ledger yet.</p>
@@ -2155,8 +2182,13 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
                       type="button"
                       aria-label={`Revoke ${g.agent} from ${s.name} in ${s.env}`}
                       onClick={() =>
-                        db.setSecrets((ss) =>
-                          ss.map((x) => (x.id === s.id ? { ...x, grants: x.grants.filter((y) => y !== g) } : x)),
+                        write(
+                          (r) => r.revoke(s.id, g.agent),
+                          () =>
+                            db.setSecrets((ss) =>
+                              ss.map((x) => (x.id === s.id ? { ...x, grants: x.grants.filter((y) => y !== g) } : x)),
+                            ),
+                          db.say,
                         )
                       }
                     >
@@ -2173,13 +2205,36 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
   );
 }
 
-function ProjectSettings({ p }: { p: seed.Project }) {
+function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
   const [confirm, setConfirm] = useState("");
+  const save = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const description = String(new FormData(e.currentTarget).get("description")).trim();
+    write(
+      (r) => r.saveDescription(p.id, description),
+      () => {
+        p.description = description;
+        db.say(`Saved the description of ${p.id}`);
+      },
+      db.say,
+    );
+  };
+  const remove = () =>
+    write(
+      (r) => r.deleteProject(p.id),
+      () => {
+        seed.projects.splice(seed.projects.indexOf(p), 1);
+        db.setSecrets((ss) => ss.filter((s) => s.project !== p.id));
+        db.say(`Deleted ${p.id}`);
+        location.hash = "#/secrets";
+      },
+      db.say,
+    );
   return (
     <section>
       <Head title="Settings" sub={`The description of ${p.id}, and deleting it.`} />
       <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
-        <form className="contents" onSubmit={(e) => e.preventDefault()}>
+        <form className="contents" onSubmit={save}>
           <h2>Description</h2>
           <div
             className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4"
@@ -2187,7 +2242,7 @@ function ProjectSettings({ p }: { p: seed.Project }) {
           >
             <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
               What this project is
-              <Input defaultValue={p.description} style={{ width: "100%" }} />
+              <Input name="description" defaultValue={p.description} style={{ width: "100%" }} />
             </Label>
             <Button variant="outline" type="submit">
               Save
@@ -2208,7 +2263,7 @@ function ProjectSettings({ p }: { p: seed.Project }) {
             onChange={(e) => setConfirm(e.target.value)}
             autoComplete="off"
           />
-          <Button variant="destructive" type="button" disabled={confirm !== p.id}>
+          <Button variant="destructive" type="button" disabled={confirm !== p.id} onClick={remove}>
             Delete project
           </Button>
         </div>
@@ -2232,8 +2287,14 @@ function Projects({ db, acl, all = false }: { db: Db; acl: Acl; all?: boolean })
       .toLowerCase()
       .replace(/[^a-z0-9-]/g, "-");
     if (!id || seed.projects.some((p) => p.id === id)) return;
-    seed.projects.push(seed.newProject(id));
-    setNaming(false);
+    write(
+      (r) => r.createProject(id),
+      () => {
+        seed.projects.push(seed.newProject(id));
+        setNaming(false);
+      },
+      db.say,
+    );
   };
   return (
     <section>
@@ -2331,7 +2392,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       </p>
     );
   if (tab === "members") return <ProjectMembers acl={acl} id={id} />;
-  if (tab === "environments") return <ProjectEnvironments p={p} />;
+  if (tab === "environments") return <ProjectEnvironments p={p} say={db.say} />;
   if (tab && !["secrets", "access", "activity", "settings"].includes(tab))
     return <Soon id="secrets" tab={tab} project={id} sub={envParam} say={db.say} />;
   if (tab === "access") return <ProjectAccess db={db} id={id} />;
@@ -2342,7 +2403,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
         <Log events={seed.events.filter((e) => e.target.startsWith(`${id}/`))} />
       </section>
     );
-  if (tab === "settings") return <ProjectSettings p={p} />;
+  if (tab === "settings") return <ProjectSettings p={p} db={db} />;
   const env = envParam && p.envs.includes(envParam) ? envParam : p.envs[p.envs.length - 1]!;
   const rows = db.secrets.filter(
     (s) => s.project === id && s.env === env && s.name.toLowerCase().includes(q.toLowerCase()),
@@ -2357,12 +2418,18 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       .toUpperCase()
       .replace(/[^A-Z0-9_]/g, "_");
     // The value field is dropped on purpose: the console never keeps what was typed.
-    db.setSecrets((ss) => [
-      { id: `sec_new_${ss.length}`, project: id, env, name, version: 1, updated: NOW, lastUsed: null, grants: [] },
-      ...ss,
-    ]);
-    db.say(`Saved ${name}`);
-    setAdding(false);
+    write(
+      (r) => r.unsupported("Adding a secret from the console"),
+      () => {
+        db.setSecrets((ss) => [
+          { id: `sec_new_${ss.length}`, project: id, env, name, version: 1, updated: NOW, lastUsed: null, grants: [] },
+          ...ss,
+        ]);
+        db.say(`Saved ${name}`);
+        setAdding(false);
+      },
+      db.say,
+    );
   };
 
   return (
@@ -2515,11 +2582,16 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const secs = EXPIRY[Number(f.get("expiry"))]![1];
-    patch((x) => ({
-      ...x,
-      grants: [...x.grants, { agent: String(f.get("agent")), expires: secs === null ? null : NOW + secs }],
-    }));
-    db.say(`Granted ${f.get("agent")} access to ${s.name}`);
+    const agent = String(f.get("agent")),
+      expires = secs === null ? null : NOW + secs;
+    write(
+      (r) => r.grant(s.id, agent, expires),
+      () => {
+        patch((x) => ({ ...x, grants: [...x.grants, { agent, expires }] }));
+        db.say(`Granted ${agent} access to ${s.name}`);
+      },
+      db.say,
+    );
   };
   return (
     <div className="detail-cols">
@@ -2543,10 +2615,16 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
                 size="sm"
                 className="ml-auto text-(--destructive-text)"
                 type="button"
-                onClick={() => {
-                  patch((x) => ({ ...x, grants: x.grants.filter((y) => y !== g) }));
-                  db.say(`Revoked ${g.agent} from ${s.name}`);
-                }}
+                onClick={() =>
+                  write(
+                    (r) => r.revoke(s.id, g.agent),
+                    () => {
+                      patch((x) => ({ ...x, grants: x.grants.filter((y) => y !== g) }));
+                      db.say(`Revoked ${g.agent} from ${s.name}`);
+                    },
+                    db.say,
+                  )
+                }
               >
                 Revoke
               </Button>
@@ -2625,6 +2703,8 @@ function Agents({ db }: { db: Db }) {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [once, setOnce] = useState<string | null>(null);
+  // The real enrollment secret, held only while its panel is open. On sample data there is none.
+  const [enroll, setEnroll] = useState<string | null>(null);
   const create = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -2632,19 +2712,20 @@ function Agents({ db }: { db: Db }) {
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9-]/g, "-");
-    db.setAgents((as) => [
-      {
-        name,
-        description: String(f.get("description")),
-        icon: "s_terminal",
-        machine: "not enrolled yet",
-        enrolled: NOW,
-        lastSeen: NOW,
+    const description = String(f.get("description"));
+    write(
+      (r) => r.createAgent(name, description),
+      (secret) => {
+        db.setAgents((as) => [
+          { name, description, icon: "s_terminal", machine: "not enrolled yet", enrolled: NOW, lastSeen: NOW },
+          ...as,
+        ]);
+        setEnroll(secret ?? null);
+        setOnce(name);
+        setAdding(false);
       },
-      ...as,
-    ]);
-    setOnce(name);
-    setAdding(false);
+      db.say,
+    );
   };
   const grantsOf = (name: string) => db.secrets.filter((s) => s.grants.some((g) => g.agent === name));
   return (
@@ -2693,8 +2774,19 @@ function Agents({ db }: { db: Db }) {
         >
           <h2>Enroll {once} now</h2>
           <p>Run this on the agent's machine. The enrollment secret is shown once and cannot be retrieved again.</p>
-          <code className="block">smith agent enroll --name {once} --secret lse_sample_not_a_real_secret</code>
-          <Button variant="outline" size="sm" type="button" style={{ marginTop: 12 }} onClick={() => setOnce(null)}>
+          <code className="block">
+            smith agent enroll --name {once} --secret {enroll ?? "lse_sample_not_a_real_secret"}
+          </code>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            style={{ marginTop: 12 }}
+            onClick={() => {
+              setOnce(null);
+              setEnroll(null);
+            }}
+          >
             I have copied it
           </Button>
         </Card>
@@ -2759,10 +2851,17 @@ function Agents({ db }: { db: Db }) {
                               className="ml-auto text-(--destructive-text)"
                               type="button"
                               onClick={() =>
-                                db.setSecrets((ss) =>
-                                  ss.map((x) =>
-                                    x.id === s.id ? { ...x, grants: x.grants.filter((g) => g.agent !== a.name) } : x,
-                                  ),
+                                write(
+                                  (r) => r.revoke(s.id, a.name),
+                                  () =>
+                                    db.setSecrets((ss) =>
+                                      ss.map((x) =>
+                                        x.id === s.id
+                                          ? { ...x, grants: x.grants.filter((g) => g.agent !== a.name) }
+                                          : x,
+                                      ),
+                                    ),
+                                  db.say,
                                 )
                               }
                             >
@@ -2775,7 +2874,21 @@ function Agents({ db }: { db: Db }) {
                   </dd>
                   <dt>Enrollment</dt>
                   <dd className="flex flex-wrap items-center gap-2">
-                    <Button variant="outline" size="sm" type="button" onClick={() => setOnce(a.name)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      onClick={() =>
+                        write(
+                          (r) => r.rotateEnrollment(a.name),
+                          (secret) => {
+                            setEnroll(secret ?? null);
+                            setOnce(a.name);
+                          },
+                          db.say,
+                        )
+                      }
+                    >
                       <Icon name="rotate" />
                       Rotate enrollment secret
                     </Button>
@@ -2784,10 +2897,16 @@ function Agents({ db }: { db: Db }) {
                       size="sm"
                       className="text-(--destructive-text)"
                       type="button"
-                      onClick={() => {
-                        db.setAgents((as) => as.filter((x) => x !== a));
-                        db.say(`Removed ${a.name}`);
-                      }}
+                      onClick={() =>
+                        write(
+                          (r) => r.deleteAgent(a.name),
+                          () => {
+                            db.setAgents((as) => as.filter((x) => x !== a));
+                            db.say(`Removed ${a.name}`);
+                          },
+                          db.say,
+                        )
+                      }
                     >
                       Remove agent
                     </Button>

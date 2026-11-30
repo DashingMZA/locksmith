@@ -1,3 +1,16 @@
 // Paths with no scenario yet, each with the reason it is excluded. A scenario file that covers a
 // path must delete its row here: the coverage test fails on a row that is already covered.
-export const EXCLUDED: Record<string, string> = {};
+const NEST_ONLY =
+  "Nest-only read (T6): the Rust service has no such route to compare; covered by apps/api members.test.ts";
+const NEST_ONLY_WRITE =
+  "Nest-only write (T6): the Rust service has no such route to compare; covered by apps/api member-actions.test.ts";
+export const EXCLUDED: Record<string, string> = {
+  "GET /v1/orgs": NEST_ONLY,
+  "GET /v1/orgs/current/members": NEST_ONLY,
+  "PATCH /v1/orgs/current/members/{user_id}": NEST_ONLY_WRITE,
+  "DELETE /v1/orgs/current/members/{user_id}": NEST_ONLY_WRITE,
+  "POST /v1/orgs/current/invites": NEST_ONLY_WRITE,
+  "GET /v1/orgs/current/invites": NEST_ONLY_WRITE,
+  "DELETE /v1/orgs/current/invites/{invite_id}": NEST_ONLY_WRITE,
+  "POST /v1/invites/accept": NEST_ONLY_WRITE,
+};

@@ -91,7 +91,8 @@ describe("mergeSpecs", () => {
   });
   it("fails and names a colliding path or schema", async () => {
     const { mergeSpecs } = await import("../merge-specs.mjs");
-    expect(() => mergeSpecs(doc({ "/a": {} }), doc({ "/a": {} }))).toThrow("/a");
+    expect(() => mergeSpecs(doc({ "/a": { get: {} } }), doc({ "/a": { get: {} } }))).toThrow("get /a");
+    expect(mergeSpecs(doc({ "/a": { post: 1 } }), doc({ "/a": { get: 2 } })).paths["/a"]).toEqual({ post: 1, get: 2 });
     expect(() => mergeSpecs(doc({}, { A: {} }), doc({}, { A: {} }))).toThrow("schema collision: A");
   });
 });

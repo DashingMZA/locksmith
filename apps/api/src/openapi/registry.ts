@@ -1,4 +1,15 @@
-import { NewOrg, Org, OrgParams } from "../orgs/orgs.schemas.js";
+import {
+  AcceptedInvite,
+  AcceptInvite,
+  Invite,
+  InviteCreated,
+  InviteParams,
+  Member,
+  MemberParams,
+  NewInvite,
+  PatchMember,
+} from "../orgs/members.schemas.js";
+import { NewOrg, Org, OrgListItem, OrgParams } from "../orgs/orgs.schemas.js";
 import {
   Environment,
   EnvironmentParams,
@@ -22,7 +33,8 @@ import { defineRoute, type RouteDef } from "./build.js";
 /**
  * Every operation implemented by the Nest API, described with zod. Add a route here in the same change
  * that flips its path to `nest` in `apps/api/route-table.json`; `openapi.contract.test.ts` then holds the
- * generated operation to the frozen `services/control-plane/openapi.json`.
+ * generated operation to the frozen `services/control-plane/openapi.json`, or to `openapi.nest.json` for an
+ * operation the Rust service never had (NC-1).
  */
 export const routes: RouteDef[] = [
   defineRoute({
@@ -113,6 +125,65 @@ const projectRoutes: RouteDef[] = [
   }),
 ];
 routes.push(...projectRoutes);
+
+// T6 read routes: Nest-only (NC-1), so they are emitted to `openapi.nest.json`.
+routes.push(
+  defineRoute({
+    method: "GET",
+    path: "/v1/orgs",
+    query: PageQuerySchema,
+    responses: { 200: Paged(OrgListItem), ...E(400, 401, 403, 503) },
+  }),
+  defineRoute({
+    method: "GET",
+    path: "/v1/orgs/current/members",
+    query: PageQuerySchema,
+    responses: { 200: Paged(Member), ...E(400, 401, 403, 503) },
+  }),
+);
+
+// T6 member management and invites: Nest-only too.
+const memberPath = "/v1/orgs/current/members/{user_id}";
+const invitesPath = "/v1/orgs/current/invites";
+routes.push(
+  defineRoute({
+    method: "PATCH",
+    path: memberPath,
+    params: MemberParams,
+    body: PatchMember,
+    responses: { 200: Member, ...E(400, 401, 403, 404, 409, 503) },
+  }),
+  defineRoute({
+    method: "DELETE",
+    path: memberPath,
+    params: MemberParams,
+    responses: { 204: null, ...E(401, 403, 404, 409, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: invitesPath,
+    body: NewInvite,
+    responses: { 201: InviteCreated, ...E(400, 401, 403, 503) },
+  }),
+  defineRoute({
+    method: "GET",
+    path: invitesPath,
+    query: PageQuerySchema,
+    responses: { 200: Paged(Invite), ...E(400, 401, 403, 503) },
+  }),
+  defineRoute({
+    method: "DELETE",
+    path: `${invitesPath}/{invite_id}`,
+    params: InviteParams,
+    responses: { 204: null, ...E(401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: "/v1/invites/accept",
+    body: AcceptInvite,
+    responses: { 200: AcceptedInvite, ...E(400, 401, 403, 404, 503) },
+  }),
+);
 
 /**
  * Workload identity routes (task 6.5 slice). NOT yet in `routes`: the route table still marks them `rust` until

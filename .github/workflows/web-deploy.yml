@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths:
       - apps/web/**
-      - packages/ui/**
+      - design-system/ui/**
       - packages/control-plane-client/**
       - packages/api-types/**
       - package-lock.json
@@ -49,6 +49,9 @@ jobs:
           VITE_OIDC_ISSUER: ${{ vars.VITE_OIDC_ISSUER }}
           VITE_OIDC_CLIENT_ID: ${{ vars.VITE_OIDC_CLIENT_ID }}
           VITE_OIDC_HOSTED_DOMAIN: ${{ vars.VITE_OIDC_HOSTED_DOMAIN }}
+          # The API the console reads. Unset, the build runs on sample data. The API must list this site's origin
+          # in LOCKSMITH_WEB_ORIGINS.
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
         # Turborepo builds the web app and only the workspace packages it depends on (^build), with its task cache.
         run: npx turbo run build --filter=@locksmith/web
       - uses: aws-actions/configure-aws-credentials@v4

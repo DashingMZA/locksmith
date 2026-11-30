@@ -1,5 +1,5 @@
 {
-  "$comment": "Owner of every API path: rust or nest. Flip a path only when `just api-contract` passes (change b1-nestjs-api). Source: services/control-plane/openapi.json.",
+  "$comment": "Owner of every API path: rust or nest. Flip a path only when `just api-contract` passes (change b1-nestjs-api). Source: services/control-plane/openapi.json, plus apps/api/openapi.nest.json for Nest-only operations.",
   "routes": [
     {
       "method": "GET",
@@ -158,12 +158,52 @@
     },
     {
       "method": "POST",
+      "path": "/v1/invites/accept",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/orgs",
+      "owner": "nest"
+    },
+    {
+      "method": "POST",
       "path": "/v1/orgs",
       "owner": "nest"
     },
     {
       "method": "GET",
       "path": "/v1/orgs/current",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/orgs/current/invites",
+      "owner": "nest"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/orgs/current/invites",
+      "owner": "nest"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/orgs/current/invites/{invite_id}",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/orgs/current/members",
+      "owner": "nest"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/orgs/current/members/{user_id}",
+      "owner": "nest"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/orgs/current/members/{user_id}",
       "owner": "nest"
     },
     {

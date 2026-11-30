@@ -52,6 +52,8 @@ sqlx-postgres = { version = "0.9.0", default-features = false, features = ["uuid
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 # Enrollment secret bytes are wiped on drop (same version the control plane uses).
 zeroize = "1.9.1"
+# SHA-256 of an invite token (same version ls-crypto uses).
+sha2 = "0.10"
 
 [dev-dependencies]
 ls-pg-test = { path = "../../crates/ls-pg-test" }
