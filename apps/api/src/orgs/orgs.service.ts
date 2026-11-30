@@ -82,9 +82,14 @@ export class OrgsService {
     });
     if (owner) {
       await this.event("org.created", id, owner).catch(async (e: unknown) => {
-        // shortcut: the app role may not delete an `orgs` row (migration 0002), so the undo removes the membership
-        // and leaves a row nobody can reach; delete the row here once a migration grants it.
-        await this.tenant.run(id, (tx) => tx.deleteFrom("memberships").where("org_id", "=", id).execute());
+        // Nothing is deleted for real: the unaudited org is marked deleted, so nobody can list or select it.
+        await this.tenant.run(id, (tx) =>
+          tx
+            .updateTable("orgs")
+            .set({ deleted_at: sql<Date>`now()` })
+            .where("id", "=", id)
+            .execute(),
+        );
         throw e;
       });
     }
@@ -109,10 +114,11 @@ export class OrgsService {
    * `DELETE /v1/orgs/{org_id}`: an owner deletes the bound team org, refused while it holds a secret. Everything
    * runs in the request's transaction, so a failed ledger append undoes all of it.
    *
-   * The `orgs` row stays: the append-only ledger (with this `org.deleted` event) references it and the app role
-   * has no DELETE on it. Deleting means ending every way to act in the org: its members, open invites, MCP
-   * clients and agents (with their grants, workload identities and sessions), and its projects and environments.
-   * With no membership left it is on nobody's list and cannot be selected.
+   * It is a soft delete, like every delete in Locksmith: the org is marked `deleted_at` and from then on no
+   * request can act in it (`TenantService.run` and the Rust `Database::with_org` both refuse to bind it), so it is
+   * on nobody's list and cannot be selected. Its rows and its ledger stay until the retention purge that
+   * regulations require, which is a later change. Open invites and MCP clients are revoked, because they are
+   * accepted or used without binding the org first.
    */
   async remove(): Promise<void> {
     const { me, orgId, tx } = this.manager(false);
@@ -122,7 +128,6 @@ export class OrgsService {
     const secret = await tx.selectFrom("secrets").select("id").where("org_id", "=", orgId).executeTakeFirst();
     if (secret) throw new ProblemException("conflict", "the organization still has secrets");
     const now = sql<Date>`now()`;
-    // Invites first: an accept in flight holds the invite's row lock, so its membership is in before the delete below.
     await tx
       .updateTable("invites")
       .set({ revoked_at: now })
@@ -136,10 +141,7 @@ export class OrgsService {
       .where("org_id", "=", orgId)
       .where("revoked_at", "is", null)
       .execute();
-    await tx.deleteFrom("agents").where("org_id", "=", orgId).execute();
-    await tx.deleteFrom("environments").where("org_id", "=", orgId).execute();
-    await tx.deleteFrom("projects").where("org_id", "=", orgId).execute();
-    await tx.deleteFrom("memberships").where("org_id", "=", orgId).execute();
+    await tx.updateTable("orgs").set({ deleted_at: now }).where("id", "=", orgId).execute();
     await this.event("org.deleted", orgId, me);
   }
 
@@ -171,7 +173,8 @@ export class OrgsService {
       .innerJoin("orgs as o", "o.id", "m.org_id")
       .innerJoin("users as u", "u.id", "m.user_id")
       .select(["o.id", "o.name", "m.role", sql<boolean>`u.personal_org_id = o.id`.as("personal")])
-      .where("m.user_id", "=", userId);
+      .where("m.user_id", "=", userId)
+      .where("o.deleted_at", "is", null);
     if (page.after) q = q.where("o.id", ">", page.after);
     const rows = await q
       .orderBy("o.id")

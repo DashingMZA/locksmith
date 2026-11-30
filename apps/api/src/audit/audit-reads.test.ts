@@ -17,7 +17,13 @@ import { AUDIT_SINK } from "./audit-sink.js";
 import { AuditReadsModule } from "./audit.module.js";
 
 // Task 6.5 slice: the audit read paths against a real Postgres as the app role (row-level security applies).
-const MIGRATIONS = ["0001_roles.sql", "0002_tenancy_schema.sql", "0008_audit_ledger.sql", "0011_users.sql"];
+const MIGRATIONS = [
+  "0001_roles.sql",
+  "0002_tenancy_schema.sql",
+  "0008_audit_ledger.sql",
+  "0011_users.sql",
+  "0027_org_deleted_at.sql",
+];
 const DEV_ORG = "x-locksmith-dev-org";
 
 let container: StartedTestContainer;

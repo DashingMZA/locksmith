@@ -18,7 +18,13 @@ import { SecretsModule } from "./secrets.module.js";
 
 // Task 6.5: the secrets metadata paths against a real Postgres as the app role (row-level security applies).
 // Mirrors the `secrets` scenarios of `tests/api-contract`.
-const MIGRATIONS = ["0001_roles.sql", "0002_tenancy_schema.sql", "0003_secret_versions.sql", "0011_users.sql"];
+const MIGRATIONS = [
+  "0001_roles.sql",
+  "0002_tenancy_schema.sql",
+  "0003_secret_versions.sql",
+  "0011_users.sql",
+  "0027_org_deleted_at.sql",
+];
 const DEV_ORG = "x-locksmith-dev-org";
 
 let container: StartedTestContainer;
