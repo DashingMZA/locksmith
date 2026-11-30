@@ -25,6 +25,7 @@ const MIGRATIONS = [
   "0023_memberships.sql",
   "0024_org_member_read.sql",
   "0025_member_emails.sql",
+  "0027_org_deleted_at.sql",
 ];
 const DEV_ORG = "x-locksmith-dev-org";
 

@@ -19,7 +19,13 @@ import { enrollmentIds } from "./agent-tokens.service.js";
 
 // Task 6.4: `POST /v1/agent-tokens` against a real Postgres as the app role. The core is a stub:
 // the hash check is "hash === `$argon2id$stub:` + secret"; minting returns a canary token.
-const MIGRATIONS = ["0001_roles.sql", "0002_tenancy_schema.sql", "0003_secret_versions.sql", "0006_agents.sql"];
+const MIGRATIONS = [
+  "0001_roles.sql",
+  "0002_tenancy_schema.sql",
+  "0003_secret_versions.sql",
+  "0006_agents.sql",
+  "0027_org_deleted_at.sql",
+];
 let container: StartedTestContainer;
 let db: Database;
 let adminUrl: string;

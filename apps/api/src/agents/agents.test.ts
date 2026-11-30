@@ -25,6 +25,7 @@ const MIGRATIONS = [
   "0006_agents.sql",
   "0011_users.sql",
   "0015_grant_delegate.sql",
+  "0027_org_deleted_at.sql",
 ];
 const DEV_ORG = "x-locksmith-dev-org";
 

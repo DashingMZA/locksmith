@@ -198,12 +198,11 @@ describe("create", () => {
     expect(sink.events).toEqual([]);
   });
 
-  it("is undone when the ledger append fails: nobody is left a member", async () => {
+  it("is undone when the ledger append fails: the org is marked deleted, on nobody's list", async () => {
     sink.fail = true;
     await call("post", "/v1/orgs", "alice", { body: { name: "Unaudited" } }).expect(503);
-    expect(await rows("select 1 from memberships m join orgs o on o.id = m.org_id where o.name = 'Unaudited'")).toEqual(
-      [],
-    );
+    expect(await rows("select 1 from orgs where name = 'Unaudited' and deleted_at is null")).toEqual([]);
+    expect(await rows("select 1 from orgs where name = 'Unaudited' and deleted_at is not null")).toHaveLength(1);
     expect(
       (await call("get", "/v1/orgs", "alice").expect(200)).body.items.map((o: { name: string }) => o.name),
     ).not.toContain("Unaudited");
@@ -322,7 +321,7 @@ describe("delete", () => {
     await call("get", "/v1/orgs/current", "bob", { org: team }).expect(200);
   });
 
-  it("an owner deletes an org with no secret: it leaves every list, nobody can select it, the ledger keeps it", async () => {
+  it("an owner deletes an org with no secret: a soft delete that leaves every list, cannot be selected, and keeps its data", async () => {
     await fill(team, alice.id);
     // A second org of the same owner must be untouched.
     const other = await create("alice", "Kept");
@@ -335,7 +334,12 @@ describe("delete", () => {
       expect((await mine(who)).map((o) => o.id)).not.toContain(team);
       await call("get", "/v1/orgs/current", who, { org: team }).expect(404);
     }
-    for (const t of ["memberships", "projects", "environments", "agents"]) expect(await count(t, team), t).toBe(0);
+    // Nothing is deleted for real: the org is marked, and its rows wait for the retention purge.
+    expect(await rows("select 1 from orgs where id = $1 and deleted_at is not null", [team])).toHaveLength(1);
+    expect(await count("memberships", team)).toBe(3);
+    for (const t of ["projects", "environments", "agents"]) expect(await count(t, team), t).toBe(1);
+    // The dev header cannot act in it either.
+    await request(app.getHttpServer()).get("/v1/orgs/current").set(DEV_ORG, team).expect(404);
     expect(await rows("select 1 from invites where org_id = $1 and revoked_at is null", [team])).toEqual([]);
     expect(await rows("select 1 from mcp_clients where org_id = $1 and revoked_at is null", [team])).toEqual([]);
     expect(sink.events).toEqual([
@@ -347,8 +351,7 @@ describe("delete", () => {
         attrs: {},
       },
     ]);
-    // The row stays as the anchor of the org's ledger.
-    expect(await rows("select 1 from orgs where id = $1", [team])).toHaveLength(1);
+    // The ledger keeps the org's chain.
     expect(await count("audit_heads", team)).toBe(1);
     // A second delete finds nothing to act in.
     await del("alice").expect(404);

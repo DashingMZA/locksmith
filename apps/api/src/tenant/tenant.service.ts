@@ -97,6 +97,12 @@ export class TenantService {
         await sql`select set_config('app.login_user', '', true)`.execute(tx);
       }
       await sql`select set_config('app.org_id', ${orgId}, true)`.execute(tx);
+      // A deleted org keeps its rows until the retention purge (soft delete), but nothing acts in it any more:
+      // the same 404 as an org that does not exist. An id with no row (a new org, the dev header) is not deleted.
+      const gone = await sql<{ gone: boolean }>`
+        select exists (select 1 from orgs where id = ${orgId} and deleted_at is not null) as gone
+      `.execute(tx);
+      if (gone.rows[0]?.gone) throw new ProblemException("not-found");
       return fn(tx);
     });
   }

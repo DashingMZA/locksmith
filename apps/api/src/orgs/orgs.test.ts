@@ -17,7 +17,7 @@ import { uuidv7, validateName } from "./orgs.service.js";
 
 // Task 6.2: the orgs paths against a real Postgres as the app role (row-level security applies).
 // Mirrors the `orgs` scenario of `tests/api-contract`.
-const MIGRATIONS = ["0001_roles.sql", "0002_tenancy_schema.sql", "0011_users.sql"];
+const MIGRATIONS = ["0001_roles.sql", "0002_tenancy_schema.sql", "0011_users.sql", "0027_org_deleted_at.sql"];
 const DEV_ORG = "x-locksmith-dev-org";
 
 let container: StartedTestContainer;
