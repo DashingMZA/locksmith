@@ -57,6 +57,7 @@ test("load replaces the sample rows with the control plane's and drops what it c
       { user_id: "u2", email: "dana@real.example", role: "admin", created_at: at },
       { user_id: "u1", email: "ada@real.example", role: "owner", created_at: at },
     ],
+    listWorkloadIdentities: async () => [],
     listInvites: async () => [],
     listMcpClients: async () => [
       {
@@ -156,6 +157,7 @@ test("write calls the API with the API's ids and changes the page only when the 
       return o?.cursor ? { items: [{ ...e, seq: 1 }] } : { items: [{ ...e, seq: 2 }], next: "page-2" };
     },
     listMembers: async () => [{ user_id: "u2", email: "dana@real.example", role: "member", created_at: at }],
+    listWorkloadIdentities: async () => [],
     listInvites: async () => [
       {
         id: "i1",
@@ -337,6 +339,7 @@ test("the console opens the organization this browser last chose, if the person 
     listMcpTools: async () => [],
     listMcpClients: async () => [],
     listMembers: async () => [],
+    listWorkloadIdentities: async () => [],
     listInvites: async () => [],
   } as unknown as Client;
   const renamed: unknown[][] = [];
@@ -358,4 +361,123 @@ test("the console opens the organization this browser last chose, if the person 
   );
   await new Promise((r) => setTimeout(r));
   expect([renamed, done]).toEqual([[["o2", "Acme Ltd"]], true]);
+});
+
+test("machines are the organization's workload identities, reading what their agent's grants allow in a project", async () => {
+  const calls: unknown[][] = [];
+  const said: string[] = [];
+  const gh = {
+    id: "w1",
+    name: "deploy",
+    issuer_kind: "github",
+    issuer: "https://token.actions.githubusercontent.com",
+    audience: "https://api.example",
+    agent_id: "a1",
+    conditions: [
+      { claim: "repository", pattern: "acme/shop" },
+      { claim: "ref", pattern: "refs/heads/main" },
+    ],
+    handle: "lsw_x",
+    created_at: at,
+    last_used_at: at,
+  };
+  const api = {
+    getOrg: async () => ({ id: "o1", name: "Org", region: "eu", ...stamp }),
+    listProjects: async () => [
+      { id: "p1", name: "shop", description: "", ...stamp },
+      { id: "p2", name: "blog", description: "", ...stamp },
+    ],
+    listEnvironments: async (p: string) => [
+      { id: `${p}-dev`, project_id: p, name: "dev", description: "", ...stamp },
+      { id: `${p}-prod`, project_id: p, name: "prod", description: "", ...stamp },
+    ],
+    listSecrets: async (p: string, e: string) =>
+      p === "p1" && e === "p1-prod"
+        ? [{ id: "s1", project_id: p, environment_id: e, name: "DB_URL", description: "", version_count: 1, ...stamp }]
+        : [],
+    listAgents: async () => [
+      { id: "a1", name: "ci", description: "", ...stamp },
+      { id: "a2", name: "k8s", description: "", ...stamp },
+    ],
+    listGrants: async (a: string) =>
+      a === "a1"
+        ? [{ id: "g1", agent_id: "a1", secret_id: "s1", secret_name: "DB_URL", mode: "relay", created_at: at }]
+        : [],
+    listAuditEvents: async () => ({ items: [] }),
+    listMcpTools: async () => [],
+    listMcpClients: async () => [],
+    listMembers: async () => [],
+    listInvites: async () => [],
+    listWorkloadIdentities: async () => [gh],
+    createWorkloadIdentity: async (body: Record<string, unknown>) => (
+      calls.push(["createWorkloadIdentity", body]),
+      { ...gh, ...body, id: "w2", issuer: String(body.issuer ?? ""), last_used_at: null }
+    ),
+    deleteWorkloadIdentity: async (...a: unknown[]) => void calls.push(["deleteWorkloadIdentity", ...a]),
+  } as unknown as Client;
+  await load(api, "o1", { name: "Ada", email: "ada@real.example" });
+  const { toMachine } = await import("./pages/access-store");
+  const { workloadIdentities } = await import("./live");
+
+  // Shown on every project; it reads only where its agent holds a grant.
+  expect(toMachine(workloadIdentities()[0]!, "shop")).toEqual({
+    name: "deploy",
+    kind: "GitHub Actions",
+    cond: [
+      ["Repository", "acme/shop"],
+      ["Branch", "main"],
+    ],
+    envs: ["prod"],
+    last: 1793491200,
+    tail: "",
+    agent: "ci",
+  });
+  expect(toMachine(workloadIdentities()[0]!, "blog").envs).toEqual([]);
+
+  const settle = () => new Promise((r) => setTimeout(r));
+  let made: unknown;
+  write(
+    (r) =>
+      r.addMachine({
+        preset: "kubernetes",
+        name: "workers",
+        agent: "k8s",
+        audience: "https://api.example",
+        issuer: "https://oidc.example",
+        namespace: "prod",
+        serviceaccount: "workers",
+      }),
+    (m) => (made = m),
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.revokeMachine("deploy"),
+    () => undefined,
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(said).toEqual([]);
+  // The agent goes by its id; a service account becomes the cluster's subject claim. No secret is sent.
+  expect(calls).toEqual([
+    [
+      "createWorkloadIdentity",
+      {
+        name: "workers",
+        agent_id: "a2",
+        audience: "https://api.example",
+        issuer_kind: "oidc",
+        issuer: "https://oidc.example",
+        conditions: [{ claim: "sub", pattern: "system:serviceaccount:prod:workers" }],
+      },
+    ],
+    ["deleteWorkloadIdentity", "w1"],
+  ]);
+  expect(toMachine(made as never, "shop")).toMatchObject({
+    kind: "Kubernetes",
+    cond: [["Service account", "prod/workers"]],
+    envs: [],
+    last: null,
+    agent: "k8s",
+  });
+  expect(workloadIdentities().map((w) => w.name)).toEqual(["workers"]);
 });

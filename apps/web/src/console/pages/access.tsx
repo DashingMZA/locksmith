@@ -1,5 +1,5 @@
 // Access pages inside one Secret Management project: machines and approvals.
-// Sample data; the per-project stores are in access-store.ts.
+// The per-project stores are in access-store.ts. On a control plane, machines are its workload identities.
 import { Checkbox } from "@locksmith-hq/ui/checkbox";
 import { Badge } from "@locksmith-hq/ui/badge";
 import { Label } from "@locksmith-hq/ui/label";
@@ -9,8 +9,10 @@ import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { useState } from "react";
-import { Empty, Head, Icon, ago, type PageProps, type Pages } from "../kit";
-import { useAccess, type Kind } from "./access-store";
+import { Empty, Head, Icon, ago, agents, type PageProps, type Pages } from "../kit";
+import { live } from "../data";
+import { write } from "../live";
+import { toMachine, useAccess, type Kind } from "./access-store";
 import "./access.css";
 
 const pid = (project?: string) => project ?? "acme-api";
@@ -19,6 +21,10 @@ const HOW: Record<Kind, string> = {
   Kubernetes: "Short-lived identity from the cluster; nothing stored",
   Token: "Long-lived token that can leak (weakest)",
 };
+
+/** The audience a workload identity expects by default: the control plane's own address, as the GitHub action asks. */
+export const defaultAudience = (api = import.meta.env.VITE_API_URL ?? "/", here = location.href) =>
+  new URL(api, here).href.replace(/\/$/, "");
 
 // ---------------------------------------------------------------- Machines
 // CI jobs and workloads that are not AI agents, and the environments each may read.
@@ -39,6 +45,7 @@ function Machines({ project, say }: PageProps) {
     const envs = f.getAll("env").map(String),
       d = String(f.get("detail") ?? "").trim();
     if (a.machines.some((m) => m.name === name)) return say(`A machine called ${name} already exists`);
+    if (live.on) return createLive(f, name, d);
     if (envs.length === 0) return say("Pick at least one environment");
     const cond: [string, string][] =
       kind === "Token"
@@ -54,24 +61,72 @@ function Machines({ project, say }: PageProps) {
     setAdding(false);
     say(`Added machine ${name}`);
   };
+  // On a control plane a machine signs in as an agent, and reads what that agent's grants allow here.
+  const createLive = (f: FormData, name: string, d: string) => {
+    const agent = String(f.get("agent") ?? ""),
+      audience = String(f.get("audience") ?? "").trim(),
+      branch = String(f.get("branch") ?? "").trim();
+    if (!agent) return say("Create an agent first: a machine signs in as one");
+    const [namespace, serviceaccount] = d.split("/");
+    if (kind === "Kubernetes" && !(namespace && serviceaccount))
+      return say("Write the service account as namespace/name");
+    write(
+      (r) =>
+        r.addMachine(
+          kind === "GitHub Actions"
+            ? { preset: "github", name, agent, audience, repository: d, ref: `refs/heads/${branch || "main"}` }
+            : {
+                preset: "kubernetes",
+                name,
+                agent,
+                audience,
+                issuer: String(f.get("issuer") ?? ""),
+                namespace,
+                serviceaccount,
+              },
+        ),
+      (made) => {
+        if (made) a.addMachine(toMachine(made, id));
+        setAdding(false);
+        say(`Added machine ${name}`);
+      },
+      say,
+    );
+  };
+  const revoke = (name: string) =>
+    write(
+      (r) => r.revokeMachine(name),
+      () => {
+        a.revokeMachine(name);
+        setAsk(null);
+        say(`Revoked ${name}`);
+      },
+      say,
+    );
   return (
     <section>
       <Head
         title="Machines"
-        sub={`CI jobs and workloads in ${id} that are not AI agents, and the environments each may read.`}
+        sub={
+          live.on
+            ? "CI jobs and workloads that sign in as an agent with their platform's own token. Each reads what its agent's grants allow."
+            : `CI jobs and workloads in ${id} that are not AI agents, and the environments each may read.`
+        }
       >
         <Button type="button" onClick={() => setAdding(true)} disabled={adding}>
           <Icon name="plus" />
           Add machine
         </Button>
       </Head>
-      <div className="alert ac-warn" role="note">
-        <Icon name="alert" />
-        <span>
-          Unlike an agent, a machine does receive secret values. That is why machines are listed apart from agents. Give
-          each one the fewest environments it needs.
-        </span>
-      </div>
+      {!live.on && (
+        <div className="alert ac-warn" role="note">
+          <Icon name="alert" />
+          <span>
+            Unlike an agent, a machine does receive secret values. That is why machines are listed apart from agents.
+            Give each one the fewest environments it needs.
+          </span>
+        </div>
+      )}
       {adding && (
         <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
           <form className="contents" onSubmit={create} aria-label="Add machine">
@@ -86,9 +141,25 @@ function Machines({ project, say }: PageProps) {
                 <Dropdown value={kind} onChange={(e) => setKind(e as Kind)}>
                   <Option>GitHub Actions</Option>
                   <Option>Kubernetes</Option>
-                  <Option>Token</Option>
+                  {!live.on && <Option>Token</Option>}
                 </Dropdown>
               </Label>
+              {live.on && (
+                <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
+                  Signs in as
+                  <Dropdown name="agent" defaultValue={agents[0]?.name ?? ""} aria-label="Signs in as">
+                    {agents.map((g) => (
+                      <Option key={g.name}>{g.name}</Option>
+                    ))}
+                  </Dropdown>
+                </Label>
+              )}
+              {live.on && kind === "Kubernetes" && (
+                <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
+                  Cluster issuer
+                  <Input name="issuer" type="url" required autoComplete="off" placeholder="https://oidc.example.com" />
+                </Label>
+              )}
               {kind !== "Token" && (
                 <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                   {kind === "Kubernetes" ? "Service account" : "Repository"}
@@ -107,28 +178,38 @@ function Machines({ project, say }: PageProps) {
                   <Input name="branch" autoComplete="off" placeholder="main" />
                 </Label>
               )}
-              <fieldset className="ac-fs">
-                <legend className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full ac-leg">
-                  May read
-                </legend>
-                <div className="flex flex-wrap items-center gap-2">
-                  {a.envs.map((e) => (
-                    <label key={e} className="flex flex-wrap items-center gap-2 ac-chk">
-                      <Checkbox name="env" value={e} defaultChecked={e !== a.prod} />
-                      {e}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              {live.on && (
+                <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
+                  Audience
+                  <Input name="audience" required autoComplete="off" defaultValue={defaultAudience()} />
+                </Label>
+              )}
+              {!live.on && (
+                <fieldset className="ac-fs">
+                  <legend className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full ac-leg">
+                    May read
+                  </legend>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {a.envs.map((e) => (
+                      <label key={e} className="flex flex-wrap items-center gap-2 ac-chk">
+                        <Checkbox name="env" value={e} defaultChecked={e !== a.prod} />
+                        {e}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
               <Button type="submit">Add machine</Button>
               <Button variant="ghost" type="button" onClick={() => setAdding(false)}>
                 Cancel
               </Button>
             </div>
             <p className="hint">
-              {kind === "Token"
-                ? "A token is the weakest choice: anyone who copies it can read these environments until you revoke it. Use GitHub Actions or Kubernetes when you can."
-                : "No secret is stored for this machine. It proves who it is each time it asks."}
+              {live.on
+                ? "No secret is stored for this machine. It proves who it is each time it asks, and gets a short-lived token for the agent it signs in as."
+                : kind === "Token"
+                  ? "A token is the weakest choice: anyone who copies it can read these environments until you revoke it. Use GitHub Actions or Kubernetes when you can."
+                  : "No secret is stored for this machine. It proves who it is each time it asks."}
             </p>
           </form>
         </Card>
@@ -176,9 +257,12 @@ function Machines({ project, say }: PageProps) {
                     <br />
                     <span className="text-muted-foreground small">
                       {m.cond.map(([k, v]) => `${k} ${v}`).join(", ") || `Token ending ${m.tail}`}. {HOW[m.kind]}.
+                      {m.agent && ` Signs in as ${m.agent}.`}
                     </span>
                   </TableCell>
-                  <TableCell className="mono">{m.envs.join(", ")}</TableCell>
+                  <TableCell className={m.envs.length ? "mono" : "text-muted-foreground"}>
+                    {m.envs.join(", ") || "Nothing here yet"}
+                  </TableCell>
                   <TableCell className={m.last === null ? "text-muted-foreground" : undefined}>
                     {m.last === null ? "Not yet" : ago(m.last)}
                   </TableCell>
@@ -186,16 +270,7 @@ function Machines({ project, say }: PageProps) {
                     {ask === m.name ? (
                       <>
                         <span className="text-muted-foreground small">Its next request fails.</span>{" "}
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          type="button"
-                          onClick={() => {
-                            a.revokeMachine(m.name);
-                            setAsk(null);
-                            say(`Revoked ${m.name}`);
-                          }}
-                        >
+                        <Button variant="destructive" size="sm" type="button" onClick={() => revoke(m.name)}>
                           Revoke {m.name}
                         </Button>
                         <Button variant="ghost" size="sm" type="button" onClick={() => setAsk(null)}>

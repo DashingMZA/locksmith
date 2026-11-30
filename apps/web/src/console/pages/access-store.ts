@@ -1,6 +1,8 @@
 // Sample data for the Machines and Approvals pages, one copy per project, so both keep their changes while you move between pages.
 import { createStore, secrets, projects, members, MIN, HOUR, DAY, NOW } from "../kit";
+import type { WorkloadIdentity } from "@locksmith/control-plane-client";
 import { live, projectMembers } from "../data";
+import { agentNameOf, workloadIdentities } from "../live";
 
 const ME = "Tomer Levy"; // organization owner
 export type Kind = "GitHub Actions" | "Kubernetes" | "Token";
@@ -11,6 +13,8 @@ export interface Mach {
   envs: string[];
   last: number | null;
   tail: string;
+  /** On the control plane: the agent the machine signs in as. What it may read comes from that agent's grants. */
+  agent?: string;
 }
 /** `who` asked for `agent` to use a secret; they are the same name when an agent asks for itself. */
 export interface Req {
@@ -53,8 +57,42 @@ function perProject<T>(seed: (p: string) => T) {
   };
 }
 
+/** Names a condition the way the Add machine form asks for it. */
+const condition = (claim: string, pattern: string): [string, string] => {
+  const sa = /^system:serviceaccount:([^:]+):([^:]+)$/.exec(pattern);
+  if (claim === "sub" && sa) return ["Service account", `${sa[1]}/${sa[2]}`];
+  if (claim === "ref" && pattern.startsWith("refs/heads/")) return ["Branch", pattern.slice("refs/heads/".length)];
+  const label: Record<string, string> = {
+    repository: "Repository",
+    ref: "Ref",
+    environment: "Environment",
+    sub: "Subject",
+  };
+  return [label[claim] ?? claim, pattern];
+};
+/**
+ * A workload identity as a machine of `project`. It reads what its agent may: the environments of this project in
+ * which the agent holds a grant (none, until someone grants the agent a secret here).
+ */
+export const toMachine = (w: WorkloadIdentity, project: string): Mach => {
+  const agent = agentNameOf(w.agent_id);
+  const order = envsOf(project);
+  const envs = new Set(
+    secrets.filter((s) => s.project === project && s.grants.some((g) => g.agent === agent)).map((s) => s.env),
+  );
+  return {
+    name: w.name,
+    kind: w.issuer_kind === "github" ? "GitHub Actions" : "Kubernetes",
+    cond: w.conditions.map((c) => condition(c.claim, c.pattern)),
+    envs: order.filter((e) => envs.has(e)),
+    last: w.last_used_at ? Math.floor(Date.parse(w.last_used_at) / 1000) : null,
+    tail: "",
+    agent,
+  };
+};
+
 const seedMachines = (project: string): Mach[] => {
-  if (live.on) return [];
+  if (live.on) return workloadIdentities().map((w) => toMachine(w, project));
   const e = envsOf(project),
     at = (i: number) => e[Math.max(0, Math.min(i < 0 ? e.length + i : i, e.length - 1))]!,
     repo = `acme/${project}`;

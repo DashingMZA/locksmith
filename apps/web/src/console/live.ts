@@ -3,7 +3,13 @@
 // yet (sessions, members, groups, sharing, integrations) are removed, so nothing invented sits next to real data.
 // shortcut: read once per page load. Changes go through `write`; an action that is not wired to it yet still
 // changes only the page's own copy.
-import type { AuditEvent, Client } from "@locksmith/control-plane-client";
+import {
+  buildWorkloadIdentity,
+  type AuditEvent,
+  type Client,
+  type WorkloadForm,
+  type WorkloadIdentity,
+} from "@locksmith/control-plane-client";
 import * as seed from "./data";
 import { NOW } from "./time";
 
@@ -72,7 +78,14 @@ const ids = {
   // By email: the page knows people and invites by their address.
   member: new Map<string, string>(),
   invite: new Map<string, string>(),
+  machine: new Map<string, string>(),
 };
+// Workload identities (the Machines page), as the control plane lists them; empty on sample data.
+let identities: WorkloadIdentity[] = [];
+/** The organization's workload identities. The Machines page reads them once per project it opens. */
+export const workloadIdentities = (): readonly WorkloadIdentity[] => identities;
+/** The console's name for an agent id, or the id itself for an agent it does not know. */
+export const agentNameOf = (agentId: string) => [...ids.agent].find(([, v]) => v === agentId)?.[0] ?? agentId;
 const orgRole = (role: string) => {
   const r = role.toLowerCase();
   if (r !== "owner" && r !== "admin" && r !== "member") throw new Error(`The control plane has no role named ${role}.`);
@@ -185,6 +198,19 @@ export const remote = {
     await api!.removeMember(id("member", email));
     ids.member.delete(email);
   },
+  /** A workload identity: a CI job or cluster workload that signs in as `agent` with its own platform token. */
+  async addMachine(f: Omit<WorkloadForm, "agentId"> & { agent: string }) {
+    const { agent, ...form } = f;
+    const made = await api!.createWorkloadIdentity(buildWorkloadIdentity({ ...form, agentId: id("agent", agent) }));
+    ids.machine.set(made.name, made.id);
+    identities = [...identities, made];
+    return made;
+  },
+  async revokeMachine(name: string) {
+    await api!.deleteWorkloadIdentity(id("machine", name));
+    ids.machine.delete(name);
+    identities = identities.filter((w) => w.name !== name);
+  },
   async saveDescription(project: string, description: string) {
     await api!.updateProject(id("project", project), { description });
   },
@@ -227,7 +253,7 @@ export async function load(
   own?: { orgs: OrgChoice[]; chosen: OrgChoice },
 ): Promise<void> {
   const api = client;
-  const [org, projects, agents, audit, tools, clients, members] = await Promise.all([
+  const [org, projects, agents, audit, tools, clients, members, workloads] = await Promise.all([
     api.getOrg(orgId),
     api.listProjects(),
     api.listAgents(),
@@ -235,6 +261,7 @@ export async function load(
     api.listMcpTools(),
     api.listMcpClients(),
     api.listMembers(),
+    api.listWorkloadIdentities(),
   ]);
   const envs = await Promise.all(projects.map((p) => api.listEnvironments(p.id)));
   const grants = (await Promise.all(agents.map((a) => api.listGrants(a.id)))).flat();
@@ -268,6 +295,8 @@ export async function load(
     for (const e of envs[i]!) ids.env.set(`${p.name}/${e.name}`, e.id);
   });
   for (const a of agents) ids.agent.set(a.name, a.id);
+  identities = workloads;
+  for (const w of workloads) ids.machine.set(w.name, w.id);
   for (const g of grants) ids.grant.set(`${g.secret_id}|${agentName.get(g.agent_id)}`, g.id);
   // The API has no organization-wide environments: every environment belongs to its project.
   put(seed.defaults.envs, []);
