@@ -181,7 +181,7 @@ impl BrowserOpener for SystemBrowser {
 
 #[derive(Debug, Clone)]
 pub struct AuthConfig {
-    /// Realm URL, e.g. `http://localhost:8180/realms/locksmith` (Keycloak path layout).
+    /// Realm URL, e.g. `http://localhost:5173/realms/locksmith` (Keycloak path layout).
     pub issuer: String,
     pub client_id: String,
 }
@@ -190,7 +190,7 @@ impl AuthConfig {
     pub fn from_env() -> Self {
         Self {
             issuer: std::env::var("LOCKSMITH_OIDC_ISSUER")
-                .unwrap_or_else(|_| "http://localhost:8180/realms/locksmith".into()),
+                .unwrap_or_else(|_| "http://localhost:5173/realms/locksmith".into()),
             client_id: std::env::var("LOCKSMITH_OIDC_CLIENT_ID")
                 .unwrap_or_else(|_| "locksmith-desktop".into()),
         }

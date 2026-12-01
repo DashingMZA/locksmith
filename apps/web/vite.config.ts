@@ -23,6 +23,14 @@ export default defineConfig({
     proxy: {
       ...(nest ? Object.fromEntries(nestPaths.map((p) => [pattern(p), nest])) : {}),
       "/v1": process.env.API_PROXY ?? "http://127.0.0.1:8080",
+      // Keycloak's pages, so sign-in and sign-up stay on this origin (see the keycloak service in infra/compose). The
+      // Host header is kept, so the endpoints Keycloak advertises from here are on this origin too.
+      ...Object.fromEntries(
+        ["/realms", "/resources"].map((p) => [
+          p,
+          { target: process.env.KEYCLOAK_PROXY ?? "http://127.0.0.1:8180", changeOrigin: false },
+        ]),
+      ),
     },
   },
   test: { exclude: ["e2e/**", "node_modules/**"], environment: "jsdom", setupFiles: ["./src/setup.ts"], globals: true },

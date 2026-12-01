@@ -4,6 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Locksmith</title>
+    <!-- Paint the page in the person's theme before any script or stylesheet loads, so moving between the console
+         and the sign-in pages shows no white flash. Colours are --background from design-system/ui/styles/tokens.css. -->
+    <script>
+      try {
+        var t = new URLSearchParams(location.search).get("ls_theme") || localStorage.getItem("locksmith-appearance");
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+    <style>
+      html { background: #f4f4f2; color-scheme: light; }
+      html[data-theme="dark"] { background: #1b1a18; color-scheme: dark; }
+      @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) { background: #1b1a18; color-scheme: dark; } }
+    </style>
   </head>
   <body>
     <div id="root"></div>

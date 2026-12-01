@@ -24,7 +24,7 @@ use crate::Fail;
 const KEYSTORE_SERVICE: &str = "locksmith-cli";
 const ACCESS_KEY: &str = "user-access-token";
 const REFRESH_KEY: &str = "user-refresh-token";
-const DEFAULT_ISSUER: &str = "http://localhost:8180/realms/locksmith";
+const DEFAULT_ISSUER: &str = "http://localhost:5173/realms/locksmith";
 const DEFAULT_CLIENT_ID: &str = "locksmith-cli";
 /// Upper bound on the whole sign-in even if the issuer allows longer.
 const MAX_WAIT: Duration = Duration::from_secs(600);
