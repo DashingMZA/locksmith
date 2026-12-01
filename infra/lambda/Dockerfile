@@ -8,7 +8,7 @@
 ARG LWA_IMAGE=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.1
 FROM ${LWA_IMAGE} AS lwa
 
-FROM rust:1.100.0-slim-bookworm AS rust
+FROM rust:1.100.1-slim-bookworm AS rust
 ENV RUSTUP_TOOLCHAIN=1.100.0
 WORKDIR /src
 COPY . .
