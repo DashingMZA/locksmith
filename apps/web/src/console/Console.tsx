@@ -32,7 +32,7 @@ import { Settings } from "./Settings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { type Appearance, useAppearance } from "./appearance";
 import { Upgrade } from "./Upgrade";
-import { pageFor } from "./pages";
+import { liveReady, pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
 import { useNotices } from "./pages/platform-store";
 import {
@@ -291,7 +291,11 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
 }
 
 /** A product stops being "Planned" once its first page exists, either built in or in ./pages. */
-const built = (p: seed.Product) => !!p.href || !!pageFor(`${p.id}/${seed.spaces[p.id]?.[0]?.[0]}`);
+const built = (p: seed.Product) => {
+  if (p.href) return true;
+  const first = `${p.id}/${seed.spaces[p.id]?.[0]?.[0]}`;
+  return !!pageFor(first) && (!seed.live.on || liveReady(first));
+};
 /** The wordmark: the product's own typeface in spaced capitals. */
 const Word = () => <Wordmark size={18} />;
 
@@ -330,7 +334,8 @@ function Workspace({ at, limit }: { at: number; limit: { best: PlanId; cap: numb
           <WorkspaceIcon w={w} />
           <span>
             {w.name}
-            <small>{w.org ? "Organization" : "Personal"}</small>
+            {/* The personal workspace is called "Personal" by the API: no need to say it twice. */}
+            {w.name !== (w.org ? "Organization" : "Personal") && <small>{w.org ? "Organization" : "Personal"}</small>}
           </span>
           <Chevrons />
         </>
@@ -985,7 +990,9 @@ function Soon({
     );
   const key = space ?? p.id;
   const Page = pageFor(`${key}/${tab}`);
-  if (Page) return <Page project={project} sub={sub} say={say} />;
+  // Connected to the API, a page that still runs on example data says so instead of showing made-up rows.
+  const offline = !!Page && seed.live.on && !liveReady(`${key}/${tab}`);
+  if (Page && !offline) return <Page project={project} sub={sub} say={say} />;
   const item = seed.spaces[key]?.find(([t]) => t === tab);
   const what = item ? `${item[1]} in ${p.name}` : p.name;
   return (
@@ -996,7 +1003,15 @@ function Soon({
           <Icon name={item ? item[2] : p.icon} />
         </span>
         <div>
-          <b>{what} is planned and not available yet.</b> There is nothing to set up today.
+          {offline ? (
+            <>
+              <b>{what} is not connected to your workspace yet.</b> It shows your own data once it is.
+            </>
+          ) : (
+            <>
+              <b>{what} is planned and not available yet.</b> There is nothing to set up today.
+            </>
+          )}
         </div>
       </div>
     </section>
@@ -2374,37 +2389,47 @@ function Projects({ db, acl, all = false }: { db: Db; acl: Acl; all?: boolean })
             <Icon name="key" />
           </span>
           <div>
-            <b>You are not in any project yet.</b> Ask an organization admin to add you to one.
+            {acl.isAdmin ? (
+              <>
+                <b>No projects yet.</b> Create one with New project to start adding secrets.
+              </>
+            ) : (
+              <>
+                <b>You are not in any project yet.</b> Ask an organization admin to add you to one.
+              </>
+            )}
           </div>
         </div>
       )}
-      <div className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
-        {mine.map((p) => {
-          const own = db.secrets.filter((s) => s.project === p.id);
-          const withAccess = new Set(own.flatMap((s) => s.grants.map((g) => g.agent))).size;
-          return (
-            <a
-              key={p.id}
-              className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
-              href={`#/secrets/${p.id}`}
-            >
-              <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
-                <Icon name="key" />
-              </span>
-              <span>
-                <b>{p.id}</b>
-                <p>{p.description}</p>
-              </span>
-              <span className="meta">
-                <span>{plural(p.envs.length, "environment")}</span>
-                <span>{plural(own.length, "secret")}</span>
-                <span>{plural(withAccess, "agent")}</span>
-                <Icon name="arrow" />
-              </span>
-            </a>
-          );
-        })}
-      </div>
+      {mine.length > 0 && (
+        <div className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
+          {mine.map((p) => {
+            const own = db.secrets.filter((s) => s.project === p.id);
+            const withAccess = new Set(own.flatMap((s) => s.grants.map((g) => g.agent))).size;
+            return (
+              <a
+                key={p.id}
+                className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
+                href={`#/secrets/${p.id}`}
+              >
+                <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
+                  <Icon name="key" />
+                </span>
+                <span>
+                  <b>{p.id}</b>
+                  <p>{p.description}</p>
+                </span>
+                <span className="meta">
+                  <span>{plural(p.envs.length, "environment")}</span>
+                  <span>{plural(own.length, "secret")}</span>
+                  <span>{plural(withAccess, "agent")}</span>
+                  <Icon name="arrow" />
+                </span>
+              </a>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }
