@@ -8,6 +8,7 @@ import { Input } from "@locksmith-hq/ui/input";
 import { Mark } from "@locksmith-hq/ui/mark";
 import { Wordmark } from "@locksmith-hq/ui/wordmark";
 import type { KcContext } from "./KcContext";
+import { AppearanceToggle } from "./appearance";
 
 export function Shell({
   title,
@@ -25,7 +26,8 @@ export function Shell({
 }) {
   return (
     // A soft glow of the brand colour behind the card, from the top of the page.
-    <main className="grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
+    <main className="relative grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
+      <AppearanceToggle className="absolute top-4 right-4" />
       <Card className="w-full max-w-[400px] gap-5 rounded-[18px] px-7 pt-9 pb-7 shadow-md">
         <header className="flex flex-col items-center gap-3 text-center">
           <Mark size={56} />

@@ -17,7 +17,7 @@ import { Button } from "@locksmith-hq/ui/button";
 import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
-import { Fragment, useContext, useEffect, useLayoutEffect, useState } from "react";
+import { Fragment, useContext, useEffect, useState } from "react";
 import { Bell } from "lucide-react";
 import { Icon, Logo, SectionHead, TabBusy, TabLoader, type IconName } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
@@ -30,6 +30,7 @@ import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
 import { Settings } from "./Settings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
+import { type Appearance, useAppearance } from "./appearance";
 import { Upgrade } from "./Upgrade";
 import { pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
@@ -93,26 +94,11 @@ function useRoute() {
   return r;
 }
 
-type Appearance = "system" | "light" | "dark";
 const APPEARANCE: [Appearance, string, IconName][] = [
   ["system", "System", "monitor"],
   ["light", "Light", "sun"],
   ["dark", "Dark", "moon"],
 ];
-function useAppearance() {
-  const [pref, setPref] = useState<Appearance>("system");
-  useLayoutEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      document.documentElement.dataset.theme = pref === "system" ? (mq.matches ? "dark" : "light") : pref;
-    };
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, [pref]);
-  return [pref, setPref] as const;
-}
-
 const Chevrons = () => (
   <svg
     className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] sel"
