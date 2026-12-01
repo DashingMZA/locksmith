@@ -421,8 +421,8 @@ export const spaces: Record<string, [tab: string, label: string, icon: IconName,
   ],
   // Secret Management before a project is open.
   "secrets-lobby": [
+    ["secrets", "Secrets", "key"],
     ["overview", "Overview", "grid"],
-    ["projects", "Projects", "key"],
     ["sharing", "Secret sharing", "arrow"],
   ],
   certs: [

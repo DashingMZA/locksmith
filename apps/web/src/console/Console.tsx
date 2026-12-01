@@ -516,8 +516,36 @@ export function Console() {
           : undefined;
   // The product's own front door (no project open yet): Projects and Secret sharing.
   const lobby = !product && (page === "secrets" || page === "sharing" || page === "sm");
-  const lobbyTab = page === "secrets" ? "projects" : page === "sharing" ? "sharing" : (route[1] ?? "");
+  const lobbyTab = page === "secrets" ? "secrets" : page === "sharing" ? "sharing" : (route[1] ?? "");
   const crumbProduct = product ?? (lobby ? "secrets" : undefined);
+  // The project scope (ScopeSwitch): one project the viewer can open, or "all". Projects belong to the workspace,
+  // not to a product, so the scope sits in the header and every product reads it. Secret Management carries it in
+  // the address; elsewhere it is remembered per workspace. Someone in exactly one project is simply in it.
+  const visible = seed.projects.filter((p) => acl.roleIn(p.id));
+  const only = visible.length === 1 && !isAdmin ? visible[0]!.id : null;
+  const scopeKey = `locksmith.console.scope.${ws.name}`;
+  const [saved, setSaved] = useState(() => {
+    try {
+      return localStorage.getItem(scopeKey) ?? "all";
+    } catch {
+      return "all";
+    }
+  });
+  const scope = only ?? proj?.id ?? (visible.some((p) => p.id === saved) ? saved : "all");
+  const pickScope = (s: string) => {
+    try {
+      localStorage.setItem(scopeKey, s);
+    } catch {
+      // private window: the choice lasts for this page only
+    }
+    setSaved(s);
+    if (page === "secrets" || lobby)
+      location.hash = s === "all" ? "#/secrets" : `#/secrets/${s}/${proj ? tab : "secrets"}`;
+  };
+  // Secret Management with one project in scope opens that project.
+  useEffect(() => {
+    if (page === "secrets" && !route[1] && scope !== "all") location.replace(`#/secrets/${scope}`);
+  }, [page, route[1], scope]);
   // Members and Settings of a project are for its admins only.
   const items = (product ? seed.spaces[product]! : []).filter(
     ([t]) =>
@@ -617,15 +645,15 @@ export function Console() {
                     <SidebarMenuItem key={t}>
                       <SidebarMenuButton asChild>
                         <a
-                          href={t === "projects" ? "#/secrets" : t === "sharing" ? "#/sharing" : `#/sm/${t}`}
+                          href={t === "secrets" ? "#/secrets" : t === "sharing" ? "#/sharing" : `#/sm/${t}`}
                           title={label}
                           aria-current={lobbyTab === t ? "page" : undefined}
                         >
                           <Icon name={icon} />
                           {label}
-                          {t === "projects" && (
+                          {t === "secrets" && (
                             <span className="count ml-auto text-xs font-medium text-muted-foreground">
-                              {seed.projects.filter((x) => acl.roleIn(x.id)).length}
+                              {secrets.filter((x) => visible.some((p) => p.id === x.project)).length}
                             </span>
                           )}
                         </a>
@@ -723,18 +751,11 @@ export function Console() {
             </Button>
             <nav className="crumbbar" aria-label="Breadcrumb">
               {crumbProduct && <ProductSwitch id={crumbProduct} />}
-              {proj ? (
+              {!proj && lobby && (
                 <>
                   <i aria-hidden="true">/</i>
-                  <ProjectSwitch id={proj.id} tab={tab} can={(pid) => !!acl.roleIn(pid)} />
+                  <span>{seed.spaces["secrets-lobby"]!.find(([t]) => t === lobbyTab)?.[1]}</span>
                 </>
-              ) : (
-                lobby && (
-                  <>
-                    <i aria-hidden="true">/</i>
-                    <span>{seed.spaces["secrets-lobby"]!.find(([t]) => t === lobbyTab)?.[1]}</span>
-                  </>
-                )
               )}
               {product && (
                 <>
@@ -786,6 +807,9 @@ export function Console() {
                 </Button>
               )}
               <NoticeMenu />
+              {(isAdmin || visible.length > 0) && (
+                <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} />
+              )}
               <Workspace at={at} limit={wsLimit} />
             </div>
           </header>
@@ -801,7 +825,7 @@ export function Console() {
                 route[1] ? (
                   <Project db={db} acl={acl} id={route[1]} tab={proj ? tab : undefined} env={route[3]} />
                 ) : (
-                  <Projects db={db} acl={acl} />
+                  <AllSecrets db={db} acl={acl} />
                 )
               ) : page === "access" ? (
                 tab === "agents" ? (
@@ -2125,69 +2149,177 @@ function ProductSwitch({ id }: { id: string }) {
   );
 }
 
-function ProjectSwitch({ id, tab, can }: { id: string; tab: string; can: (projectId: string) => boolean }) {
+/**
+ * The project scope, next to the workspace switcher: "All projects" or one project the viewer can open. Someone in
+ * exactly one project gets no choice (`all` false and one project): the switcher just names it.
+ */
+function ScopeSwitch({
+  scope,
+  projects,
+  all,
+  pick,
+}: {
+  scope: string;
+  projects: seed.Project[];
+  all: boolean;
+  pick: (scope: string) => void;
+}) {
   const [q, setQ] = useState("");
-  const found = seed.projects.filter((x) => can(x.id) && x.id.includes(q.trim().toLowerCase()));
+  const found = projects.filter((x) => x.id.includes(q.trim().toLowerCase()));
+  const label = scope === "all" ? "All projects" : scope;
+  const face = (
+    <>
+      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+        {scope === "all" ? <Icon name="grid" /> : scope[0]!.toUpperCase()}
+      </span>
+      <span>
+        {label}
+        <small>{scope === "all" ? `${plural(projects.length, "project")}` : "Project"}</small>
+      </span>
+    </>
+  );
+  if (!all && projects.length <= 1)
+    return (
+      <span className="scope inline-flex items-center gap-2" title="Your project">
+        {face}
+      </span>
+    );
   return (
     <Selector
       title="Switch project"
       summary={
         <>
-          <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-            {id[0]!.toUpperCase()}
-          </span>
-          <span>
-            {id}
-            <small>Project</small>
-          </span>
+          {face}
           <Chevrons />
         </>
       }
     >
-      {(shut) => (
+      {(shut) => {
+        const choose = (s: string) => {
+          shut();
+          setQ("");
+          pick(s);
+        };
+        return (
+          <>
+            {all && (
+              <Button
+                variant="ghost"
+                type="button"
+                aria-current={scope === "all" || undefined}
+                onClick={() => choose("all")}
+              >
+                <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                  <Icon name="grid" />
+                </span>
+                All projects
+                {scope === "all" && <Check />}
+              </Button>
+            )}
+            {projects.length > 6 && (
+              <Input
+                type="search"
+                aria-label="Find a project"
+                placeholder="Find a project"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            )}
+            {found.map((x) => (
+              <Button
+                variant="ghost"
+                type="button"
+                key={x.id}
+                aria-current={x.id === scope || undefined}
+                onClick={() => choose(x.id)}
+              >
+                <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                  {x.id[0]!.toUpperCase()}
+                </span>
+                {x.id}
+                {x.id === scope && <Check />}
+              </Button>
+            ))}
+            {found.length === 0 && q && <p className="text-muted-foreground small">No project matches “{q}”.</p>}
+            {projects.length === 0 && <p className="text-muted-foreground small">No projects yet.</p>}
+          </>
+        );
+      }}
+    </Selector>
+  );
+}
+
+/** Secret Management with "All projects" in scope: every secret the viewer can see, with its project. */
+function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
+  const [q, setQ] = useState("");
+  const mine = seed.projects.filter((p) => acl.roleIn(p.id));
+  const rows = db.secrets.filter(
+    (s) =>
+      mine.some((p) => p.id === s.project) && `${s.project}/${s.env}/${s.name}`.toLowerCase().includes(q.toLowerCase()),
+  );
+  return (
+    <section>
+      <Head
+        title="Secrets"
+        sub="Every secret in the projects you can open. Pick a project in the switcher at the top to work in one."
+      />
+      {mine.length === 0 ? (
+        <div className="state empty">
+          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
+            <Icon name="key" />
+          </span>
+          <div>
+            {acl.isAdmin ? (
+              <>
+                <b>No projects yet.</b> <a href="#/projects">Create a project</a> to start adding secrets.
+              </>
+            ) : (
+              <>
+                <b>You are not in any project yet.</b> Ask an organization admin to add you to one.
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
         <>
-          <Input
-            type="search"
-            aria-label="Find a project"
-            placeholder="Find a project"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          {/* Switching keeps the page you are on, so Access stays Access in the next project. */}
-          {found.map((x) => (
-            <a
-              key={x.id}
-              href={`#/secrets/${x.id}/${tab}`}
-              aria-current={x.id === id || undefined}
-              onClick={() => {
-                shut();
-                setQ("");
-              }}
-            >
-              <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                {x.id[0]!.toUpperCase()}
-              </span>
-              {x.id}
-              {x.id === id && <Check />}
-            </a>
-          ))}
-          {found.length === 0 && <p className="text-muted-foreground small">No project matches “{q}”.</p>}
-          <a
-            className="all"
-            href="#/secrets"
-            onClick={() => {
-              shut();
-              setQ("");
-            }}
-          >
-            <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-              <Icon name="grid" />
-            </span>
-            All projects
-          </a>
+          <label className="relative mb-4 flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full">
+            <span className="sr-only">Find a secret</span>
+            <Icon name="search" />
+            <Input type="search" placeholder="Find a secret" value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          {rows.length === 0 ? (
+            <p className="state">{q ? `No secret matches “${q}”.` : "No secrets yet in these projects."}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Project</TableHead>
+                  <TableHead>Environment</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Version</TableHead>
+                  <TableHead>Updated</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((s) => (
+                  <TableRow key={s.id}>
+                    <TableCell>
+                      <a className="ls-link" href={`#/secrets/${s.project}/secrets/${s.env}`}>
+                        {s.project}
+                      </a>
+                    </TableCell>
+                    <TableCell>{s.env}</TableCell>
+                    <TableCell className="font-mono">{s.name}</TableCell>
+                    <TableCell>v{s.version}</TableCell>
+                    <TableCell>{ago(s.updated)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </>
       )}
-    </Selector>
+    </section>
   );
 }
 
