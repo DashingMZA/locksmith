@@ -17,11 +17,13 @@
 //! Protection level (design decision 7): containment. A database dump or a compromised control
 //! plane yields ciphertext and KMS-wrapped DEKs, not values.
 
+mod awskms;
 pub mod header;
 mod openbao;
 mod version;
 mod wrap;
 
+pub use awskms::{AAD_CONTEXT_KEY, AwsCredentials, AwsKms};
 pub use header::{Binding, FormatField, Header, KeyId, Purpose};
 pub use ls_crypto::{SecretBytes, SecretKey32};
 pub use openbao::{BaoToken, OpenBaoTransit, TransitSignature, TransitSigner};

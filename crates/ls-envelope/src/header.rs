@@ -16,6 +16,9 @@ use ls_crypto::aead::Aad;
 pub const MAGIC: [u8; 2] = *b"LS";
 pub const FORMAT_V1: u8 = 1;
 pub const ALG_AES_256_GCM: u8 = 1;
+/// `dek-wrap` blobs only: the body after the header is an AWS KMS `Encrypt` ciphertext blob (variable length,
+/// opaque), with the A0-7 AAD sent as the KMS encryption context. Never valid for a secret payload.
+pub const ALG_AWS_KMS: u8 = 2;
 pub const HEADER_LEN: usize = 20;
 pub const NONCE_LEN: usize = 12;
 pub const TAG_LEN: usize = 16;
@@ -112,6 +115,30 @@ impl Header {
         key_id.copy_from_slice(&blob[4..HEADER_LEN]);
         Ok(Self::v1(KeyId(key_id)))
     }
+
+    /// The header of a wrapped DEK made by AWS KMS ([`ALG_AWS_KMS`]).
+    pub fn aws_kms(key_id: KeyId) -> Self {
+        Self {
+            format_ver: FORMAT_V1,
+            alg_id: ALG_AWS_KMS,
+            key_id,
+        }
+    }
+
+    /// As [`Self::parse`], for a wrapped DEK: also accepts [`ALG_AWS_KMS`]. Secret payloads use
+    /// [`Self::parse`], which accepts AES-256-GCM only.
+    pub(crate) fn parse_wrap(blob: &[u8]) -> Result<Self, EnvelopeError> {
+        if blob.len() >= HEADER_LEN
+            && blob[..2] == MAGIC
+            && blob[2] == FORMAT_V1
+            && blob[3] == ALG_AWS_KMS
+        {
+            let mut key_id = [0u8; 16];
+            key_id.copy_from_slice(&blob[4..HEADER_LEN]);
+            return Ok(Self::aws_kms(KeyId(key_id)));
+        }
+        Self::parse(blob)
+    }
 }
 
 /// `label ‖ header ‖ org_id ‖ secret_id ‖ version(u32 BE) ‖ purpose`, each length-prefixed.
@@ -143,6 +170,26 @@ mod tests {
         let h = Header::v1(KeyId([0x11; 16])).encode();
         assert_eq!(hex::encode(h), "4c53010111111111111111111111111111111111");
         assert_eq!(Header::parse(&h), Ok(Header::v1(KeyId([0x11; 16]))));
+    }
+
+    #[test]
+    fn kms_algorithm_is_for_wrapped_deks_only() {
+        let h = Header::aws_kms(KeyId([0x11; 16])).encode();
+        assert_eq!(hex::encode(&h[..4]), "4c530102");
+        assert_eq!(
+            Header::parse_wrap(&h),
+            Ok(Header::aws_kms(KeyId([0x11; 16])))
+        );
+        assert_eq!(
+            Header::parse(&h),
+            Err(EnvelopeError::UnsupportedFormat {
+                field: FormatField::Algorithm,
+                value: ALG_AWS_KMS
+            })
+        );
+        let mut other = h;
+        other[3] = 3;
+        assert!(Header::parse_wrap(&other).is_err());
     }
 
     #[test]

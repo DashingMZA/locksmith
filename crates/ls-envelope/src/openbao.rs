@@ -227,7 +227,7 @@ impl KeyWrapper for OpenBaoTransit {
         binding: &Binding,
     ) -> Result<SecretKey32, WrapError> {
         wrap::require_dek_wrap(binding)?;
-        if wrapped.key_id().name() != self.key.name() {
+        if wrapped.is_aws_kms() || wrapped.key_id().name() != self.key.name() {
             return Err(WrapError::KeyMismatch);
         }
         let aad = B64.encode(header::aad(&wrapped.header(), binding).as_bytes());

@@ -60,8 +60,13 @@ async fn main() -> ExitCode {
             }
         }
     }
-    if let Some(kms) = &config.dek_kms {
-        match ls_core_service::dek_api::openbao(kms) {
+    let dek_kms = match (&config.dek_kms, &config.aws_kms) {
+        (Some(kms), _) => Some(ls_core_service::dek_api::openbao(kms)),
+        (None, Some(kms)) => Some(ls_core_service::dek_api::aws(kms)),
+        (None, None) => None,
+    };
+    if let Some(kms) = dek_kms {
+        match kms {
             Ok(w) => state = state.with_dek_kms(w),
             Err(_) => {
                 tracing::error!("invalid DEK key management configuration");

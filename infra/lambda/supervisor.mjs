@@ -235,9 +235,22 @@ export function childEnvs(p, env = process.env) {
     LOCKSMITH_OIDC_AUDIENCE: env.LOCKSMITH_OIDC_AUDIENCE ?? p["oidc-audience"],
     LOCKSMITH_OIDC_JWKS_URL: env.LOCKSMITH_OIDC_JWKS_URL ?? p["oidc-jwks-url"],
   };
+  // AWS KMS wraps data keys when the function names a key: both Rust servers get the key and the function role's
+  // credentials, which Lambda puts in the environment. Neither gets them otherwise.
+  const kms = (arnVar) =>
+    env.LOCKSMITH_AWS_KMS_KEY_ARN
+      ? {
+          [arnVar]: env.LOCKSMITH_AWS_KMS_KEY_ARN,
+          AWS_REGION: env.AWS_REGION,
+          AWS_ACCESS_KEY_ID: env.AWS_ACCESS_KEY_ID,
+          AWS_SECRET_ACCESS_KEY: env.AWS_SECRET_ACCESS_KEY,
+          ...(env.AWS_SESSION_TOKEN ? { AWS_SESSION_TOKEN: env.AWS_SESSION_TOKEN } : {}),
+        }
+      : {};
   return {
     core: {
       ...base,
+      ...kms("LOCKSMITH_CORE_AWS_KMS_KEY_ARN"),
       LOCKSMITH_CORE_BIND: `127.0.0.1:${ports.core}`,
       LOCKSMITH_CORE_SERVICE_TOKEN: p["core-service-token"],
       LOCKSMITH_CORE_DATABASE_URL: appUrl,
@@ -246,6 +259,7 @@ export function childEnvs(p, env = process.env) {
     rust: {
       ...base,
       ...oidc,
+      ...kms("LOCKSMITH_AWS_KMS_KEY_ARN"),
       LOCKSMITH_BIND: `127.0.0.1:${ports.rust}`,
       DATABASE_URL: appUrl,
       DATABASE_OWNER_URL: dbUrl(masterUser(env), p["db-master-password"], env),

@@ -22,6 +22,8 @@ bytes = "1.12.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 zeroize = "1.9.1"
+# SigV4 for the AWS KMS client (HMAC-SHA256, SHA-256); already the TLS provider in the workspace.
+ring = "0.17"
 
 [dev-dependencies]
 # Fixed-nonce known-answer path only. As a dev-dependency it cannot reach a production build.

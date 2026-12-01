@@ -3123,6 +3123,7 @@ dependencies = [
  "ls-http",
  "proptest",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "tokio",

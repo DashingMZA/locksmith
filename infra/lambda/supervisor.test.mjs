@@ -119,6 +119,27 @@ test("each server gets only what it reads", () => {
   assert.equal(e.rust.LOCKSMITH_OIDC_AUDIENCE, "aud");
 });
 
+test("with a KMS key, only the two Rust servers get it and the role's credentials", () => {
+  const p = Object.fromEntries(REQUIRED.map((k) => [k, "fixture"]));
+  const e = childEnvs(p, {
+    DB_HOST: "db",
+    LOCKSMITH_AWS_KMS_KEY_ARN: "arn:kms",
+    AWS_REGION: "us-east-1",
+    AWS_ACCESS_KEY_ID: "AKIDFIXTURE",
+    AWS_SECRET_ACCESS_KEY: "secret-fixture",
+    AWS_SESSION_TOKEN: "session-fixture",
+  });
+  assert.equal(e.core.LOCKSMITH_CORE_AWS_KMS_KEY_ARN, "arn:kms");
+  assert.equal(e.rust.LOCKSMITH_AWS_KMS_KEY_ARN, "arn:kms");
+  for (const s of [e.core, e.rust]) {
+    assert.equal(s.AWS_REGION, "us-east-1");
+    assert.equal(s.AWS_SECRET_ACCESS_KEY, "secret-fixture");
+    assert.equal(s.AWS_SESSION_TOKEN, "session-fixture");
+  }
+  assert.equal(e.nest.AWS_SECRET_ACCESS_KEY, undefined);
+  assert.equal(e.nest.LOCKSMITH_AWS_KMS_KEY_ARN, undefined);
+});
+
 test("the audience and JWKS URL may come from parameters", () => {
   const p = {
     ...Object.fromEntries(REQUIRED.map((k) => [k, "fixture"])),

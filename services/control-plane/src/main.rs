@@ -77,18 +77,24 @@ async fn main() -> ExitCode {
     let migrations = tokio::spawn(migrate::run_until_done(owner_options, readiness.clone()));
 
     let mut state = AppState::new(config.dev_auth, readiness.clone(), database.clone());
-    match config.kms.as_ref().map(kms::openbao) {
-        Some(Ok(wrapper)) => {
-            tracing::info!("OpenBao transit configured for secret version DEK wrapping");
+    let wrapper = match (&config.kms, &config.aws_kms) {
+        (Some(k), _) => Some(("OpenBao transit", kms::openbao(k))),
+        (None, Some(k)) => Some(("AWS KMS", kms::aws(k))),
+        (None, None) => None,
+    };
+    match wrapper {
+        Some((name, Ok(wrapper))) => {
+            tracing::info!("{name} configured for secret version DEK wrapping");
             state = state.with_kms(wrapper);
         }
-        Some(Err(e)) => {
-            tracing::error!(error = %e, "invalid OpenBao transit configuration");
+        Some((name, Err(e))) => {
+            tracing::error!(error = %e, "invalid {name} configuration");
             return ExitCode::FAILURE;
         }
         None => tracing::warn!(
-            "{} is not set: secret version writes are disabled (503)",
-            config::ENV_OPENBAO_ADDR
+            "neither {} nor {} is set: secret version writes are disabled (503)",
+            config::ENV_OPENBAO_ADDR,
+            config::ENV_AWS_KMS_KEY_ARN
         ),
     }
     // S5: the audit checkpoint job signs through OpenBao transit with a sign-only token.
