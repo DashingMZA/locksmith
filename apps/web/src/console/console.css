@@ -131,7 +131,7 @@ select {
 .ws-menu .all { margin-top: 2px; border-top: 1px solid var(--border); border-radius: 0 0 8px 8px; color: var(--muted-foreground); }
 /* Product selector sits above the project selector; its icon tile is the product's own. */
 .org .pic, .ws-menu .pic { grid-row: auto; flex: none; width: 26px; height: 26px; border-radius: 7px; }
-.org .pic svg, .ws-menu .pic svg { margin: 0; width: 14px; height: 14px; color: inherit; transform: none; }
+.org .pic svg, .ws-menu .pic svg, .org .av svg, .ws-menu .av svg { margin: 0; width: 14px; height: 14px; color: inherit; transform: none; }
 .ws-menu .badge { margin-left: auto; }
 .ws + .ws { margin-top: -12px; }
 a.brand { text-decoration: none; border-radius: 8px; }
