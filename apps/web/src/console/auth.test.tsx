@@ -205,6 +205,16 @@ test("the sign-in page offers GitHub, Google and email, and starts the one chose
   expect(new URL(nav[0]!).searchParams.get("kc_idp_hint")).toBe("google");
 });
 
+test("the sign-in page's Create an account opens the issuer's sign-up page", async () => {
+  render(<SignIn auth={mk()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
+  await vi.waitFor(() => expect(nav).toHaveLength(1));
+  const url = new URL(nav[0]!);
+  expect(url.origin + url.pathname).toBe(`${ISS}/protocol/openid-connect/auth`);
+  expect(url.searchParams.get("prompt")).toBe("create");
+  expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+});
+
 test("the sign-in page of a Cognito deployment offers Google and email only", () => {
   const auth = createAuth({
     issuer: ISS,

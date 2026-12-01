@@ -98,9 +98,15 @@ services:
 
   # T1 local issuer (profile `auth`: `just up` starts it, `just up-lite` does not). start-dev is
   # local only. The realm is imported at first start; KC_HOSTNAME fixes the issuer URL.
+  # The image adds the Locksmith login theme (apps/keycloak-theme) to ${KEYCLOAK_IMAGE}.
   keycloak:
     profiles: ["auth"]
-    image: ${KEYCLOAK_IMAGE:-keycloak/keycloak:26.8.2}
+    image: locksmith-dev/keycloak
+    build:
+      context: ../..
+      dockerfile: infra/compose/keycloak/Dockerfile
+      args: {KEYCLOAK_IMAGE: "${KEYCLOAK_IMAGE:-keycloak/keycloak:26.8.2}"}
+      secrets: [extra_ca]
     command: ["start-dev", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin

@@ -87,8 +87,11 @@ export function SignIn({ auth, notice }: { auth: AuthService; notice?: string })
             </Button>
           ))}
         </section>
-        <p className="m-0 mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Mark small mono size={14} /> Access is invite-only.
+        <p className="m-0 mt-1.5 text-sm text-muted-foreground">
+          New to Locksmith?{" "}
+          <Button variant="link" className="h-auto p-0" onClick={() => void auth.signUp()}>
+            Create an account
+          </Button>
         </p>
       </Card>
     </main>

@@ -2,6 +2,7 @@
   "realm": "locksmith",
   "enabled": true,
   "displayName": "Locksmith (local dev)",
+  "loginTheme": "locksmith",
   "sslRequired": "none",
   "registrationAllowed": true,
   "registrationEmailAsUsername": true,

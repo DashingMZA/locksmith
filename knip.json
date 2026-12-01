@@ -84,6 +84,9 @@
     }
   },
   "ignoreIssues": {
+    "apps/keycloak-theme/src/kc.gen.tsx": [
+      "exports"
+    ],
     "apps/web/src/console/paid.ts": [
       "exports",
       "types"
