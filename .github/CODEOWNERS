@@ -9,7 +9,6 @@
 /.github/CODEOWNERS @tomer555
 
 # Budget: deploy workflows that assume an AWS role or change AWS resources, and infrastructure.
-/.github/workflows/web-deploy.yml @tomer555
 /.github/workflows/aws-*.yml @tomer555
 /infra/ @tomer555
 
