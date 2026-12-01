@@ -1,0 +1,72 @@
+// The frame every Locksmith sign-in page shares, the same card as the console's own sign-in page
+// (apps/web/src/console/SignIn.tsx): the mark, the wordmark, a title, then the page's own content.
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
+import { Card } from "@locksmith-hq/ui/card";
+import { Field, FieldError, FieldLabel } from "@locksmith-hq/ui/field";
+import { Input } from "@locksmith-hq/ui/input";
+import { Mark } from "@locksmith-hq/ui/mark";
+import { Wordmark } from "@locksmith-hq/ui/wordmark";
+import type { KcContext } from "./KcContext";
+import { AppearanceToggle } from "./appearance";
+
+export function Shell({
+  title,
+  lead,
+  message,
+  footer,
+  children,
+}: {
+  title: string;
+  lead?: ReactNode;
+  /** Keycloak's page-level message (wrong password, mail sent...). */
+  message?: KcContext["message"];
+  footer?: ReactNode;
+  children?: ReactNode;
+}) {
+  // Hovering the mark unlocks it, as on the console sidebar and the design-system site.
+  const [open, setOpen] = useState(false);
+  return (
+    // A soft glow of the brand colour behind the card, from the top of the page.
+    <main className="relative grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
+      <AppearanceToggle className="absolute top-4 right-4" />
+      <Card className="animate-in fade-in-0 duration-300 motion-reduce:animate-none w-full max-w-[400px] gap-5 rounded-[18px] px-7 pt-9 pb-7 shadow-md">
+        <header className="flex flex-col items-center gap-3 text-center">
+          <Mark size={56} open={open} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} />
+          <Wordmark size={18} />
+          <h1 className="m-0 mt-2 text-xl font-semibold">{title}</h1>
+          {lead && <p className="m-0 text-[15px] leading-[22px] text-muted-foreground">{lead}</p>}
+        </header>
+        {message && (
+          <Alert variant={message.type === "error" ? "destructive" : "default"}>
+            <AlertDescription>{message.summary}</AlertDescription>
+          </Alert>
+        )}
+        {children}
+        {footer && <p className="m-0 text-center text-sm text-muted-foreground">{footer}</p>}
+      </Card>
+    </main>
+  );
+}
+
+/** A labelled input whose `name` is the form field Keycloak reads. The id doubles as the stock theme's id. */
+export function TextField({
+  label,
+  error,
+  id,
+  ...input
+}: { label: string; error?: string; id: string } & ComponentProps<typeof Input>) {
+  return (
+    <Field data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Input
+        id={id}
+        name={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        {...input}
+      />
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+    </Field>
+  );
+}

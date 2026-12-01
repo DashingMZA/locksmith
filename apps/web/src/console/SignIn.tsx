@@ -4,7 +4,9 @@ import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
 import { Mark } from "@locksmith-hq/ui/mark";
+import { useState } from "react";
 import { Wordmark } from "@locksmith-hq/ui/wordmark";
+import { AppearanceToggle } from "./appearance";
 import type { AuthService, Provider } from "./auth";
 
 const CHOICES: Record<Provider, string> = {
@@ -57,11 +59,14 @@ const ICONS: Record<Provider, React.ReactNode> = { github: <GitHubMark />, googl
 
 export function SignIn({ auth, notice }: { auth: AuthService; notice?: string }) {
   const providers = auth.providers ?? ["github", "google", "email"];
+  // Hovering the mark unlocks it, as on the console sidebar and the design-system site.
+  const [open, setOpen] = useState(false);
   return (
     // A soft glow of the brand colour behind the card, from the top of the page.
-    <main className="grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
-      <Card className="w-full max-w-[380px] items-center gap-3.5 rounded-[18px] px-7 pt-9 pb-6 text-center shadow-md">
-        <Mark size={72} />
+    <main className="relative grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
+      <AppearanceToggle className="absolute top-4 right-4" />
+      <Card className="animate-in fade-in-0 duration-300 motion-reduce:animate-none w-full max-w-[380px] items-center gap-3.5 rounded-[18px] px-7 pt-9 pb-6 text-center shadow-md">
+        <Mark size={72} open={open} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} />
         <h1 className="m-0 mt-1">
           <Wordmark size={22} />
         </h1>
@@ -87,9 +92,18 @@ export function SignIn({ auth, notice }: { auth: AuthService; notice?: string })
             </Button>
           ))}
         </section>
-        <p className="m-0 mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Mark small mono size={14} /> Access is invite-only.
-        </p>
+        {auth.signUp ? (
+          <p className="m-0 mt-1.5 text-sm text-muted-foreground">
+            New to Locksmith?{" "}
+            <Button variant="link" className="h-auto p-0" onClick={() => void auth.signUp?.()}>
+              Create an account
+            </Button>
+          </p>
+        ) : (
+          <p className="m-0 mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Mark small mono size={14} /> Access is invite-only.
+          </p>
+        )}
       </Card>
     </main>
   );

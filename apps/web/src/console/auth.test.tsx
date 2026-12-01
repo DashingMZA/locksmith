@@ -205,6 +205,57 @@ test("the sign-in page offers GitHub, Google and email, and starts the one chose
   expect(new URL(nav[0]!).searchParams.get("kc_idp_hint")).toBe("google");
 });
 
+test("the sign-in page's Create an account opens the issuer's sign-up page", async () => {
+  render(<SignIn auth={mk()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
+  await vi.waitFor(() => expect(nav).toHaveLength(1));
+  const url = new URL(nav[0]!);
+  expect(url.origin + url.pathname).toBe(`${ISS}/protocol/openid-connect/auth`);
+  expect(url.searchParams.get("prompt")).toBe("create");
+  expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+});
+
+test("a Cognito deployment with sign-up open sends Create an account to /signup with PKCE", async () => {
+  const HOST = "https://locksmith-dev.auth.us-east-1.amazoncognito.com";
+  const auth = createAuth({
+    issuer: ISS,
+    clientId: "locksmith-web",
+    redirectUri: "http://localhost:3000/",
+    hostedDomain: HOST,
+    signUp: true,
+    navigate: (u) => nav.push(u),
+  });
+  render(<SignIn auth={auth} />);
+  fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
+  await vi.waitFor(() => expect(nav).toHaveLength(1));
+  const url = new URL(nav[0]!);
+  expect(url.origin + url.pathname).toBe(`${HOST}/signup`);
+  expect(url.searchParams.get("client_id")).toBe("locksmith-web");
+  expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+  expect(url.searchParams.get("prompt")).toBeNull();
+});
+
+test("the appearance chosen on the sign-in page goes to Keycloak as ls_theme", async () => {
+  localStorage.setItem("locksmith-appearance", "light");
+  try {
+    expect((await roundTrip(mk(), "email")).searchParams.get("ls_theme")).toBe("light");
+  } finally {
+    localStorage.removeItem("locksmith-appearance");
+  }
+  expect((await roundTrip(mk(), "email")).searchParams.get("ls_theme")).toBe("system");
+});
+
+test("an invite link survives sign-up: after the callback the invite path is back", async () => {
+  window.history.replaceState(null, "", "/#/invite/tok123");
+  const auth = mk();
+  await auth.signUp!();
+  const url = new URL(nav.at(-1)!);
+  window.history.replaceState(null, "", `/?code=abc&state=${url.searchParams.get("state")}`);
+  await auth.start();
+  expect(auth.getState().status).toBe("signed-in");
+  expect(window.location.hash).toBe("#/invite/tok123");
+});
+
 test("the sign-in page of a Cognito deployment offers Google and email only", () => {
   const auth = createAuth({
     issuer: ISS,
@@ -217,4 +268,7 @@ test("the sign-in page of a Cognito deployment offers Google and email only", ()
   expect(screen.getByText("Continue with Google")).toBeInTheDocument();
   expect(screen.getByText("Continue with email")).toBeInTheDocument();
   expect(screen.queryByText("Continue with GitHub")).toBeNull();
+  // The Cognito pool is invite-only: no sign-up link.
+  expect(screen.queryByRole("button", { name: "Create an account" })).toBeNull();
+  expect(screen.getByText("Access is invite-only.")).toBeInTheDocument();
 });

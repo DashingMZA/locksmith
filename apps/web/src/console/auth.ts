@@ -12,6 +12,7 @@ import {
   type IWindow,
   type User,
 } from "oidc-client-ts";
+import { APPEARANCE_KEY } from "./appearance";
 
 /** Hands the request URL to `navigate` instead of oidc-client-ts's own redirect, so tests can observe it. */
 class Manager extends UserManager {
@@ -28,8 +29,12 @@ class Manager extends UserManager {
     },
     close() {},
   });
-  redirectToSignin(args: Omit<CreateSigninRequestArgs, "request_type">) {
-    return this._signinStart({ request_type: "si:r", ...args }, this.win());
+  redirectToSignin(args: Omit<CreateSigninRequestArgs, "request_type">, to = (url: string) => url) {
+    const win = this.win();
+    return this._signinStart(
+      { request_type: "si:r", ...args },
+      { ...win, navigate: (p) => win.navigate({ ...p, url: to(p.url) }) },
+    );
   }
   redirectToSignout(args: CreateSignoutRequestArgs) {
     return this._signoutStart({ request_type: "so:r", ...args }, this.win());
@@ -53,6 +58,11 @@ export interface AuthService {
   /** Handles a redirect callback if the URL carries one, then reports the state. */
   start(): Promise<void>;
   signIn(provider: Provider): Promise<void>;
+  /**
+   * Opens the issuer's sign-up page instead of its sign-in page (OIDC `prompt=create`). Absent when the issuer
+   * has no self sign-up: the Cognito pool is invite-only (admin-created users).
+   */
+  signUp?: () => Promise<void>;
   signOut(): Promise<void>;
   /** Current access token, or undefined when signed out or expired. */
   token(): string | undefined;
@@ -66,6 +76,11 @@ interface AuthConfig {
   redirectUri: string;
   /** Cognito hosted-UI origin. Set, the Cognito endpoint layout is used instead of Keycloak's. */
   hostedDomain?: string;
+  /**
+   * Whether the issuer lets people create their own account. Defaults to yes for Keycloak and no for Cognito,
+   * whose pool stays invite-only until a deployment opens sign-up (`VITE_OIDC_SIGNUP=1`).
+   */
+  signUp?: boolean;
   apiBase?: string;
   /** Page navigation; injectable for tests. */
   navigate?: (url: string) => void;
@@ -121,6 +136,11 @@ export function createAuth(cfg: AuthConfig): AuthService {
     navigate,
   );
 
+  // The Locksmith Keycloak theme reads `ls_theme` from the first page's URL, so a light or dark choice made on the
+  // console's sign-in page carries over to Keycloak's origin. Cognito gets nothing it doesn't know.
+  const look = (): Record<string, string> =>
+    host ? {} : { ls_theme: localStorage.getItem(APPEARANCE_KEY) ?? "system" };
+  const here = () => safeReturnTo(window.location.pathname + window.location.search + window.location.hash);
   let state: AuthState = { status: "loading" };
   let user: User | null = null;
   const subs = new Set<(s: AuthState) => void>();
@@ -190,10 +210,21 @@ export function createAuth(cfg: AuthConfig): AuthService {
     async signIn(provider) {
       const hint = host ? COGNITO_IDPS[provider] : IDP_HINTS[provider];
       await mgr.redirectToSignin({
-        state: { returnTo: safeReturnTo(window.location.pathname + window.location.search + window.location.hash) },
-        extraQueryParams: hint ? { [host ? "identity_provider" : "kc_idp_hint"]: hint } : undefined,
+        state: { returnTo: here() },
+        extraQueryParams: { ...(hint ? { [host ? "identity_provider" : "kc_idp_hint"]: hint } : {}), ...look() },
       });
     },
+    // Keycloak opens registration on `prompt=create`; Cognito's managed login serves it at /signup, which takes
+    // the same query as /oauth2/authorize. The return path is kept, so an invite link survives sign-up.
+    signUp:
+      (cfg.signUp ?? !host)
+        ? async () => {
+            await mgr.redirectToSignin(
+              { state: { returnTo: here() }, ...(host ? {} : { prompt: "create", extraQueryParams: look() }) },
+              host ? (u) => u.replace(`${host}/oauth2/authorize`, `${host}/signup`) : undefined,
+            );
+          }
+        : undefined,
     async signOut() {
       const u = user;
       user = null;

@@ -2,7 +2,7 @@
 // NestJS API, through the dev server's proxy. `just e2e-web` starts what they need; see e2e/README.md.
 import { defineConfig, devices } from "@playwright/test";
 
-const issuer = process.env.LOCKSMITH_OIDC_ISSUER ?? "http://localhost:8180/realms/locksmith";
+const issuer = process.env.LOCKSMITH_OIDC_ISSUER ?? "http://localhost:5173/realms/locksmith";
 
 export default defineConfig({
   testDir: "e2e",

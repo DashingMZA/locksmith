@@ -35,6 +35,8 @@ async function open(): Promise<boolean> {
     clientId,
     redirectUri: `${location.origin}/`,
     hostedDomain: import.meta.env.VITE_OIDC_HOSTED_DOMAIN,
+    // "1" or "0" overrides the issuer's default (Keycloak: on, Cognito: off).
+    signUp: import.meta.env.VITE_OIDC_SIGNUP ? import.meta.env.VITE_OIDC_SIGNUP === "1" : undefined,
     apiBase: base,
   });
   const page = (notice?: string) => root.render(<SignIn auth={auth} notice={notice} />);
