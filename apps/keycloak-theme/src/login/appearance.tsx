@@ -4,7 +4,7 @@ import { useLayoutEffect, useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 
-export type Appearance = "system" | "light" | "dark";
+type Appearance = "system" | "light" | "dark";
 const APPEARANCE_KEY = "locksmith-appearance";
 // The console's sign-in page passes its choice as `ls_theme` on the authorize URL (Keycloak ignores the parameter).
 const saved = (): Appearance => {
@@ -12,7 +12,7 @@ const saved = (): Appearance => {
   return v === "light" || v === "dark" ? v : "system";
 };
 
-export function useAppearance() {
+function useAppearance() {
   const [pref, setPref] = useState<Appearance>(saved);
   useLayoutEffect(() => {
     if (pref === "system") localStorage.removeItem(APPEARANCE_KEY);
