@@ -753,7 +753,7 @@ export function Console() {
             <nav className="crumbbar" aria-label="Breadcrumb">
               {/* Workspace / project, as in Vercel or Infisical: the project scope comes first, then the product. */}
               {(isAdmin || visible.length > 0) && (
-                <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} />
+                <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} canCreate={isAdmin} />
               )}
               {crumbProduct && (isAdmin || visible.length > 0) && <i aria-hidden="true">/</i>}
               {crumbProduct && <ProductSwitch id={crumbProduct} />}
@@ -862,7 +862,7 @@ export function Console() {
                   }}
                 />
               ) : page === "projects" ? (
-                <Projects db={db} acl={acl} all />
+                <Projects db={db} acl={acl} all startNaming={route[1] === "new"} />
               ) : page === "environments" ? (
                 <Environments env={route[1]} secrets={db.secrets} />
               ) : page === "settings" ? (
@@ -2156,11 +2156,14 @@ function ScopeSwitch({
   projects,
   all,
   pick,
+  canCreate,
 }: {
   scope: string;
   projects: seed.Project[];
   all: boolean;
   pick: (scope: string) => void;
+  /** Workspace admins create projects; the switcher offers it like the workspace menu offers a new workspace. */
+  canCreate: boolean;
 }) {
   const [q, setQ] = useState("");
   const found = projects.filter((x) => x.id.includes(q.trim().toLowerCase()));
@@ -2176,7 +2179,7 @@ function ScopeSwitch({
       </span>
     </>
   );
-  if (!all && projects.length <= 1)
+  if (!all && projects.length <= 1 && !canCreate)
     return (
       <span className="scope inline-flex items-center gap-2" title="Your project">
         {face}
@@ -2240,6 +2243,14 @@ function ScopeSwitch({
             ))}
             {found.length === 0 && q && <p className="text-muted-foreground small">No project matches “{q}”.</p>}
             {projects.length === 0 && <p className="text-muted-foreground small">No projects yet.</p>}
+            {canCreate && (
+              <a href="#/projects/new" onClick={shut}>
+                <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                  <Icon name="plus" />
+                </span>
+                New project
+              </a>
+            )}
           </>
         );
       }}
@@ -2455,12 +2466,26 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
 }
 
 /** The projects list: in Secret Management, and as the organization's own Projects page (`all`). */
-function Projects({ db, acl, all = false }: { db: Db; acl: Acl; all?: boolean }) {
+function Projects({
+  db,
+  acl,
+  all = false,
+  startNaming = false,
+}: {
+  db: Db;
+  acl: Acl;
+  all?: boolean;
+  /** Opened from "New project" in the project switcher (#/projects/new): the name field is already open. */
+  startNaming?: boolean;
+}) {
   const mine = seed.projects.filter((p) => acl.roleIn(p.id));
   const plan = useContext(PlanContext);
   const projectCap = limitsOf(plan).projects;
   const projectsFull = projectCap !== null && seed.projects.length >= projectCap;
   const [naming, setNaming] = useState(false);
+  useEffect(() => {
+    if (startNaming && acl.isAdmin && !projectsFull) setNaming(true);
+  }, [startNaming]); // eslint-disable-line react-hooks/exhaustive-deps
   // A new project starts out inheriting the organization's environments (`seed.defaults`).
   const create = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
