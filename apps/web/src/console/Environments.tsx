@@ -1,6 +1,8 @@
 // The organization's environments. New projects start with this list, and each project inherits them until it says otherwise.
 // Each environment has a page of its own, where more settings per environment can go later.
 import { Badge } from "@locksmith-hq/ui/badge";
+import { Button } from "@locksmith-hq/ui/button";
+import { EmptyState } from "@locksmith-hq/ui/empty-state";
 import { Card } from "@locksmith-hq/ui/card";
 import { useState } from "react";
 import * as seed from "./data";
@@ -39,9 +41,15 @@ function EnvironmentPage({ env, secrets }: { env: string; secrets: seed.Secret[]
   const isProd = seed.defaults.envs.at(-1) === env;
   if (!seed.defaults.envs.includes(env) && using.length === 0)
     return (
-      <p className="state">
-        There is no environment named <b>{env}</b>. <a href="#/environments">Back to environments</a>
-      </p>
+      <EmptyState
+        kind="no-results"
+        title={`There is no environment named ${env}`}
+        action={
+          <Button asChild variant="outline">
+            <a href="#/environments">Back to environments</a>
+          </Button>
+        }
+      />
     );
   return (
     <section>

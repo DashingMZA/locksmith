@@ -145,6 +145,9 @@ a.brand { text-decoration: none; border-radius: 8px; }
 .crumbbar .org small { display: none; }
 .crumbbar .org svg.sel { margin-left: 2px; }
 .crumbbar .org .av, .crumbbar .org .pic { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
+/* The project scope is not a brand tile: a quiet outlined chip, so the switcher reads as a breadcrumb step. */
+.org .av.scope, .ws-menu .av.scope { background: transparent; border: 1px solid var(--border); color: var(--muted-foreground); }
+.crumbbar .org .av.scope svg { width: 13px; height: 13px; }
 .crumbbar .ws-menu { right: auto; min-width: 250px; }
 .crumbbar .ws + .ws { margin-top: 0; }
 @media (max-width: 860px) { .crumbbar { flex-basis: 100%; } }
