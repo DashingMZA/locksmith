@@ -1,6 +1,6 @@
 // The frame every Locksmith sign-in page shares, the same card as the console's own sign-in page
 // (apps/web/src/console/SignIn.tsx): the mark, the wordmark, a title, then the page's own content.
-import type { ComponentProps, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Card } from "@locksmith-hq/ui/card";
 import { Field, FieldError, FieldLabel } from "@locksmith-hq/ui/field";
@@ -24,13 +24,15 @@ export function Shell({
   footer?: ReactNode;
   children?: ReactNode;
 }) {
+  // Hovering the mark unlocks it, as on the console sidebar and the design-system site.
+  const [open, setOpen] = useState(false);
   return (
     // A soft glow of the brand colour behind the card, from the top of the page.
     <main className="relative grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
       <AppearanceToggle className="absolute top-4 right-4" />
       <Card className="w-full max-w-[400px] gap-5 rounded-[18px] px-7 pt-9 pb-7 shadow-md">
         <header className="flex flex-col items-center gap-3 text-center">
-          <Mark size={56} />
+          <Mark size={56} open={open} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} />
           <Wordmark size={18} />
           <h1 className="m-0 mt-2 text-xl font-semibold">{title}</h1>
           {lead && <p className="m-0 text-[15px] leading-[22px] text-muted-foreground">{lead}</p>}
