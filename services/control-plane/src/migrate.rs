@@ -140,6 +140,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "deleted rows",
         include_str!("../migrations/0028_deleted_rows.sql"),
     ),
+    (
+        29,
+        "aws kms wrapped deks",
+        include_str!("../migrations/0029_aws_kms_wrapped_deks.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

@@ -46,6 +46,7 @@ test-rust-portable:
 
 test-web:
     npm run build && npm test
+    node --test infra/lambda/*.test.mjs
 
 # Tauri app: not in the root workspace, so fmt/lint/test-rust skip it.
 desktop-test:

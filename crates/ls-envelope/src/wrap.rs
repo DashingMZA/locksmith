@@ -6,12 +6,16 @@
 //! magic(2) "LS" | format_ver(1) | alg_id(1) | key_id(16) | nonce(12) | wrapped DEK(32) | tag(16)
 //! ```
 //!
+//! An AWS KMS wrap ([`crate::AwsKms`]) uses alg_id [`header::ALG_AWS_KMS`] and stores, after the 20
+//! header bytes, the opaque KMS ciphertext blob (variable length, at most [`MAX_KMS_BLOB`]); its AAD is
+//! the same bytes, sent as the KMS encryption context.
+//!
 //! `key_id` names the KMS key: its name (1 to 12 bytes of `[A-Za-z0-9_-]`, zero-padded to 12)
 //! then its version as a big-endian `u32` ([`WrapKeyId`]). The KMS authenticates the same AAD
 //! as a payload ([`crate::header`]): the 20 header bytes and `org_id ‖ secret_id ‖ version ‖
 //! dek-wrap`, so a wrapped DEK moved to another row, version or key fails to unwrap.
 
-use crate::header::{self, Binding, HEADER_LEN, Header, KeyId, Purpose};
+use crate::header::{self, ALG_AWS_KMS, Binding, HEADER_LEN, Header, KeyId, Purpose};
 use crate::{DataKey, EnvelopeError};
 use ls_crypto::SecretKey32;
 use std::future::Future;
@@ -19,7 +23,10 @@ use std::future::Future;
 /// Length of a wrapped DEK blob: header, nonce, 32-byte DEK ciphertext and tag.
 pub const WRAPPED_DEK_LEN: usize = header::MIN_LEN + 32;
 
-/// Wraps and unwraps data keys with a KMS key. Implementations: [`crate::OpenBaoTransit`].
+/// Largest AWS KMS ciphertext blob accepted (a 32-byte DEK gives about 180 bytes).
+pub const MAX_KMS_BLOB: usize = 1024;
+
+/// Wraps and unwraps data keys with a KMS key. Implementations: [`crate::OpenBaoTransit`] and [`crate::AwsKms`].
 ///
 /// Both calls take the version's [`Binding`] with `purpose` [`Purpose::DekWrap`]; any other
 /// purpose is refused with [`WrapError::Purpose`] so a payload binding cannot be reused here.
@@ -115,17 +122,26 @@ pub(crate) fn valid_name(name: &str) -> bool {
 pub struct WrappedDek {
     blob: Vec<u8>,
     key_id: WrapKeyId,
+    alg_id: u8,
 }
 
 impl WrappedDek {
     /// Validate a stored blob: exact length, A0-7 v1 header and a well-formed KMS key id.
     pub fn from_bytes(blob: Vec<u8>) -> Result<Self, WrapError> {
-        let header = Header::parse(&blob).map_err(WrapError::Format)?;
-        if blob.len() != WRAPPED_DEK_LEN {
+        let header = Header::parse_wrap(&blob).map_err(WrapError::Format)?;
+        let len_ok = match header.alg_id {
+            ALG_AWS_KMS => (HEADER_LEN + 1..=HEADER_LEN + MAX_KMS_BLOB).contains(&blob.len()),
+            _ => blob.len() == WRAPPED_DEK_LEN,
+        };
+        if !len_ok {
             return Err(WrapError::Format(EnvelopeError::Truncated));
         }
         let key_id = WrapKeyId::from_key_id(header.key_id)?;
-        Ok(Self { blob, key_id })
+        Ok(Self {
+            blob,
+            key_id,
+            alg_id: header.alg_id,
+        })
     }
 
     /// Assemble from a header and the KMS output `nonce ‖ ciphertext ‖ tag`.
@@ -139,9 +155,25 @@ impl WrappedDek {
         Self::from_bytes(blob)
     }
 
+    /// Assemble an AWS KMS wrap: the [`header::ALG_AWS_KMS`] header, then the KMS ciphertext blob.
+    pub(crate) fn assemble_kms(key_id: &WrapKeyId, kms_blob: &[u8]) -> Result<Self, WrapError> {
+        if kms_blob.is_empty() || kms_blob.len() > MAX_KMS_BLOB {
+            return Err(WrapError::BadResponse);
+        }
+        let mut blob = Vec::with_capacity(HEADER_LEN + kms_blob.len());
+        blob.extend_from_slice(&Header::aws_kms(key_id.to_key_id()).encode());
+        blob.extend_from_slice(kms_blob);
+        Self::from_bytes(blob)
+    }
+
     /// The KMS key this DEK is wrapped under (stored in the row's `key_id`).
     pub fn key_id(&self) -> &WrapKeyId {
         &self.key_id
+    }
+
+    /// Whether AWS KMS made this wrap (else an AES-256-GCM transit wrap such as OpenBao's).
+    pub fn is_aws_kms(&self) -> bool {
+        self.alg_id == ALG_AWS_KMS
     }
 
     /// `header ‖ nonce ‖ ciphertext ‖ tag`, for the row's `wrapped_dek` column.
@@ -159,7 +191,9 @@ impl WrappedDek {
     }
 
     pub(crate) fn header(&self) -> [u8; HEADER_LEN] {
-        Header::v1(self.key_id.to_key_id()).encode()
+        let mut h = Header::v1(self.key_id.to_key_id());
+        h.alg_id = self.alg_id;
+        h.encode()
     }
 }
 

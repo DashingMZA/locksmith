@@ -18,6 +18,14 @@ pub const ENV_DEK_TOKEN: &str = "LOCKSMITH_CORE_OPENBAO_DEK_TOKEN";
 pub const ENV_DEK_KEY: &str = "LOCKSMITH_CORE_DEK_KEY";
 pub const ENV_DEK_KEY_VERSION: &str = "LOCKSMITH_CORE_DEK_KEY_VERSION";
 pub const DEFAULT_DEK_KEY: &str = "gateway";
+/// The AWS KMS key (ARN) for DEK wrap and unwrap instead of OpenBao (cloud deployments).
+pub const ENV_AWS_KMS_KEY_ARN: &str = "LOCKSMITH_CORE_AWS_KMS_KEY_ARN";
+/// Name and version recorded in each AWS KMS wrap (default `aws`, version 1); must match the
+/// control plane's.
+pub const ENV_AWS_KMS_KEY_NAME: &str = "LOCKSMITH_CORE_AWS_KMS_KEY_NAME";
+pub const ENV_AWS_KMS_KEY_VERSION: &str = "LOCKSMITH_CORE_AWS_KMS_KEY_VERSION";
+pub const ENV_AWS_REGION: &str = "AWS_REGION";
+pub const DEFAULT_AWS_KMS_KEY_NAME: &str = "aws";
 pub const ENV_CHECKPOINT_KEY: &str = "LOCKSMITH_CORE_CHECKPOINT_KEY";
 pub const DEFAULT_CHECKPOINT_KEY: &str = "audit-checkpoint";
 pub const ENV_OTLP_ENDPOINT: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
@@ -51,6 +59,9 @@ pub struct Config {
     pub checkpoint_kms: Option<CheckpointKms>,
     /// OpenBao transit wrapping for data keys. `None` when the address or DEK token is unset.
     pub dek_kms: Option<DekKms>,
+    /// AWS KMS wrapping for data keys instead of OpenBao. `None` when its key ARN is unset; never
+    /// set together with `dek_kms`. Credentials come from the AWS environment.
+    pub aws_kms: Option<AwsKms>,
     /// Base64 32-byte Ed25519 seed for agent tokens. Secret.
     pub agent_signing_key: Option<SecretString>,
     /// Whether workload issuers may be on private addresses (local development only).
@@ -68,6 +79,15 @@ pub struct CheckpointKms {
 pub struct DekKms {
     pub addr: String,
     pub token: SecretString,
+    pub key: String,
+    pub key_version: u32,
+}
+
+/// AWS KMS settings for data keys. Holds no secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AwsKms {
+    pub region: String,
+    pub key_arn: String,
     pub key: String,
     pub key_version: u32,
 }
@@ -126,6 +146,27 @@ impl Config {
             }),
             _ => None,
         };
+        let aws_kms = match get(ENV_AWS_KMS_KEY_ARN).filter(|v| !v.trim().is_empty()) {
+            None => None,
+            Some(_) if dek_kms.is_some() => return Err(ConfigError::Invalid(ENV_AWS_KMS_KEY_ARN)),
+            Some(key_arn) => Some(AwsKms {
+                region: get(ENV_AWS_REGION)
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or(ConfigError::Missing(ENV_AWS_REGION))?,
+                key_arn,
+                key: get(ENV_AWS_KMS_KEY_NAME)
+                    .filter(|v| !v.trim().is_empty())
+                    .unwrap_or_else(|| DEFAULT_AWS_KMS_KEY_NAME.to_owned()),
+                key_version: match get(ENV_AWS_KMS_KEY_VERSION).filter(|v| !v.trim().is_empty()) {
+                    None => 1,
+                    Some(v) => v
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|v| *v >= 1)
+                        .ok_or(ConfigError::Invalid(ENV_AWS_KMS_KEY_VERSION))?,
+                },
+            }),
+        };
         let workload_allow_private_issuers =
             match get(ENV_WORKLOAD_ALLOW_PRIVATE_ISSUERS).as_deref() {
                 None | Some("" | "0") => false,
@@ -140,6 +181,7 @@ impl Config {
             otlp_endpoint,
             checkpoint_kms,
             dek_kms,
+            aws_kms,
             agent_signing_key: get(ENV_AGENT_SIGNING_KEY)
                 .filter(|v| !v.trim().is_empty())
                 .map(SecretString::from),
@@ -194,6 +236,60 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(c.checkpoint_kms.unwrap().key, DEFAULT_CHECKPOINT_KEY);
+    }
+
+    #[test]
+    fn aws_kms_needs_a_region_and_excludes_openbao() {
+        let arn = "arn:aws:kms:us-east-1:111122223333:key/k";
+        let cfg = |extra: &'static [(&'static str, &'static str)]| {
+            Config::from_lookup(move |k| {
+                if k == ENV_SERVICE_TOKEN {
+                    return Some("t".into());
+                }
+                extra
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        assert_eq!(
+            cfg(&[(
+                ENV_AWS_KMS_KEY_ARN,
+                "arn:aws:kms:us-east-1:111122223333:key/k"
+            )])
+            .err(),
+            Some(ConfigError::Missing(ENV_AWS_REGION))
+        );
+        let c = cfg(&[
+            (
+                ENV_AWS_KMS_KEY_ARN,
+                "arn:aws:kms:us-east-1:111122223333:key/k",
+            ),
+            (ENV_AWS_REGION, "us-east-1"),
+        ])
+        .unwrap();
+        assert_eq!(
+            c.aws_kms,
+            Some(AwsKms {
+                region: "us-east-1".into(),
+                key_arn: arn.into(),
+                key: "aws".into(),
+                key_version: 1,
+            })
+        );
+        assert_eq!(
+            cfg(&[
+                (
+                    ENV_AWS_KMS_KEY_ARN,
+                    "arn:aws:kms:us-east-1:111122223333:key/k"
+                ),
+                (ENV_AWS_REGION, "us-east-1"),
+                (ENV_OPENBAO_ADDR, "http://bao:8200"),
+                (ENV_DEK_TOKEN, "x"),
+            ])
+            .err(),
+            Some(ConfigError::Invalid(ENV_AWS_KMS_KEY_ARN))
+        );
     }
 
     #[test]

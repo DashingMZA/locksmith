@@ -10,11 +10,12 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use ls_envelope::{
-    BaoToken, Binding, DataKey, KeyWrapper, OpenBaoTransit, WrapError, WrapKeyId, WrappedDek,
+    AwsCredentials, AwsKms, BaoToken, Binding, DataKey, KeyWrapper, OpenBaoTransit, WrapError,
+    WrapKeyId, WrappedDek,
 };
 use secrecy::ExposeSecret;
 
-use crate::config::KmsConfig;
+use crate::config::{AwsKmsConfig, KmsConfig};
 
 /// The future [`DekWrapper::wrap`] returns.
 pub type WrapFuture<'a> = Pin<Box<dyn Future<Output = Result<WrappedDek, WrapError>> + Send + 'a>>;
@@ -36,4 +37,17 @@ pub fn openbao(config: &KmsConfig) -> Result<Arc<dyn DekWrapper>, WrapError> {
     let key = WrapKeyId::new(&config.key, config.key_version)?;
     let token = BaoToken::new(config.token.expose_secret().to_owned());
     Ok(Arc::new(OpenBaoTransit::new(&config.addr, key, token)?))
+}
+
+/// Build the AWS KMS wrapper, with credentials from the AWS environment variables (a Lambda
+/// function's role). The role should allow `kms:Encrypt` only, so the control plane still cannot
+/// unwrap (in the single-function dev deployment it shares the core's role, which also decrypts).
+pub fn aws(config: &AwsKmsConfig) -> Result<Arc<dyn DekWrapper>, WrapError> {
+    let key = WrapKeyId::new(&config.key, config.key_version)?;
+    Ok(Arc::new(AwsKms::new(
+        &config.region,
+        &config.key_arn,
+        key,
+        AwsCredentials::from_env()?,
+    )?))
 }

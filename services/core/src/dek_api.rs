@@ -22,8 +22,8 @@ use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL
 use http::{HeaderValue, StatusCode, header};
 use ls_crypto::SecretKey32;
 use ls_envelope::{
-    BaoToken, Binding, DataKey, Header, KeyId, KeyWrapper, OpenBaoTransit, Purpose, WrapError,
-    WrapKeyId, WrappedDek,
+    BaoToken, Binding, DataKey, KeyId, KeyWrapper, OpenBaoTransit, Purpose, WrapError, WrapKeyId,
+    WrappedDek,
 };
 use secrecy::ExposeSecret as _;
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::audit_api::problem;
-use crate::config::DekKms;
+use crate::config::{AwsKms as AwsKmsConfig, DekKms};
 
 /// How long a handle stays valid.
 pub const HANDLE_TTL: Duration = Duration::from_secs(300);
@@ -64,6 +64,18 @@ pub fn openbao(config: &DekKms) -> Result<Arc<dyn DekKeyWrapper>, WrapError> {
     let key = WrapKeyId::new(&config.key, config.key_version)?;
     let token = BaoToken::new(config.token.expose_secret().to_owned());
     Ok(Arc::new(OpenBaoTransit::new(&config.addr, key, token)?))
+}
+
+/// Build the AWS KMS wrapper (credentials from the AWS environment: a Lambda function's role,
+/// which needs `kms:Encrypt` and `kms:Decrypt` on the key).
+pub fn aws(config: &AwsKmsConfig) -> Result<Arc<dyn DekKeyWrapper>, WrapError> {
+    let key = WrapKeyId::new(&config.key, config.key_version)?;
+    Ok(Arc::new(ls_envelope::AwsKms::new(
+        &config.region,
+        &config.key_arn,
+        key,
+        ls_envelope::AwsCredentials::from_env()?,
+    )?))
 }
 
 /// Data keys the core holds for handle holders. No `Debug`, `Display` or `Clone`.
@@ -252,9 +264,8 @@ pub async fn unwrap(State(state): State<AppState>, body: Bytes) -> Response {
         Err(e) => return kms_problem(&e),
     };
     let key_id = wrapped.key_id().to_string();
-    let Some(id) = Header::parse(wrapped.as_bytes()).ok().map(|h| h.key_id) else {
-        return problem(StatusCode::BAD_REQUEST, "malformed wrapped key");
-    };
+    // The wrap's header key id, for either wrap format (an AWS KMS wrap is not a payload header).
+    let id = wrapped.key_id().to_key_id();
     let Some(dek_handle) = state.deks().insert(DataKey::from_parts(id, key)) else {
         return problem(StatusCode::SERVICE_UNAVAILABLE, "too many live key handles");
     };

@@ -235,6 +235,29 @@ test("a Cognito deployment with sign-up open sends Create an account to /signup 
   expect(url.searchParams.get("prompt")).toBeNull();
 });
 
+test("a resource indicator goes on Cognito sign-in and sign-up, so the access token gets an aud", async () => {
+  const HOST = "https://locksmith-dev.auth.us-east-1.amazoncognito.com";
+  const RESOURCE = "https://d111.cloudfront.net/v1";
+  const auth = createAuth({
+    issuer: ISS,
+    clientId: "locksmith-web",
+    redirectUri: "http://localhost:3000/",
+    hostedDomain: HOST,
+    signUp: true,
+    resource: RESOURCE,
+    navigate: (u) => nav.push(u),
+  });
+  await auth.signIn("google");
+  await auth.signUp!();
+  expect(nav).toHaveLength(2);
+  for (const u of nav) {
+    const url = new URL(u);
+    expect(url.searchParams.get("resource")).toBe(RESOURCE);
+    expect(url.searchParams.get("ls_theme")).toBeNull();
+  }
+  expect(new URL(nav[0]!).searchParams.get("identity_provider")).toBe("Google");
+});
+
 test("the appearance chosen on the sign-in page goes to Keycloak as ls_theme", async () => {
   localStorage.setItem("locksmith-appearance", "light");
   try {
