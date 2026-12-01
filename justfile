@@ -268,6 +268,10 @@ api-openapi:
 auth-e2e:
     python3 -I scripts/auth-e2e.py
 
+# Browser end-to-end tests of the web console (Playwright): brings up the stack it needs, starts both APIs, runs apps/web/e2e.
+e2e-web *args:
+    bash scripts/e2e-web.sh {{args}}
+
 # M1 hub MCP sign-in: a scripted MCP client signs in on Keycloak (consent, PKCE, resource) and lists tools (needs `just up` and `just api`).
 mcp-e2e:
     python3 -I scripts/mcp-e2e.py

@@ -1,0 +1,50 @@
+name: e2e-web
+
+# Browser end-to-end tests of the web console (apps/web/e2e): Playwright drives Chromium against Keycloak, the Rust
+# control plane and the NestJS API from the local stack (`just e2e-web`). Nothing is mocked.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-web-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libssl-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The console imports the built design system and API client.
+      - run: npx turbo run build --filter=@locksmith/web^...
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/web
+      - run: just e2e-web
+        env:
+          CI: "1"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-web
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+            target/e2e-web/
+          retention-days: 7
