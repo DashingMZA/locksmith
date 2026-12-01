@@ -14,12 +14,16 @@ import { Loader } from "@locksmith-hq/ui/loader";
 import { createAuth } from "./auth";
 import { SignIn } from "./SignIn";
 import { chooseOrg, load, rememberOrg } from "./live";
+import { signedOriginFetch } from "./signed-origin";
 
 const root = createRoot(document.getElementById("root")!);
 const url: string | undefined = import.meta.env.VITE_API_URL;
 const org: string | undefined = import.meta.env.VITE_DEV_ORG;
 const issuer: string | undefined = import.meta.env.VITE_OIDC_ISSUER;
 const clientId: string | undefined = import.meta.env.VITE_OIDC_CLIENT_ID;
+// "1" when the API sits behind CloudFront origin access control on this origin (the dev console on AWS).
+if (import.meta.env.VITE_API_SIGNED_ORIGIN === "1")
+  globalThis.fetch = signedOriginFetch(globalThis.fetch.bind(globalThis), "/v1");
 
 /** Reads the control plane when one is configured. False when the person has to sign in first. */
 async function open(): Promise<boolean> {
@@ -37,6 +41,8 @@ async function open(): Promise<boolean> {
     hostedDomain: import.meta.env.VITE_OIDC_HOSTED_DOMAIN,
     // "1" or "0" overrides the issuer's default (Keycloak: on, Cognito: off).
     signUp: import.meta.env.VITE_OIDC_SIGNUP ? import.meta.env.VITE_OIDC_SIGNUP === "1" : undefined,
+    // The API's audience, requested as the access token's `aud` (Cognito sets none otherwise).
+    resource: import.meta.env.VITE_OIDC_RESOURCE || undefined,
     apiBase: base,
   });
   const page = (notice?: string) => root.render(<SignIn auth={auth} notice={notice} />);

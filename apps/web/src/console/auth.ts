@@ -81,6 +81,11 @@ interface AuthConfig {
    * whose pool stays invite-only until a deployment opens sign-up (`VITE_OIDC_SIGNUP=1`).
    */
   signUp?: boolean;
+  /**
+   * RFC 8707 resource indicator sent on every authorize request. Cognito access tokens carry no `aud` unless one
+   * is requested this way, and then `aud` is this URL; the API checks it as its audience.
+   */
+  resource?: string;
   apiBase?: string;
   /** Page navigation; injectable for tests. */
   navigate?: (url: string) => void;
@@ -138,8 +143,11 @@ export function createAuth(cfg: AuthConfig): AuthService {
 
   // The Locksmith Keycloak theme reads `ls_theme` from the first page's URL, so a light or dark choice made on the
   // console's sign-in page carries over to Keycloak's origin. Cognito gets nothing it doesn't know.
-  const look = (): Record<string, string> =>
-    host ? {} : { ls_theme: localStorage.getItem(APPEARANCE_KEY) ?? "system" };
+  // The resource indicator, when set, goes to either issuer.
+  const look = (): Record<string, string> => ({
+    ...(host ? {} : { ls_theme: localStorage.getItem(APPEARANCE_KEY) ?? "system" }),
+    ...(cfg.resource ? { resource: cfg.resource } : {}),
+  });
   const here = () => safeReturnTo(window.location.pathname + window.location.search + window.location.hash);
   let state: AuthState = { status: "loading" };
   let user: User | null = null;
@@ -220,7 +228,7 @@ export function createAuth(cfg: AuthConfig): AuthService {
       (cfg.signUp ?? !host)
         ? async () => {
             await mgr.redirectToSignin(
-              { state: { returnTo: here() }, ...(host ? {} : { prompt: "create", extraQueryParams: look() }) },
+              { state: { returnTo: here() }, extraQueryParams: look(), ...(host ? {} : { prompt: "create" }) },
               host ? (u) => u.replace(`${host}/oauth2/authorize`, `${host}/signup`) : undefined,
             );
           }

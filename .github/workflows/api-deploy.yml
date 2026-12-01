@@ -1,0 +1,65 @@
+name: api-deploy
+
+# Publishes the dev console's API (infra/lambda: control plane, core and NestJS API in one Lambda image) on every
+# change to it (main only), or on demand. Keyless: the job assumes an AWS role through GitHub OIDC, and every
+# account-specific value is a variable of the shared `dev` GitHub environment, so nothing is committed. Until the
+# owner has applied the AWS side and set AWS_API_DEPLOY_ROLE_ARN, the job is skipped.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - services/control-plane/**
+      - services/core/**
+      - crates/**
+      - Cargo.lock
+      - apps/api/**
+      - packages/core-client/**
+      - package-lock.json
+      - infra/lambda/**
+      - .github/workflows/api-deploy.yml
+  workflow_dispatch:
+
+concurrency:
+  group: api-deploy-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: vars.AWS_API_DEPLOY_ROLE_ARN != ''
+    # Lambda runs arm64: build natively on GitHub's arm runner instead of under emulation.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_API_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ vars.API_ECR_REPOSITORY }}:${{ github.sha }}
+        run: |
+          # Lambda needs a single-platform image manifest, not an index with attestations.
+          docker buildx build --platform linux/arm64 --provenance=false --sbom=false \
+            -f infra/lambda/Dockerfile -t "$IMAGE" --push .
+      - name: Update the function
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ vars.API_ECR_REPOSITORY }}:${{ github.sha }}
+          FUNCTION: ${{ vars.API_FUNCTION_NAME }}
+        run: |
+          # The first push comes before the function exists (it is created from this image by the owner's apply).
+          if ! aws lambda get-function --function-name "$FUNCTION" >/dev/null 2>&1; then
+            echo "::notice::$FUNCTION does not exist yet: image pushed as ${GITHUB_SHA}, create the function with it"
+            exit 0
+          fi
+          aws lambda update-function-code --function-name "$FUNCTION" --image-uri "$IMAGE" >/dev/null
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION"
