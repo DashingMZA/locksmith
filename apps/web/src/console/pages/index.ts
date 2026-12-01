@@ -25,3 +25,11 @@ const PAGES: Pages = {
 
 /** The page for a key, open or paid. A paid page exists only in a build that has it (see ../paid.ts). */
 export const pageFor = (key: string) => PAGES[key] ?? paid.pages[key];
+
+// The open pages that read the control plane when the console is connected to one (see ../live.ts). Every other open
+// page still runs on example data, which must never appear in a real workspace, where it would read as the
+// organization's own: with the API connected, those pages say they are not connected yet instead.
+const LIVE: ReadonlySet<string> = new Set([...Object.keys(lifecycle), ...Object.keys(access)]);
+
+/** Whether a page may render in a workspace connected to the API. Paid pages bring their own data. */
+export const liveReady = (key: string) => LIVE.has(key) || key in paid.pages;
