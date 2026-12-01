@@ -14,6 +14,7 @@ import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
+import { EmptyState } from "@locksmith-hq/ui/empty-state";
 import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
@@ -750,6 +751,11 @@ export function Console() {
               </svg>
             </Button>
             <nav className="crumbbar" aria-label="Breadcrumb">
+              {/* Workspace / project, as in Vercel or Infisical: the project scope comes first, then the product. */}
+              {(isAdmin || visible.length > 0) && (
+                <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} />
+              )}
+              {crumbProduct && (isAdmin || visible.length > 0) && <i aria-hidden="true">/</i>}
               {crumbProduct && <ProductSwitch id={crumbProduct} />}
               {!proj && lobby && (
                 <>
@@ -794,7 +800,7 @@ export function Console() {
                 </span>
               )}
             </div>
-            <div className="flex flex-none gap-1.5">
+            <div className="flex flex-none items-center gap-1.5">
               {viewerAt !== 0 && (
                 <Button variant="outline" size="sm" type="button" onClick={() => preview(0)}>
                   Stop preview
@@ -807,9 +813,6 @@ export function Console() {
                 </Button>
               )}
               <NoticeMenu />
-              {(isAdmin || visible.length > 0) && (
-                <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} />
-              )}
               <Workspace at={at} limit={wsLimit} />
             </div>
           </header>
@@ -868,6 +871,11 @@ export function Console() {
                 <Integrations say={say} />
               ) : page === "sharing" ? (
                 <Sharing say={say} />
+              ) : page === "sm" && route[1] === "activity" ? (
+                <section>
+                  <Head title="Activity" sub="What agents and people did across the projects you can open." />
+                  <Log events={seed.events.filter((e) => visible.some((p) => e.target.startsWith(`${p.id}/`)))} />
+                </section>
               ) : page === "sm" ? (
                 <Soon id="secrets" tab={route[1]} space="secrets-lobby" sub={route[2]} say={say} />
               ) : page === "members" ? (
@@ -1008,9 +1016,15 @@ function Soon({
   const p = [...seed.products, ...seed.extras].find((x) => x.id === id);
   if (!p)
     return (
-      <p className="state">
-        No such product. <a href="#/home">Back to home</a>
-      </p>
+      <EmptyState
+        kind="no-results"
+        title="No such product"
+        action={
+          <Button asChild variant="outline">
+            <a href="#/home">Back to home</a>
+          </Button>
+        }
+      />
     );
   const key = space ?? p.id;
   const Page = pageFor(`${key}/${tab}`);
@@ -1022,22 +1036,11 @@ function Soon({
   return (
     <section>
       <Head title={item ? item[1] : p.name} sub={seed.about[`${key}/${tab}`] ?? p.blurb} />
-      <div className="state empty">
-        <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
-          <Icon name={item ? item[2] : p.icon} />
-        </span>
-        <div>
-          {offline ? (
-            <>
-              <b>{what} is not connected to your workspace yet.</b> It shows your own data once it is.
-            </>
-          ) : (
-            <>
-              <b>{what} is planned and not available yet.</b> There is nothing to set up today.
-            </>
-          )}
-        </div>
-      </div>
+      <EmptyState
+        title={offline ? `${what} is not connected to your workspace yet` : `${what} is planned and not available yet`}
+      >
+        {offline ? "It shows your own data once it is." : "There is nothing to set up today."}
+      </EmptyState>
     </section>
   );
 }
@@ -1140,15 +1143,9 @@ function Integrations({ say }: { say: (note: string) => void }) {
         </ToggleGroup>
       </div>
       {shown.length === 0 ? (
-        <div className="state empty">
-          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
-            <Icon name="relay" />
-          </span>
-          <div>
-            <b>No {kind === "All" ? "" : `${kind.toLowerCase()} `}connections yet.</b> Add one, then pick it from inside
-            a product.
-          </div>
-        </div>
+        <EmptyState title={`No ${kind === "All" ? "" : `${kind.toLowerCase()} `}connections yet`}>
+          Add one, then pick it from inside a product.
+        </EmptyState>
       ) : (
         <ul className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs conns">
           {shown.map((c) => (
@@ -1316,14 +1313,9 @@ function Sharing({ say }: { say: (note: string) => void }) {
         </Card>
       )}
       {rows.length === 0 ? (
-        <div className="state empty">
-          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
-            <Icon name="arrow" />
-          </span>
-          <div>
-            <b>No active links.</b> Share a secret to send one to someone who is not in this workspace.
-          </div>
-        </div>
+        <EmptyState title="No active links">
+          Share a secret to send one to someone who is not in this workspace.
+        </EmptyState>
       ) : (
         <div className="table-wrap">
           <Table>
@@ -1744,9 +1736,15 @@ function SignInTo({ at, from, signIn }: { at: number; from: string; signIn: (i: 
   const w = seed.workspaces[at];
   if (!w)
     return (
-      <p className="state">
-        There is no such workspace. <a href="#/home">Back to {from}</a>
-      </p>
+      <EmptyState
+        kind="no-results"
+        title="There is no such workspace"
+        action={
+          <Button asChild variant="outline">
+            <a href="#/home">Back to {from}</a>
+          </Button>
+        }
+      />
     );
   return (
     <section>
@@ -2169,7 +2167,7 @@ function ScopeSwitch({
   const label = scope === "all" ? "All projects" : scope;
   const face = (
     <>
-      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+      <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
         {scope === "all" ? <Icon name="grid" /> : scope[0]!.toUpperCase()}
       </span>
       <span>
@@ -2209,7 +2207,7 @@ function ScopeSwitch({
                 aria-current={scope === "all" || undefined}
                 onClick={() => choose("all")}
               >
-                <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                   <Icon name="grid" />
                 </span>
                 All projects
@@ -2233,7 +2231,7 @@ function ScopeSwitch({
                 aria-current={x.id === scope || undefined}
                 onClick={() => choose(x.id)}
               >
-                <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                   {x.id[0]!.toUpperCase()}
                 </span>
                 {x.id}
@@ -2264,22 +2262,25 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
         sub="Every secret in the projects you can open. Pick a project in the switcher at the top to work in one."
       />
       {mine.length === 0 ? (
-        <div className="state empty">
-          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
-            <Icon name="key" />
-          </span>
-          <div>
-            {acl.isAdmin ? (
-              <>
-                <b>No projects yet.</b> <a href="#/projects">Create a project</a> to start adding secrets.
-              </>
-            ) : (
-              <>
-                <b>You are not in any project yet.</b> Ask an organization admin to add you to one.
-              </>
-            )}
-          </div>
-        </div>
+        acl.isAdmin ? (
+          <EmptyState
+            title="No projects yet"
+            action={
+              <Button asChild>
+                <a href="#/projects">
+                  <Icon name="plus" />
+                  New project
+                </a>
+              </Button>
+            }
+          >
+            A project holds the secrets of one codebase. Create one to start adding secrets.
+          </EmptyState>
+        ) : (
+          <EmptyState kind="no-access" title="You are not in any project yet">
+            Ask an organization admin to add you to one.
+          </EmptyState>
+        )
       ) : (
         <>
           <label className="relative mb-4 flex items-center [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted-foreground [&_svg]:pointer-events-none [&_[data-slot=input]]:w-80 [&_[data-slot=input]]:pl-9 max-[860px]:[&_[data-slot=input]]:w-full">
@@ -2288,7 +2289,11 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
             <Input type="search" placeholder="Find a secret" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
           {rows.length === 0 ? (
-            <p className="state">{q ? `No secret matches “${q}”.` : "No secrets yet in these projects."}</p>
+            q ? (
+              <EmptyState kind="no-results" title={`No secret matches “${q}”`} />
+            ) : (
+              <EmptyState title="No secrets yet in these projects">Open a project and add one.</EmptyState>
+            )
           ) : (
             <Table>
               <TableHeader>
@@ -2329,7 +2334,7 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
     <section>
       <Head title="Access" sub={`Every agent that can use a secret in ${id}, across its environments.`} />
       {rows.length === 0 ? (
-        <p className="state">No agent has access to anything in this project.</p>
+        <EmptyState title="No agent has access yet">Grant an agent access to a secret in this project.</EmptyState>
       ) : (
         <div className="table-wrap">
           <Table>
@@ -2515,24 +2520,26 @@ function Projects({ db, acl, all = false }: { db: Db; acl: Acl; all?: boolean })
           </AlertDescription>
         </Alert>
       )}
-      {mine.length === 0 && (
-        <div className="state empty">
-          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
-            <Icon name="key" />
-          </span>
-          <div>
-            {acl.isAdmin ? (
-              <>
-                <b>No projects yet.</b> Create one with New project to start adding secrets.
-              </>
-            ) : (
-              <>
-                <b>You are not in any project yet.</b> Ask an organization admin to add you to one.
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      {mine.length === 0 &&
+        (acl.isAdmin ? (
+          <EmptyState
+            title="No projects yet"
+            action={
+              naming ? undefined : (
+                <Button type="button" onClick={() => setNaming(true)}>
+                  <Icon name="plus" />
+                  New project
+                </Button>
+              )
+            }
+          >
+            A project holds the secrets of one codebase, split by environment.
+          </EmptyState>
+        ) : (
+          <EmptyState kind="no-access" title="You are not in any project yet">
+            Ask an organization admin to add you to one.
+          </EmptyState>
+        ))}
       {mine.length > 0 && (
         <div className="list m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
           {mine.map((p) => {
@@ -2574,9 +2581,15 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   const role = acl.roleIn(id);
   if (!p || !role)
     return (
-      <p className="state">
-        There is no project named <b>{id}</b>, or you were not added to it. <a href="#/secrets">Back to projects</a>
-      </p>
+      <EmptyState
+        kind="no-access"
+        title={`There is no project named ${id}, or you were not added to it`}
+        action={
+          <Button asChild variant="outline">
+            <a href="#/secrets">Back to projects</a>
+          </Button>
+        }
+      />
     );
   if (tab === "members") return <ProjectMembers acl={acl} id={id} />;
   if (tab === "environments") return <ProjectEnvironments p={p} say={db.say} />;
@@ -2688,22 +2701,13 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       )}
 
       {rows.length === 0 ? (
-        <div className="state empty">
-          <span className="grid size-8 flex-none place-items-center rounded-[5px] border border-input bg-background text-muted-foreground">
-            <Icon name="key" />
-          </span>
-          <div>
-            {q ? (
-              <>
-                <b>No secret matches “{q}”</b> in {env}.
-              </>
-            ) : (
-              <>
-                <b>No secrets in {env} yet.</b> Add one, then grant an agent access to it.
-              </>
-            )}
-          </div>
-        </div>
+        q ? (
+          <EmptyState kind="no-results" title={`No secret matches “${q}”`}>
+            Nothing in {env} has that name.
+          </EmptyState>
+        ) : (
+          <EmptyState title={`No secrets in ${env} yet`}>Add one, then grant an agent access to it.</EmptyState>
+        )
       ) : (
         <div className="table-wrap">
           <Table>
