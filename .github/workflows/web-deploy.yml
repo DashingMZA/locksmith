@@ -49,6 +49,8 @@ jobs:
           VITE_OIDC_ISSUER: ${{ vars.VITE_OIDC_ISSUER }}
           VITE_OIDC_CLIENT_ID: ${{ vars.VITE_OIDC_CLIENT_ID }}
           VITE_OIDC_HOSTED_DOMAIN: ${{ vars.VITE_OIDC_HOSTED_DOMAIN }}
+          # "1" shows "Create an account" once the Cognito pool allows self sign-up; unset keeps it invite-only.
+          VITE_OIDC_SIGNUP: ${{ vars.VITE_OIDC_SIGNUP }}
           # The API the console reads. Unset, the build runs on sample data. The API must list this site's origin
           # in LOCKSMITH_WEB_ORIGINS.
           VITE_API_URL: ${{ vars.VITE_API_URL }}
