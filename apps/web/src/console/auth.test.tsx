@@ -227,4 +227,7 @@ test("the sign-in page of a Cognito deployment offers Google and email only", ()
   expect(screen.getByText("Continue with Google")).toBeInTheDocument();
   expect(screen.getByText("Continue with email")).toBeInTheDocument();
   expect(screen.queryByText("Continue with GitHub")).toBeNull();
+  // The Cognito pool is invite-only: no sign-up link.
+  expect(screen.queryByRole("button", { name: "Create an account" })).toBeNull();
+  expect(screen.getByText("Access is invite-only.")).toBeInTheDocument();
 });

@@ -53,8 +53,11 @@ export interface AuthService {
   /** Handles a redirect callback if the URL carries one, then reports the state. */
   start(): Promise<void>;
   signIn(provider: Provider): Promise<void>;
-  /** Opens the issuer's sign-up page instead of its sign-in page (OIDC `prompt=create`). */
-  signUp(): Promise<void>;
+  /**
+   * Opens the issuer's sign-up page instead of its sign-in page (OIDC `prompt=create`). Absent when the issuer
+   * has no self sign-up: the Cognito pool is invite-only (admin-created users).
+   */
+  signUp?: () => Promise<void>;
   signOut(): Promise<void>;
   /** Current access token, or undefined when signed out or expired. */
   token(): string | undefined;
@@ -196,9 +199,11 @@ export function createAuth(cfg: AuthConfig): AuthService {
         extraQueryParams: hint ? { [host ? "identity_provider" : "kc_idp_hint"]: hint } : undefined,
       });
     },
-    async signUp() {
-      await mgr.redirectToSignin({ state: { returnTo: "/" }, prompt: "create" });
-    },
+    signUp: host
+      ? undefined
+      : async () => {
+          await mgr.redirectToSignin({ state: { returnTo: "/" }, prompt: "create" });
+        },
     async signOut() {
       const u = user;
       user = null;
