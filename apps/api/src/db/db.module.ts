@@ -1,4 +1,4 @@
-import { Global, Inject, Injectable, Module, type OnApplicationShutdown } from "@nestjs/common";
+import { Global, Inject, Injectable, Logger, Module, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
@@ -15,10 +15,25 @@ export type Database = Kysely<DB>;
  * `pg` and never logged or put in an error message.
  */
 export function createKysely(connectionString: string, max = 10): Database {
+  return new Kysely<DB>({ dialect: new PostgresDialect({ pool: createPool(connectionString, max) }) });
+}
+
+const log = new Logger("Database");
+
+/**
+ * The `pg` pool behind Kysely. A server can end a connection while it sits idle in the pool (Aurora's
+ * idle-session timeout, a failover, a restart). `pg` reports that as an `error` event on the pool, and an
+ * `error` event with no listener ends the Node process, taking every request in flight with it. So the pool
+ * listens, logs the drop (code and message only, never the connection string) and lets `pg` replace the
+ * client on the next query. `idleTimeoutMillis` closes idle clients before a server's timeout usually does.
+ */
+export function createPool(connectionString: string, max = 10): pg.Pool {
   if (!connectionString) throw new Error("DATABASE_URL is empty");
-  return new Kysely<DB>({
-    dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString, max }) }),
+  const pool = new pg.Pool({ connectionString, max, idleTimeoutMillis: 30_000 });
+  pool.on("error", (err: Error & { code?: string }) => {
+    log.warn(`An idle database connection was dropped (${err.code ?? "no code"}): ${err.message}`);
   });
+  return pool;
 }
 
 @Injectable()
