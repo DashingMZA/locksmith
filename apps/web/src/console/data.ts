@@ -419,9 +419,11 @@ export const spaces: Record<string, [tab: string, label: string, icon: IconName,
     ["environments", "Environments", "s_layers", "Project"],
     ["settings", "Settings", "s_window", "Project"],
   ],
-  // Secret Management before a project is open.
+  // Secret Management with "All projects" in scope: only the pages that make sense across projects. Everything else
+  // (rotation, syncs, members, environments, settings...) belongs to one project and appears once one is picked.
   "secrets-lobby": [
     ["secrets", "Secrets", "key"],
+    ["activity", "Activity", "doc"],
     ["overview", "Overview", "grid"],
     ["sharing", "Secret sharing", "arrow"],
   ],

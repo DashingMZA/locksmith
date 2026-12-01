@@ -750,6 +750,11 @@ export function Console() {
               </svg>
             </Button>
             <nav className="crumbbar" aria-label="Breadcrumb">
+              {/* Workspace / project, as in Vercel or Infisical: the project scope comes first, then the product. */}
+              {(isAdmin || visible.length > 0) && (
+                <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} />
+              )}
+              {crumbProduct && (isAdmin || visible.length > 0) && <i aria-hidden="true">/</i>}
               {crumbProduct && <ProductSwitch id={crumbProduct} />}
               {!proj && lobby && (
                 <>
@@ -794,7 +799,7 @@ export function Console() {
                 </span>
               )}
             </div>
-            <div className="flex flex-none gap-1.5">
+            <div className="flex flex-none items-center gap-1.5">
               {viewerAt !== 0 && (
                 <Button variant="outline" size="sm" type="button" onClick={() => preview(0)}>
                   Stop preview
@@ -807,9 +812,6 @@ export function Console() {
                 </Button>
               )}
               <NoticeMenu />
-              {(isAdmin || visible.length > 0) && (
-                <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} />
-              )}
               <Workspace at={at} limit={wsLimit} />
             </div>
           </header>
@@ -868,6 +870,11 @@ export function Console() {
                 <Integrations say={say} />
               ) : page === "sharing" ? (
                 <Sharing say={say} />
+              ) : page === "sm" && route[1] === "activity" ? (
+                <section>
+                  <Head title="Activity" sub="What agents and people did across the projects you can open." />
+                  <Log events={seed.events.filter((e) => visible.some((p) => e.target.startsWith(`${p.id}/`)))} />
+                </section>
               ) : page === "sm" ? (
                 <Soon id="secrets" tab={route[1]} space="secrets-lobby" sub={route[2]} say={say} />
               ) : page === "members" ? (
