@@ -2,8 +2,8 @@ name: api-deploy
 
 # Publishes the dev console's API (infra/lambda: control plane, core and NestJS API in one Lambda image) on every
 # change to it (main only), or on demand. Keyless: the job assumes an AWS role through GitHub OIDC, and every
-# account-specific value is a variable of the shared `dev` GitHub environment, so nothing is committed. Until the
-# owner has applied the AWS side and set AWS_API_DEPLOY_ROLE_ARN, the job is skipped.
+# account-specific value is a variable of the shared `dev` GitHub environment, so nothing is committed. No job-level
+# `if` on those variables: a job's `if` runs before its environment is loaded, so it never sees them.
 
 on:
   push:
@@ -30,7 +30,6 @@ permissions:
 
 jobs:
   deploy:
-    if: vars.AWS_API_DEPLOY_ROLE_ARN != ''
     # Lambda runs arm64: build natively on GitHub's arm runner instead of under emulation.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
