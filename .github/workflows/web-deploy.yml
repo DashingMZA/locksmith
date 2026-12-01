@@ -38,6 +38,22 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      # Fail closed: a deployed console must never run on sample data or without sign-in. Unset variables
+      # reach the build as "", and the console then opens on sample data for anyone who visits.
+      - name: Require the API and sign-in settings
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_OIDC_ISSUER: ${{ vars.VITE_OIDC_ISSUER }}
+          VITE_OIDC_CLIENT_ID: ${{ vars.VITE_OIDC_CLIENT_ID }}
+        run: |
+          missing=""
+          for v in VITE_API_URL VITE_OIDC_ISSUER VITE_OIDC_CLIENT_ID; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Refusing to deploy a console without sign-in. Set these environment variables:$missing"
+            exit 1
+          fi
       - run: npm ci
       - uses: actions/cache@v4
         with:
@@ -52,7 +68,7 @@ jobs:
           # "1" shows "Create an account" once the Cognito pool allows self sign-up; unset keeps it invite-only.
           VITE_OIDC_SIGNUP: ${{ vars.VITE_OIDC_SIGNUP }}
           VITE_OIDC_RESOURCE: ${{ vars.VITE_OIDC_RESOURCE }}
-          # The API the console reads. Unset, the build runs on sample data. The API must list this site's origin
+          # The API the console reads (required: the guard step above refuses a sample-data build). The API must list this site's origin
           # in LOCKSMITH_WEB_ORIGINS.
           VITE_API_URL: ${{ vars.VITE_API_URL }}
           # "1" when the API is behind CloudFront origin access control on the console's own origin (dev on AWS).
