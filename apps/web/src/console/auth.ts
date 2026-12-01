@@ -12,6 +12,7 @@ import {
   type IWindow,
   type User,
 } from "oidc-client-ts";
+import { APPEARANCE_KEY } from "./appearance";
 
 /** Hands the request URL to `navigate` instead of oidc-client-ts's own redirect, so tests can observe it. */
 class Manager extends UserManager {
@@ -135,6 +136,10 @@ export function createAuth(cfg: AuthConfig): AuthService {
     navigate,
   );
 
+  // The Locksmith Keycloak theme reads `ls_theme` from the first page's URL, so a light or dark choice made on the
+  // console's sign-in page carries over to Keycloak's origin. Cognito gets nothing it doesn't know.
+  const look = (): Record<string, string> =>
+    host ? {} : { ls_theme: localStorage.getItem(APPEARANCE_KEY) ?? "system" };
   const here = () => safeReturnTo(window.location.pathname + window.location.search + window.location.hash);
   let state: AuthState = { status: "loading" };
   let user: User | null = null;
@@ -206,7 +211,7 @@ export function createAuth(cfg: AuthConfig): AuthService {
       const hint = host ? COGNITO_IDPS[provider] : IDP_HINTS[provider];
       await mgr.redirectToSignin({
         state: { returnTo: here() },
-        extraQueryParams: hint ? { [host ? "identity_provider" : "kc_idp_hint"]: hint } : undefined,
+        extraQueryParams: { ...(hint ? { [host ? "identity_provider" : "kc_idp_hint"]: hint } : {}), ...look() },
       });
     },
     // Keycloak opens registration on `prompt=create`; Cognito's managed login serves it at /signup, which takes
@@ -215,7 +220,7 @@ export function createAuth(cfg: AuthConfig): AuthService {
       (cfg.signUp ?? !host)
         ? async () => {
             await mgr.redirectToSignin(
-              { state: { returnTo: here() }, ...(host ? {} : { prompt: "create" }) },
+              { state: { returnTo: here() }, ...(host ? {} : { prompt: "create", extraQueryParams: look() }) },
               host ? (u) => u.replace(`${host}/oauth2/authorize`, `${host}/signup`) : undefined,
             );
           }

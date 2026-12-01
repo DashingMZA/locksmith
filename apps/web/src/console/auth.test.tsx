@@ -235,6 +235,16 @@ test("a Cognito deployment with sign-up open sends Create an account to /signup 
   expect(url.searchParams.get("prompt")).toBeNull();
 });
 
+test("the appearance chosen on the sign-in page goes to Keycloak as ls_theme", async () => {
+  localStorage.setItem("locksmith-appearance", "light");
+  try {
+    expect((await roundTrip(mk(), "email")).searchParams.get("ls_theme")).toBe("light");
+  } finally {
+    localStorage.removeItem("locksmith-appearance");
+  }
+  expect((await roundTrip(mk(), "email")).searchParams.get("ls_theme")).toBe("system");
+});
+
 test("an invite link survives sign-up: after the callback the invite path is back", async () => {
   window.history.replaceState(null, "", "/#/invite/tok123");
   const auth = mk();
