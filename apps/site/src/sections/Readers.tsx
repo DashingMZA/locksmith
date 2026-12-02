@@ -7,8 +7,16 @@ export function Readers() {
   return (
     <section id="security" aria-labelledby="security-h">
       <div className="wrap">
-        <div className="head">
+        <div className="head head-row">
           <h2 id="security-h">{READERS.title}</h2>
+          {/* Ferris, the Rust crab (CC0, rustacean.net): everything that touches a plaintext secret is Rust. */}
+          <p className="rust">
+            <img src="/rust/ferris.svg" alt="" width={60} height={40} />
+            <span>
+              <strong>{READERS.rust.name}</strong>
+              {READERS.rust.text}
+            </span>
+          </p>
         </div>
         <ul className="readers" aria-label="Who can read a stored secret value">
           {READERS.rows.map((r) => (

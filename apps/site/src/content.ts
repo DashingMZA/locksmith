@@ -162,6 +162,11 @@ export const SECRETS = {
 /** Who can read a stored secret value. */
 export const READERS = {
   title: "Who can read your secrets",
+  /** AGENTS.md: anything that touches plaintext secrets, keys or proxies is Rust, secrets in zeroizing types. */
+  rust: {
+    name: "Built with Rust",
+    text: "for performance and security",
+  },
   rows: [
     { who: "An agent", can: false, text: "Never. It gets the result of using the secret." },
     { who: "Our API and database", can: false, text: "Never. They hold ciphertext and cannot unwrap the key." },
