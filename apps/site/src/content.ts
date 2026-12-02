@@ -190,6 +190,8 @@ export const MCP = {
   title: "One MCP server, every agent scoped",
   lead: "Every agent connects to the same Locksmith MCP server. What it may reach is set once, in Locksmith, and every tool call is checked against it.",
   /** Over the steps of the picture: what is asked, and the switch that lets it. */
+  /** Under the vault in the picture: the one server every agent connects to. */
+  hub: "Smith MCP",
   asks: "The agent asks for",
   policy: "Dana's policy allows it",
   /** Names the list of tools in the picture for a screen reader. */
