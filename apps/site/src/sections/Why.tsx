@@ -6,7 +6,7 @@ import { WHY } from "../content";
 
 // Made up for the picture, like the other names in them.
 const PEOPLE = [
-  { who: "Dana", agent: "Claude Code", where: "payments-api", scopes: ["run", "http"] },
+  { who: "Dana", agent: "Claude Code", where: "payments", scopes: ["http"] },
   { who: "Omer", agent: "Cursor", where: "web", scopes: ["git"] },
   { who: "Maya", agent: "Codex", where: "billing", scopes: ["db"] },
 ] as const;
@@ -25,7 +25,7 @@ function Picture({ at }: { at: number }) {
     );
   if (at === 1)
     return (
-      <div className="prod-console">
+      <div className="prod-console why-people">
         {PEOPLE.map((p) => (
           <p key={p.who} className="prod-row">
             <span className="agent-name">

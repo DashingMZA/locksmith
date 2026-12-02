@@ -68,6 +68,17 @@
   .mcp-calls code { font-family: var(--font-mono); overflow-wrap: anywhere; }
   .mcp-calls code + code { color: var(--ink-soft); }
   .mcp-calls li[data-no] code + code { color: var(--destructive-text); }
+  /* Why: the pictures sit centred in frames of one height, and the people list keeps each person on one line. */
+  #why .tier-picture { display: grid; align-content: center; min-height: 200px; }
+  .why-people .prod-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 46px; padding-block: 8px; }
+  .why-people .prod-row:first-child { border-top: 0; }
+  .why-people .agent-name { min-width: 0; white-space: nowrap; }
+  .why-people .agent-name .tier-dim { overflow: hidden; text-overflow: ellipsis; }
+  .why-people .chips { flex-wrap: nowrap; padding-top: 0; }
+  @media (min-width: 1200px) {
+    #why > .wrap { display: flex; flex-direction: column; min-height: calc(100svh - var(--padt) - var(--padb)); }
+    #why .tiers { margin-block: auto; }
+  }
   .open-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .more { margin-top: 32px; }
   .head p { max-width: 62ch; margin-top: 12px; font-size: 18px; line-height: 28px; color: var(--ink-soft); text-wrap: pretty; }
