@@ -217,7 +217,7 @@ export const PLATFORM = {
 type PhaseState = "Done" | "In progress" | "Planned";
 
 export const OPEN = {
-  title: "Built with AI, for AI, in the open",
+  title: "Built with AI, for AI",
   // How the repository is built: coding agents write much of it, in the open (see its pull requests).
   lead: "Coding agents help write Locksmith every day, in this open repository, so we meet the problem it solves first.",
   items: [
