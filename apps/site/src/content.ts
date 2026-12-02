@@ -11,8 +11,7 @@ export const REPO = "https://github.com/locksmith-hq/locksmith";
 export const ACTION = "Join the waiting list";
 
 export const HERO = {
-  status: "In the process of development",
-  title: "Secrets management, built for AI agents",
+  title: "Secret management, built for AI agents",
   // The count is the agent plugins in integrations/.
   lead: "One console for every secret, from one developer to a whole organization. Agents push to Git, call APIs and use AWS, and the key never leaves Locksmith. Open source, with plugins for 9 coding agents.",
   note: "One email when Locksmith opens. Nothing else.",
@@ -73,7 +72,7 @@ export const WHY = {
 } as const;
 
 export const LEAK = {
-  title: "The same call, without the key",
+  title: "The same agent call, without the key",
   lead: "Developers stop keeping secrets in .env. The agent's machine holds a session token; the real key stays in Locksmith, where the agent can never read it.",
   without: {
     name: "Without Locksmith",
@@ -190,6 +189,11 @@ export const WAYS = {
 export const MCP = {
   title: "One MCP server, every agent scoped",
   lead: "Every agent connects to the same Locksmith MCP server. What it may reach is set once, in Locksmith, and every tool call is checked against it.",
+  /** Over the steps of the picture: what is asked, and the switch that lets it. */
+  asks: "The agent asks for",
+  policy: "Dana's policy allows it",
+  /** Names the list of tools in the picture for a screen reader. */
+  tools: "Tools reached through Locksmith: pick one",
   items: [
     {
       name: "The same tools for every agent",
@@ -214,6 +218,8 @@ export const SECRETS = {
     { name: "Projects and environments", text: "Secrets are kept per project and environment, with their history." },
   ],
   next: "Rotation and sync to where your apps run are planned.",
+  /** Under the list: its values answer a press. */
+  hint: "Press a value to try reading it. Locksmith holds only its ciphertext.",
 } as const;
 
 /** Who can read a stored secret value. */
@@ -242,7 +248,7 @@ export const PLATFORM = {
   title: "One console for every secret, at every size",
   tiers: [
     {
-      name: "For you",
+      name: "Secrets for you",
       text: "A personal workspace for your own projects, and a CLI that runs your code with its secrets.",
       items: [
         { name: "smith run hands secrets to one process, never to disk" },
@@ -251,7 +257,7 @@ export const PLATFORM = {
       ],
     },
     {
-      name: "For your team",
+      name: "Secrets for your team",
       text: "Invite people, give each a role, and keep every project's environments in one place.",
       items: [
         { name: "Owners, admins and members" },
@@ -260,7 +266,7 @@ export const PLATFORM = {
       ],
     },
     {
-      name: "For your organization",
+      name: "Secrets for your organization",
       text: "An organization workspace with an activity trail of who did what, with which secret.",
       items: [
         { name: "An activity trail for people and agents" },
@@ -277,6 +283,8 @@ export const PLATFORM = {
  */
 export const PRODUCTS = {
   title: "Everything that comes with Locksmith",
+  /** The last line of the menu, and the way back from a product's own page. */
+  all: "All products",
   items: [
     {
       id: "console",
@@ -411,6 +419,8 @@ export const QUESTIONS = {
     {
       q: "Which agents does it work with?",
       a: "Claude Code, Cursor, Codex, Gemini CLI, GitHub Copilot, Windsurf, Cline, OpenCode and Kiro.",
+      /** The answer ends with the agents' own marks. */
+      agents: true,
     },
     {
       q: "Can a billing problem lock me out of Locksmith?",
@@ -426,4 +436,144 @@ export const QUESTIONS = {
 export const CLOSE = {
   title: "Let agents act. Keep the key.",
   lead: "Leave an email and get one message when the hosted service is ready to try.",
+  /** How to start: free, on your own servers or in the cloud. The track in OPEN says how far each is. */
+  ways: [
+    { name: "Free to start", text: "The core is free and open source, with no caps." },
+    {
+      name: "On your own servers",
+      text: "Run it yourself from the open repository. One-command self-hosting is in progress.",
+    },
+    {
+      name: "Or in the cloud",
+      text: "The hosted service is not open yet. The waiting list gets one email when it is.",
+    },
+  ],
+} as const;
+
+/**
+ * What the page of each product says beyond its tile. Every line comes from the repository: the smith commands
+ * from crates/smith-cli/src/main.rs, the action from integrations/github-action/action.yml, the SDK from
+ * packages/sdk/README.md, the plugins from integrations/README.md, the rest from the home page above.
+ */
+export const PRODUCT_PAGES = {
+  more: "Other products",
+  points: {
+    console: SECRETS.items,
+    desktop: [
+      { name: "What each agent did", text: "Every agent session, what it did and which key it used, on one screen." },
+      { name: "One press stops it", text: "Revoking a session takes effect at once." },
+      { name: "macOS and Linux", text: "A desktop app, built with Tauri." },
+    ],
+    cli: [
+      {
+        name: "Run with secrets",
+        text: "smith run puts the project's secrets in one command's environment and redacts its output.",
+      },
+      {
+        name: "Scan before a commit",
+        text: "smith scan finds vault secrets and well-known key formats. It prints names, never values.",
+      },
+      {
+        name: "Set up a project",
+        text: "smith init writes the binding, imports .env, and adds the pre-commit scanner and the agent hooks.",
+      },
+    ],
+    gateway: [
+      { name: WAYS.items[0].name, text: WAYS.items[0].text },
+      { name: "What it can read", text: READERS.rows[3].text },
+      { name: "Opaque tokens", text: "The app holds an lsk_ token, and Locksmith attaches the real key." },
+    ],
+    mcp: MCP.items,
+    plugins: [
+      {
+        name: "Nine coding agents",
+        text: "Claude Code, Cursor, Codex, Gemini CLI, GitHub Copilot, Windsurf, Cline, OpenCode and Kiro.",
+      },
+      {
+        name: "No security logic",
+        text: "A plugin calls smith hook or the MCP server. Every decision about a secret stays in Rust.",
+      },
+      {
+        name: "One source",
+        text: "Every hook and MCP file is generated from one list, and a test fails if one drifts.",
+      },
+    ],
+    action: [
+      { name: "Its own identity", text: "The job logs in with its GitHub OIDC identity. There is no stored secret." },
+      { name: "A 15-minute token", text: "The action keeps a short-lived agent token for the smith steps after it." },
+      {
+        name: "Pinned",
+        text: "The smith version is an input with no default, so a workflow names the release it runs.",
+      },
+    ],
+    sdk: [
+      { name: "Generated", text: "Built from the control plane's OpenAPI document, on openapi-fetch." },
+      { name: "Fresh tokens", text: "token can be a function read on every request, so a renewed token is used." },
+      { name: "Quiet", text: "It never logs or stores a token or a response body." },
+    ],
+  },
+  cli: {
+    title: "What smith does in a terminal",
+    commands: [
+      {
+        cmd: "smith init",
+        text: "Set up this project: binding, .env import, .gitignore, pre-commit scanner, agent hooks.",
+      },
+      {
+        cmd: "smith run -- npm start",
+        text: "Run a command with project secrets injected into its environment. Output is redacted.",
+      },
+      {
+        cmd: "smith scan --staged",
+        text: "Scan files for vault secrets and well-known key formats. Names only, never values.",
+      },
+      { cmd: "smith git", text: "Route Git for private hosts through Locksmith, so agents never hold a Git token." },
+      { cmd: "smith db", text: "Password-less local endpoints for the project's databases, inside a session." },
+      { cmd: "smith aws", text: "Short-lived STS credentials for the AWS CLI, issued by the gateway." },
+      { cmd: "smith audit", text: "Inspect the tamper-evident audit ledger." },
+      { cmd: "smith revoke", text: "Revoke a session, or all of them. Effective immediately." },
+    ],
+  },
+  plugins: { title: "One setup for nine coding agents" },
+  action: {
+    title: "A CI job that signs in as itself",
+    file: ".github/workflows/deploy.yml",
+    code: [
+      "permissions:",
+      "  id-token: write",
+      "steps:",
+      "  - uses: locksmith-hq/locksmith/integrations/github-action@<sha>",
+      "    with:",
+      "      policy: lsw_…",
+      "      control-plane-url: https://hub.example.com",
+      "      gateway-url: https://gateway.example.com",
+      "      smith-version: 0.1.0",
+      "  - run: smith grants",
+    ],
+    list: [
+      { name: "policy", text: "The workload identity policy handle. It is not a secret." },
+      { name: "control-plane-url", text: "The control plane the job logs in to." },
+      { name: "gateway-url", text: "The gateway that relays the job's calls." },
+      { name: "smith-version", text: "The release of smith to install. Pin it." },
+    ],
+  },
+  sdk: {
+    title: "The control plane, typed",
+    file: "agents.ts",
+    code: [
+      'import { createLocksmith, unwrap } from "@locksmith/sdk";',
+      "",
+      "const ls = createLocksmith({",
+      '  baseUrl: "https://hub.example.com",',
+      "  token: () => getToken(),",
+      "});",
+      "",
+      'const agents = unwrap(await ls.GET("/v1/agents"));',
+    ],
+    list: [
+      { name: "unwrap", text: "Returns the data, or throws a LocksmithError with the RFC 9457 problem fields." },
+      { name: "paginate", text: "Walks a list page by page with its cursor." },
+      { name: "Apache-2.0", text: "The licence of the SDK." },
+    ],
+  },
 } as const;

@@ -1,6 +1,7 @@
 // Dark or light. The page opens dark, the way a terminal does; a visitor who picks light keeps it, under the
 // same key as the console.
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Moon, Sun } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 
@@ -29,13 +30,29 @@ export function AppearanceToggle({ className }: { className?: string }) {
     }
     document.documentElement.dataset.theme = pref;
   }, [pref]);
+  // The new theme spreads as a circle from where the toggle was pressed (site.css), where the browser can.
+  const from = useRef<[number, number] | null>(null);
+  const pick = (next: Appearance) => {
+    const root = document.documentElement;
+    if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return setPref(next);
+    const [x, y] = from.current ?? [innerWidth - 96, 36];
+    root.style.setProperty("--wipe-x", `${x}px`);
+    root.style.setProperty("--wipe-y", `${y}px`);
+    root.dataset.wipe = "";
+    document
+      .startViewTransition(() => flushSync(() => setPref(next)))
+      .finished.catch(() => {})
+      .finally(() => delete root.dataset.wipe);
+  };
   return (
     <ToggleGroup
       type="single"
       size="sm"
       variant="outline"
       value={pref}
-      onValueChange={(v) => v && setPref(v as Appearance)}
+      onValueChange={(v) => v && pick(v as Appearance)}
+      onPointerDown={(e) => (from.current = [e.clientX, e.clientY])}
+      onKeyDown={() => (from.current = null)}
       aria-label="Appearance"
       className={className}
     >

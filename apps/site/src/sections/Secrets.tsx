@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { Lock } from "lucide-react";
+import { useReducedMotion } from "motion/react";
 import { Pill } from "@locksmith-hq/ui/pill";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { SECRETS } from "../content";
@@ -11,6 +13,46 @@ const ROWS = [
   ["AWS_DEPLOY_ROLE", 3, "5 days ago"],
   ["SENTRY_DSN", 1, "2 months ago"],
 ] as const;
+
+const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const cipher = () => Array.from({ length: 16 }, () => GLYPHS[Math.floor(Math.random() * GLYPHS.length)]).join("");
+
+// One sealed value. A press tries to read it: ciphertext runs through the cell for a moment, since that is all
+// Locksmith holds, and the cell locks again.
+function Sealed({ name }: { name: string }) {
+  const still = useReducedMotion();
+  const [text, setText] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
+  const trying = text !== null;
+  useEffect(() => {
+    if (!trying) return;
+    const run = still ? undefined : setInterval(() => setText(cipher()), 70);
+    const end = setTimeout(() => {
+      setText(null);
+      setTried(true);
+    }, 1100);
+    return () => {
+      clearInterval(run);
+      clearTimeout(end);
+    };
+  }, [trying, still]);
+  return (
+    <button
+      type="button"
+      className="sealed"
+      data-trying={trying || undefined}
+      data-tried={tried || undefined}
+      aria-label={`Try to read ${name}`}
+      onClick={() => {
+        setTried(false);
+        setText(cipher());
+      }}
+    >
+      <Lock />
+      <span aria-live="polite">{trying ? <code>{text}</code> : tried ? "Still sealed" : "Sealed"}</span>
+    </button>
+  );
+}
 
 // Secrets management: the console's list of one environment across the full width, with what is built in a row
 // above it. The list shows names and versions; the values are sealed, here as in the product.
@@ -30,12 +72,12 @@ export function Secrets() {
           ))}
         </dl>
         <div className="panel sheet" data-ui>
-          <p className="sheet-head">
+          <div className="sheet-head">
             <span>
               <code>payments-api</code> / <code>production</code>
             </span>
             <Pill>{ROWS.length} secrets</Pill>
-          </p>
+          </div>
           <Table>
             <TableHeader>
               <TableRow>
@@ -53,17 +95,16 @@ export function Secrets() {
                   </TableCell>
                   <TableCell>v{version}</TableCell>
                   <TableCell>
-                    <span className="sealed">
-                      <Lock />
-                      Sealed
-                    </span>
+                    <Sealed name={name} />
                   </TableCell>
                   <TableCell className="max-sm:hidden">{changed}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-          <p className="sheet-foot">{SECRETS.next}</p>
+          <div className="sheet-foot">
+            {SECRETS.hint} {SECRETS.next}
+          </div>
         </div>
       </div>
     </section>
