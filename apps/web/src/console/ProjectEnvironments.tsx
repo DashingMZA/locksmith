@@ -9,12 +9,12 @@ import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
 import * as seed from "./data";
 import { write } from "./live";
-import { EnvMenu } from "./EnvMenu";
-import { Head, Switch } from "./kit";
+import { RowMenu } from "./RowMenu";
+import { Head, Switch, warn } from "./kit";
 
 const without = (xs: string[], x: string) => xs.filter((v) => v !== x);
 
-export function ProjectEnvironments({ p, say }: { p: seed.Project; say: (note: string) => void }) {
+export function ProjectEnvironments({ p }: { p: seed.Project }) {
   const [, redraw] = useState(0);
   const [gone, setGone] = useState<string | null>(null);
   const [copying, setCopying] = useState<string | null>(null);
@@ -47,7 +47,7 @@ export function ProjectEnvironments({ p, say }: { p: seed.Project; say: (note: s
           if (seed.defaults.envs.includes(e)) p.removed = [...p.removed, e];
           setGone(null);
         }),
-      say,
+      warn,
     );
   const add = () => {
     const v = draft
@@ -62,7 +62,7 @@ export function ProjectEnvironments({ p, say }: { p: seed.Project; say: (note: s
             p.own = [...p.own, v];
             p.removed = without(p.removed, v); // a name the organization has, added again, is a new copy
           }),
-        say,
+        warn,
       );
     setDraft("");
   };
@@ -96,8 +96,8 @@ export function ProjectEnvironments({ p, say }: { p: seed.Project; say: (note: s
                     onChange={() => (status === "inherited" ? setCopying(e) : setBack(e))}
                   />
                 )}
-                <EnvMenu
-                  env={e}
+                <RowMenu
+                  name={e}
                   actions={[
                     { label: "Open page", run: () => (location.hash = `#/environments/${encodeURIComponent(e)}`) },
                     ...(status === "inherited" ? [{ label: "Stop inheriting", run: () => setCopying(e) }] : []),

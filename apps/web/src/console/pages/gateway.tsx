@@ -25,6 +25,7 @@ import {
   type PageProps,
   type Pages,
   SectionHead,
+  warn,
 } from "../kit";
 import {
   EXPIRY,
@@ -500,7 +501,7 @@ function Grants({ say }: PageProps) {
         );
         done();
       },
-      say,
+      warn,
     );
   };
   const revoke = (r: GrantRow) =>
@@ -556,7 +557,7 @@ function Grants({ say }: PageProps) {
         setNotice(null);
         say(`${addAgent} can now use ${s.name} through the gateway`);
       },
-      say,
+      warn,
     );
   };
   const defaultExpiry = Math.max(

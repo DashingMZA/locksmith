@@ -2,7 +2,7 @@
 // the name, how people sign in, getting data out, and deleting the workspace.
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Card } from "@locksmith-hq/ui/card";
-import { Switch } from "./kit";
+import { Switch, warn } from "./kit";
 import { Button } from "@locksmith-hq/ui/button";
 import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
@@ -99,7 +99,7 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
             ws.name = s.name.trim() || ws.name;
             say("Settings saved");
           },
-          say,
+          warn,
         );
       }}
     >
@@ -230,7 +230,7 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
               write(
                 (r) => r.deleteOrg(),
                 () => {}, // on sample data there is nothing to delete
-                say,
+                warn,
               )
             }
           >

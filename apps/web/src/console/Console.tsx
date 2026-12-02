@@ -22,7 +22,9 @@ import { Fragment, useContext, useEffect, useState } from "react";
 import { Bell, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "@locksmith-hq/ui/sonner";
-import { Icon, Logo, SectionHead, TabBusy, TabLoader, type IconName } from "./kit";
+import { Spinner } from "@locksmith-hq/ui/spinner";
+import { RowMenu } from "./RowMenu";
+import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn, type IconName } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
@@ -827,7 +829,7 @@ export function Console() {
                 tab === "agents" ? (
                   <Agents db={db} />
                 ) : tab === "activity" ? (
-                  <Activity say={say} />
+                  <Activity />
                 ) : tab === "sessions" ? (
                   <Overview db={db} />
                 ) : (
@@ -872,7 +874,7 @@ export function Console() {
               ) : page === "sm" ? (
                 <Soon id="secrets" tab={route[1]} space="secrets-lobby" sub={route[2]} say={say} />
               ) : page === "members" ? (
-                <Members acl={acl} tab={route[1]} say={say} />
+                <Members acl={acl} tab={route[1]} />
               ) : page === "account" ? (
                 <Account appearance={appearance} setAppearance={setAppearance} />
               ) : page === "app" ? (
@@ -903,7 +905,7 @@ export function Console() {
                           setPlanOf((x) => [...x, "Free"]);
                           setAt(seed.workspaces.length - 1);
                         },
-                        say,
+                        warn,
                       )
                     }
                   />
@@ -1355,7 +1357,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
   );
 }
 
-function Members({ acl, tab, say }: { acl: Acl; tab?: string; say: (note: string) => void }) {
+function Members({ acl, tab }: { acl: Acl; tab?: string }) {
   const at = tab === "groups" || tab === "roles" ? tab : "users";
   const roles = seed.roles;
   const [users, setUsers] = useState(() => seed.members.map((m, i) => ({ ...m, i, invited: m.invited ?? false })));
@@ -1388,7 +1390,7 @@ function Members({ acl, tab, say }: { acl: Acl; tab?: string; say: (note: string
         setInviting(false);
         setLink(token ? { email, url: `${location.origin}${location.pathname}#/invite/${token}` } : null);
       },
-      say,
+      warn,
     );
   };
   return (
@@ -1545,7 +1547,7 @@ function Members({ acl, tab, say }: { acl: Acl; tab?: string; say: (note: string
                                   ? r.unsupported("Changing the role of a pending invite")
                                   : r.setRole(u.email, e),
                               () => setUsers((us) => us.map((x) => (x === u ? { ...x, role: e } : x))),
-                              say,
+                              warn,
                             )
                           }
                         >
@@ -1596,7 +1598,7 @@ function Members({ acl, tab, say }: { acl: Acl; tab?: string; say: (note: string
                             write(
                               (r) => (u.invited ? r.cancelInvite(u.email) : r.removeMember(u.email)),
                               () => setUsers((us) => us.filter((x) => x !== u)),
-                              say,
+                              warn,
                             )
                           }
                         >
@@ -2042,7 +2044,7 @@ const LOG_KIND = {
 } as const;
 
 /** The gateway's activity, newest first. With a control plane, older pages load on request. */
-function Activity({ say }: { say: (note: string) => void }) {
+function Activity() {
   const [, redraw] = useState(0);
   return (
     <section>
@@ -2058,7 +2060,7 @@ function Activity({ say }: { say: (note: string) => void }) {
             write(
               (r) => r.olderEvents(),
               () => redraw((n) => n + 1),
-              say,
+              warn,
             )
           }
         >
@@ -2369,7 +2371,7 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
                             db.setSecrets((ss) =>
                               ss.map((x) => (x.id === s.id ? { ...x, grants: x.grants.filter((y) => y !== g) } : x)),
                             ),
-                          db.say,
+                          warn,
                         )
                       }
                     >
@@ -2397,7 +2399,7 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
         p.description = description;
         db.say(`Saved the description of ${p.id}`);
       },
-      db.say,
+      warn,
     );
   };
   const remove = () =>
@@ -2409,7 +2411,7 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
         db.say(`Deleted ${p.id}`);
         location.hash = "#/secrets";
       },
-      db.say,
+      warn,
     );
   return (
     <section>
@@ -2488,7 +2490,7 @@ function Projects({
         seed.projects.push(Object.assign(seed.newProject(id), envs ? { own: envs } : {}));
         setNaming(false);
       },
-      db.say,
+      warn,
     );
   };
   return (
@@ -2590,7 +2592,10 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   const p = seed.projects.find((x) => x.id === id);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  // What the row's menu asked the open detail to start with; `n` remounts it when the same row is picked again.
+  const [start, setStart] = useState<{ step?: DetailStep; n: number }>({ n: 0 });
   const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
   const role = acl.roleIn(id);
   if (!p || !role)
     return (
@@ -2605,7 +2610,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       />
     );
   if (tab === "members") return <ProjectMembers acl={acl} id={id} />;
-  if (tab === "environments") return <ProjectEnvironments p={p} say={db.say} />;
+  if (tab === "environments") return <ProjectEnvironments p={p} />;
   if (tab && !["secrets", "access", "activity", "settings"].includes(tab))
     return <Soon id="secrets" tab={tab} project={id} sub={envParam} say={db.say} />;
   if (tab === "access") return <ProjectAccess db={db} id={id} />;
@@ -2637,9 +2642,15 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   );
   const patch = (sid: string, f: (s: Secret) => Secret) =>
     db.setSecrets((ss) => ss.map((s) => (s.id === sid ? f(s) : s)));
+  // Opens a row on a step its menu picked; with no step, a click toggles the row.
+  const show = (sid: string, step?: DetailStep) => {
+    setStart((x) => ({ step, n: x.n + 1 }));
+    setOpen(step || open !== sid ? sid : null);
+  };
 
   const add = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (saving) return;
     const form = e.currentTarget;
     const data = new FormData(form);
     const name = String(data.get("name"))
@@ -2647,9 +2658,20 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       .toUpperCase()
       .replace(/[^A-Z0-9_]/g, "_");
     // The value is read once, sent once, and the field is cleared now: the console never keeps what was typed.
-    const value = String(data.get("value") ?? "");
-    form.reset();
+    // The name stays, so a failed save only needs the value pasted again.
+    const field = form.elements.namedItem("value") as HTMLInputElement;
+    const value = field.value;
+    field.value = "";
     if (!name || !value) return;
+    if (db.secrets.some((s) => s.project === id && s.env === env && s.name === name)) {
+      toast.error(`${name} already exists in ${env}`, {
+        description: "Open it and add a new version to change its value.",
+      });
+      return;
+    }
+    // Sealing loads WebAssembly and the API may be waking up: say so at once, then turn the same toast into the result.
+    setSaving(true);
+    const busy = toast.loading(`Encrypting and saving ${name}…`);
     write(
       (r) => r.addSecret(id, env, name, value),
       (newId) => {
@@ -2666,10 +2688,18 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
           },
           ...ss,
         ]);
-        db.say(`Saved ${name}`);
+        toast.success(`Saved ${name}`, {
+          id: busy,
+          description: `Encrypted in ${env}. Grant an agent access from its row.`,
+        });
+        setSaving(false);
         setAdding(false);
       },
-      db.say,
+      (m) => {
+        toast.error(`${name} was not saved`, { id: busy, description: m });
+        setSaving(false);
+        field.focus();
+      },
     );
   };
 
@@ -2710,7 +2740,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
 
       {adding && (
         <Card variant="panel" className="panel form mb-4">
-          <form className="contents" onSubmit={add} aria-label="Add secret">
+          <form className="contents" onSubmit={add} aria-label="Add secret" aria-busy={saving}>
             <h2>Add a secret to {env}</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
@@ -2718,6 +2748,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                 <Input
                   name="name"
                   required
+                  readOnly={saving}
                   autoFocus
                   placeholder="STRIPE_SECRET_KEY"
                   autoComplete="off"
@@ -2726,10 +2757,26 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
               </Label>
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
                 Value
-                <Input name="value" type="password" required autoComplete="off" placeholder="Paste the value" />
+                <Input
+                  name="value"
+                  type="password"
+                  required
+                  readOnly={saving}
+                  autoComplete="off"
+                  placeholder="Paste the value"
+                />
               </Label>
-              <Button type="submit">Save secret</Button>
-              <Button variant="ghost" type="button" style={{ justifySelf: "start" }} onClick={() => setAdding(false)}>
+              <Button type="submit" disabled={saving}>
+                {saving && <Spinner />}
+                {saving ? "Saving…" : "Save secret"}
+              </Button>
+              <Button
+                variant="ghost"
+                type="button"
+                style={{ justifySelf: "start" }}
+                disabled={saving}
+                onClick={() => setAdding(false)}
+              >
                 Cancel
               </Button>
             </div>
@@ -2759,6 +2806,9 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                 <TableHead>Updated</TableHead>
                 <TableHead>Agents with access</TableHead>
                 <TableHead>Last used</TableHead>
+                <TableHead className="w-12">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -2771,7 +2821,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                         type="button"
                         className="cell-btn"
                         aria-expanded={open === s.id}
-                        onClick={() => setOpen(open === s.id ? null : s.id)}
+                        onClick={() => show(s.id)}
                       >
                         <Icon name="arrow" />
                         {s.name}
@@ -2789,11 +2839,26 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                     <TableCell className={s.lastUsed === null ? "text-muted-foreground" : undefined}>
                       {ago(s.lastUsed)}
                     </TableCell>
+                    <TableCell className="text-right">
+                      <RowMenu
+                        name={s.name}
+                        actions={[
+                          { label: open === s.id ? "Hide details" : "Details", run: () => show(s.id) },
+                          ...(role === "Viewer"
+                            ? []
+                            : [
+                                { label: "Grant access", run: () => show(s.id, "grant") },
+                                { label: "New version", run: () => show(s.id, "rotate") },
+                                { label: "Delete", run: () => show(s.id, "delete"), danger: true },
+                              ]),
+                        ]}
+                      />
+                    </TableCell>
                   </TableRow>
                   {open === s.id && (
                     <TableRow className="detail">
-                      <TableCell colSpan={5}>
-                        <SecretDetail s={s} db={db} patch={(f) => patch(s.id, f)} />
+                      <TableCell colSpan={6}>
+                        <SecretDetail key={start.n} s={s} db={db} start={start.step} patch={(f) => patch(s.id, f)} />
                       </TableCell>
                     </TableRow>
                   )}
@@ -2807,9 +2872,21 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   );
 }
 
-function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secret) => Secret) => void }) {
-  const [rotating, setRotating] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+type DetailStep = "grant" | "rotate" | "delete";
+
+function SecretDetail({
+  s,
+  db,
+  start,
+  patch,
+}: {
+  s: Secret;
+  db: Db;
+  start?: DetailStep;
+  patch: (f: (s: Secret) => Secret) => void;
+}) {
+  const [rotating, setRotating] = useState(start === "rotate");
+  const [deleting, setDeleting] = useState(start === "delete");
   const [confirmName, setConfirmName] = useState("");
   const free = db.agents.filter((a) => !s.grants.some((g) => g.agent === a.name));
   const grant = (e: React.FormEvent<HTMLFormElement>) => {
@@ -2824,7 +2901,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
         patch((x) => ({ ...x, grants: [...x.grants, { agent, expires }] }));
         db.say(`Granted ${agent} access to ${s.name}`);
       },
-      db.say,
+      warn,
     );
   };
   return (
@@ -2856,7 +2933,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
                       patch((x) => ({ ...x, grants: x.grants.filter((y) => y !== g) }));
                       db.say(`Revoked ${g.agent} from ${s.name}`);
                     },
-                    db.say,
+                    warn,
                   )
                 }
               >
@@ -2867,7 +2944,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
         </ul>
         {free.length > 0 && (
           <form className="flex flex-wrap items-center gap-2" onSubmit={grant}>
-            <Dropdown name="agent" aria-label="Agent">
+            <Dropdown name="agent" aria-label="Agent" autoFocus={start === "grant"}>
               {free.map((a) => (
                 <Option key={a.name}>{a.name}</Option>
               ))}
@@ -2914,7 +2991,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
                   db.say(`${s.name} is now v${next}`);
                   setRotating(false);
                 },
-                db.say,
+                warn,
               );
             }}
           >
@@ -2955,7 +3032,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
                 },
                 (m) => {
                   setDeleting(false);
-                  db.say(m);
+                  warn(m);
                 },
               );
             }}
@@ -3033,7 +3110,7 @@ function Agents({ db }: { db: Db }) {
         setOnce(name);
         setAdding(false);
       },
-      db.say,
+      warn,
     );
   };
   const grantsOf = (name: string) => db.secrets.filter((s) => s.grants.some((g) => g.agent === name));
@@ -3167,7 +3244,7 @@ function Agents({ db }: { db: Db }) {
                                           : x,
                                       ),
                                     ),
-                                  db.say,
+                                  warn,
                                 )
                               }
                             >
@@ -3191,7 +3268,7 @@ function Agents({ db }: { db: Db }) {
                             setEnroll(secret ?? null);
                             setOnce(a.name);
                           },
-                          db.say,
+                          warn,
                         )
                       }
                     >
@@ -3210,7 +3287,7 @@ function Agents({ db }: { db: Db }) {
                             db.setAgents((as) => as.filter((x) => x !== a));
                             db.say(`Removed ${a.name}`);
                           },
-                          db.say,
+                          warn,
                         )
                       }
                     >
