@@ -32,6 +32,9 @@ export type VerifyEnrollmentSecretRequest = S["VerifyEnrollmentSecretRequest"];
 export type EnrollmentSecretVerdict = S["EnrollmentSecretVerdict"];
 export type MintedInviteToken = S["MintedInviteToken"];
 export type HashedInviteToken = S["HashedInviteToken"];
+export type ProvisionSealKeyRequest = S["ProvisionSealKeyRequest"];
+export type ProvisionSealKeyResponse = S["ProvisionSealKeyResponse"];
+export type SealVerifyingKey = S["SealVerifyingKey"];
 export type Problem = S["Problem"];
 
 export type CoreRawClient = Client<paths>;
@@ -83,6 +86,13 @@ export function createCoreClient(opts: CoreClientOptions) {
     getAgentTokenJwks: async () => unwrap(await raw.GET("/v1/agent-tokens/jwks")),
     wrapDek: async (body: WrapDekRequest) => unwrap(await raw.POST("/v1/deks/wrap", { body })),
     unwrapDek: async (body: UnwrapDekRequest) => unwrap(await raw.POST("/v1/deks/unwrap", { body })),
+    /**
+     * A new environment seal key (t7): public key, KMS-wrapped private key and the core's signature. Store it as
+     * returned; the private key is never in the answer unwrapped.
+     */
+    provisionSealKey: async (body: ProvisionSealKeyRequest) => unwrap(await raw.POST("/v1/seal-keys/provision", { body })),
+    /** The Ed25519 public key that verifies seal-key signatures (public only). */
+    getSealVerifyingKey: async () => unwrap(await raw.GET("/v1/seal-keys/verifying-key")),
     /** The returned `enrollment_secret` is shown to the human once; store only `enrollment_hash`. */
     generateEnrollmentSecret: async (body: GenerateEnrollmentSecretRequest) =>
       unwrap(await raw.POST("/v1/enrollment-secrets/generate", { body })),

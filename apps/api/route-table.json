@@ -330,6 +330,16 @@
       "method": "POST",
       "path": "/v1/workload-tokens",
       "owner": "rust"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/{project_id}/environments/{environment_id}/seal-key",
+      "owner": "nest"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions",
+      "owner": "nest"
     }
   ]
 }

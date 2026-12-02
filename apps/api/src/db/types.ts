@@ -144,6 +144,20 @@ export interface DeletedRows {
   table_name: string;
 }
 
+export interface EnvironmentSealKeys {
+  created_at: Generated<Timestamp>;
+  environment_id: string;
+  id: Generated<string>;
+  org_id: string;
+  project_id: string;
+  public_key: Buffer;
+  signature: Buffer;
+  signing_key_id: string;
+  status: Generated<string>;
+  wrap_key_id: string;
+  wrapped_private_key: Buffer;
+}
+
 export interface Environments {
   created_at: Generated<Timestamp>;
   description: Generated<string>;
@@ -392,6 +406,7 @@ export interface DB {
   audit_stream_destinations: AuditStreamDestinations;
   audit_verify_runs: AuditVerifyRuns;
   deleted_rows: DeletedRows;
+  environment_seal_keys: EnvironmentSealKeys;
   environments: Environments;
   gateway_audit: GatewayAudit;
   gateway_bindings: GatewayBindings;

@@ -264,6 +264,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/seal-keys/provision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate, wrap and sign an environment seal key
+         * @description t7: the core makes an X25519 key pair for one environment, wraps the private half with the KMS (binding org, environment, version 0, dek-wrap) and signs (org, environment, key id, public key) with its seal-signing key. The private key never leaves the core.
+         */
+        post: operations["provisionSealKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/seal-keys/verifying-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The public key that verifies seal-key signatures
+         * @description Pinned into client builds; a client checks a seal key against it before sealing a value.
+         */
+        get: operations["getSealVerifyingKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -527,6 +567,45 @@ export interface components {
              * @description Wrapped DEK blob (ciphertext), standard base64.
              */
             wrapped_dek: string;
+        };
+        ProvisionSealKeyRequest: {
+            /** Format: uuid */
+            org_id: string;
+            /** Format: uuid */
+            environment_id: string;
+        };
+        ProvisionSealKeyResponse: {
+            /**
+             * Format: uuid
+             * @description The seal key id (A0-7 header key_id).
+             */
+            key_id: string;
+            /**
+             * Format: byte
+             * @description X25519 public key, 32 bytes, base64.
+             */
+            public_key: string;
+            /**
+             * Format: byte
+             * @description The private key wrapped by the KMS (dek-wrap blob), base64. Never the key.
+             */
+            wrapped_private_key: string;
+            /** @description The KMS key the private key is wrapped under. */
+            wrap_key_id: string;
+            /**
+             * Format: byte
+             * @description Ed25519 over the seal-key message, 64 bytes, base64.
+             */
+            signature: string;
+            signing_key_id: string;
+        };
+        SealVerifyingKey: {
+            signing_key_id: string;
+            /**
+             * Format: byte
+             * @description Ed25519 public key, 32 bytes, base64.
+             */
+            verifying_key: string;
         };
     };
     responses: never;
@@ -1192,6 +1271,99 @@ export interface operations {
                 };
             };
             /** @description A dependency (database or KMS) is unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    provisionSealKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProvisionSealKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description `no-store` */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProvisionSealKeyResponse"];
+                };
+            };
+            /** @description Malformed or out-of-range input. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid caller credentials; nothing was done. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The KMS or the seal-signing key is unavailable or not configured; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSealVerifyingKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description `no-store` */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SealVerifyingKey"];
+                };
+            };
+            /** @description Missing or invalid caller credentials; nothing was done. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The seal-signing key is not configured. */
             503: {
                 headers: {
                     [name: string]: unknown;

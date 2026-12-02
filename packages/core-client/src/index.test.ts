@@ -21,10 +21,10 @@ describe("contract drift", () => {
   });
 
   const ops = Object.values(spec.paths).flatMap((p) => Object.values(p).map((o) => o.operationId));
-  it("has exactly the eight OC-9 G1 operations, the two B1-5 enrollment ones, the JWKS read and the two T6 invite ones", () => {
+  it("has exactly the eight OC-9 G1 operations, the two B1-5 enrollment ones, the JWKS read the two T6 invite ones and the two t7 seal-key ones", () => {
     expect([...ops].sort()).toEqual([
-      "appendAuditEvent", "generateEnrollmentSecret", "getAgentTokenJwks", "hashInviteToken", "mintAgentToken",
-      "mintInviteToken", "mintWorkloadToken", "signAuditCheckpoint", "unwrapDek", "verifyAgentToken", "verifyEnrollmentSecret",
+      "appendAuditEvent", "generateEnrollmentSecret", "getAgentTokenJwks", "getSealVerifyingKey", "hashInviteToken", "mintAgentToken",
+      "mintInviteToken", "mintWorkloadToken", "provisionSealKey", "signAuditCheckpoint", "unwrapDek", "verifyAgentToken", "verifyEnrollmentSecret",
       "verifyWorkloadToken", "wrapDek",
     ]);
   });

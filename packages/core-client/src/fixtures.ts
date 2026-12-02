@@ -3,7 +3,7 @@
 // token, key or secret value appears here.
 import type {
   AgentTokenVerdict, AppendAuditEventResponse, EnrollmentSecretVerdict, GeneratedEnrollmentSecret,
-  HashedInviteToken, JwkSet, MintedInviteToken, MintedToken, Problem, SignCheckpointResponse, UnwrapDekResponse, WorkloadTokenVerdict, WrapDekResponse,
+  HashedInviteToken, JwkSet, MintedInviteToken, MintedToken, Problem, ProvisionSealKeyResponse, SealVerifyingKey, SignCheckpointResponse, UnwrapDekResponse, WorkloadTokenVerdict, WrapDekResponse,
 } from "./index";
 
 export const fixtureIds = {
@@ -38,6 +38,19 @@ export const getAgentTokenJwks: JwkSet = {
   keys: [{ kty: "OKP", crv: "Ed25519", x: "A".repeat(43), kid: "fixture-kid", alg: "EdDSA", use: "sig" }],
 };
 export const wrapDek: WrapDekResponse = { wrapped_dek: "Zml4dHVyZS13cmFwcGVkLWRlaw==", key_id: "gateway:v1", dek_handle: "fixture_dek_handle_0000000" };
+// Fake: right lengths (32-byte public key, 64-byte signature), all zero bytes, so nothing verifies against it.
+export const provisionSealKey: ProvisionSealKeyResponse = {
+  key_id: "00000000-0000-4000-8000-0000000000aa",
+  public_key: "A".repeat(43) + "=",
+  wrapped_private_key: "Zml4dHVyZS13cmFwcGVkLXByaXZhdGUta2V5",
+  wrap_key_id: "gateway:v1",
+  signature: "A".repeat(86) + "==",
+  signing_key_id: "seal-sign:0000000000000000",
+};
+export const getSealVerifyingKey: SealVerifyingKey = {
+  signing_key_id: provisionSealKey.signing_key_id,
+  verifying_key: "A".repeat(43) + "=",
+};
 export const unwrapDek: UnwrapDekResponse = { dek_handle: wrapDek.dek_handle, key_id: "gateway:v1" };
 // Fake: the right shape (`lse_` + 86 base64url chars) but all zero bytes, so it names no agent.
 export const generateEnrollmentSecret: GeneratedEnrollmentSecret = {
@@ -63,4 +76,5 @@ export const fixtures = {
   appendAuditEvent, signAuditCheckpoint, mintAgentToken, verifyAgentToken,
   mintWorkloadToken, verifyWorkloadToken, wrapDek, unwrapDek,
   generateEnrollmentSecret, verifyEnrollmentSecret, getAgentTokenJwks, mintInviteToken, hashInviteToken,
+  provisionSealKey, getSealVerifyingKey,
 } as const;

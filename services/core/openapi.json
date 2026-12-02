@@ -1936,7 +1936,7 @@
     },
     "/v1/seal-keys/verifying-key": {
       "get": {
-        "operationId": "sealVerifyingKey",
+        "operationId": "getSealVerifyingKey",
         "summary": "The public key that verifies seal-key signatures",
         "description": "Pinned into client builds; a client checks a seal key against it before sealing a value.",
         "responses": {
