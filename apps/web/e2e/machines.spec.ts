@@ -9,7 +9,7 @@ test("a machine signs in as an agent: add a GitHub Actions workload identity, se
   await signIn(page);
 
   await open(page, "#/projects");
-  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByRole("button", { name: "New project" }).first().click();
   await page.getByLabel("Project name").fill(project);
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByText(project)).toBeVisible();

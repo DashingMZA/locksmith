@@ -16,7 +16,7 @@ test("a project, its environment and an agent are saved and still there after a 
   await signIn(page);
 
   await open(page, "#/projects");
-  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByRole("button", { name: "New project" }).first().click();
   await page.getByLabel("Project name").fill(project);
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByText(project)).toBeVisible();
@@ -63,7 +63,7 @@ test("a secret's value is sealed in the browser: add, new version, still there a
   });
   await signIn(page);
   await open(page, "#/projects");
-  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByRole("button", { name: "New project" }).first().click();
   await page.getByLabel("Project name").fill(project);
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByText(project)).toBeVisible();
