@@ -70,7 +70,6 @@ export function Ways() {
       <div className="wrap pin">
         <div className="head">
           <h2 id="ways-h">{WAYS.title}</h2>
-          <p>{WAYS.lead}</p>
         </div>
         <ol className="ways-pick">
           {WAYS.items.map((w, i) => {

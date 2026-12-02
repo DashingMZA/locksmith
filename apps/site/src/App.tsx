@@ -3,6 +3,7 @@ import { Closing } from "./sections/Closing";
 import { Frame } from "./sections/Frame";
 import { Hero } from "./sections/Hero";
 import { Leak } from "./sections/Leak";
+import { Mcp } from "./sections/Mcp";
 import { Nav } from "./sections/Nav";
 import { Open } from "./sections/Open";
 import { Platform } from "./sections/Platform";
@@ -29,6 +30,7 @@ export function App() {
         <Leak />
         <Frame />
         <Ways />
+        <Mcp />
         <Platform />
         <Secrets />
         <Readers />

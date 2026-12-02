@@ -54,6 +54,20 @@
     .rust:hover img { animation: rust-scuttle 0.9s var(--ease-out); }
     @keyframes rust-scuttle { 0%, 100% { translate: 0; rotate: 0deg; } 25% { translate: -4px; rotate: -6deg; } 50% { translate: 4px; rotate: 4deg; } 75% { translate: -2px; rotate: -2deg; } }
   }
+  /* MCP: the agents over one server, and an agent's calls with Locksmith's answers. */
+  .mcp { padding: 0; overflow: hidden; }
+  .mcp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px 24px; border-bottom: 1px solid var(--border); font-size: 15px; }
+  .mcp-head [data-slot="pill"] { margin-left: auto; }
+  .mcp-agents { display: flex; gap: 8px; }
+  .mcp-agents > * { width: 22px; height: 22px; }
+  @media (min-width: 1024px) { #mcp .points { gap: 40px; padding-top: 8px; } }
+  .mcp-arrow { width: 28px; height: 1px; background: var(--border-strong, var(--border)); }
+  .mcp-calls { display: grid; }
+  .mcp-calls li { display: grid; gap: 6px; padding: 22px 24px; font-size: 14px; line-height: 22px; }
+  .mcp-calls li + li { border-top: 1px solid var(--border); }
+  .mcp-calls code { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .mcp-calls code + code { color: var(--ink-soft); }
+  .mcp-calls li[data-no] code + code { color: var(--destructive-text); }
   .open-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .more { margin-top: 32px; }
   .head p { max-width: 62ch; margin-top: 12px; font-size: 18px; line-height: 28px; color: var(--ink-soft); text-wrap: pretty; }

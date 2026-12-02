@@ -151,8 +151,6 @@ export const FRAME = {
 
 export const WAYS = {
   title: "How agents act without the key",
-  // crates/locksmith-mcp: every agent's tools come from one Locksmith MCP server, checked against its grants.
-  lead: "One Locksmith MCP server gives every agent its tools, and each call is checked against what that agent was granted.",
   items: [
     {
       name: "Relay through the gateway",
@@ -180,6 +178,30 @@ export const WAYS = {
       request: "s3 ls",
       holds: "A credential that expires in minutes",
       key: "The long-lived key stays in the vault",
+    },
+  ],
+} as const;
+
+/**
+ * The MCP server, from crates/locksmith-mcp: the same server and tools for every agent; a session is started
+ * within the person's agent policy, the agent's self-reported name never changes what is granted, and an
+ * out-of-policy request is refused, never narrowed. The exchange in the picture uses its real tool names.
+ */
+export const MCP = {
+  title: "One MCP server, every agent scoped",
+  lead: "Every agent connects to the same Locksmith MCP server. What it may reach is set once, in Locksmith, and every tool call is checked against it.",
+  items: [
+    {
+      name: "The same tools for every agent",
+      text: "Claude Code, Cursor, Codex and the rest get one server and one set of tools, set up by smith.",
+    },
+    {
+      name: "Scoped by your policy, not by the agent",
+      text: "Projects, environments and hosts come from the person's agent policy. The name an agent gives itself never changes what it gets.",
+    },
+    {
+      name: "Refused, never widened",
+      text: "A call outside the policy is refused, and the agent can ask why. Only the person can start a wider session.",
     },
   ],
 } as const;
