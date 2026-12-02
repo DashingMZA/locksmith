@@ -54,6 +54,22 @@ pub struct SecretVersionMaterial {
     /// A0-7 `dek-wrap` blob (the KMS-wrapped data key), standard base64 with padding.
     #[schema(content_encoding = "base64")]
     pub wrapped_dek: String,
+    /// Only for a version sealed in the browser (t7, `wrapped_dek` alg_id 3): the environment seal key the data key
+    /// was sealed to, with its private half still KMS-wrapped. The gateway unwraps that, then opens the data key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seal_key: Option<SealKeyMaterial>,
+}
+
+/// The KMS-wrapped private half of an environment seal key (t7). Never the key itself.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SealKeyMaterial {
+    /// The environment the key belongs to (the KMS binding's `secret_id`, at version 0).
+    pub environment_id: Uuid,
+    /// The KMS key the private half is wrapped under, e.g. `gateway:v1`.
+    pub wrap_key_id: String,
+    /// A0-7 `dek-wrap` blob of the private half (KMS-wrapped), standard base64 with padding.
+    #[schema(content_encoding = "base64")]
+    pub wrapped_key: String,
 }
 
 #[utoipa::path(
@@ -89,9 +105,16 @@ pub async fn material(
         .with_org(org_id, move |c| {
             Box::pin(async move {
                 // RLS limits the read to the bound org; the explicit org_id is belt and braces.
+                // A sealed version's key_id is `seal:<seal key id>`; its seal key must be the secret's environment's.
                 let row = sql::query(
-                    "SELECT ciphertext, wrapped_dek, key_id FROM secret_versions \
-                     WHERE org_id = $1 AND secret_id = $2 AND version = $3",
+                    "SELECT v.ciphertext, v.wrapped_dek, v.key_id, \
+                            k.environment_id AS seal_environment_id, k.wrap_key_id AS seal_wrap_key_id, \
+                            k.wrapped_private_key AS seal_wrapped_private_key \
+                     FROM secret_versions v \
+                     JOIN secrets s ON s.org_id = v.org_id AND s.id = v.secret_id \
+                     LEFT JOIN environment_seal_keys k ON k.org_id = v.org_id \
+                          AND k.environment_id = s.environment_id AND 'seal:' || k.id::text = v.key_id \
+                     WHERE v.org_id = $1 AND v.secret_id = $2 AND v.version = $3",
                 )
                 .bind(org_id)
                 .bind(secret_id)
@@ -107,6 +130,15 @@ pub async fn material(
                         key_id: r.try_get("key_id")?,
                         ciphertext: STANDARD.encode(ciphertext),
                         wrapped_dek: STANDARD.encode(wrapped_dek),
+                        seal_key: match r.try_get::<Option<Uuid>, _>("seal_environment_id")? {
+                            Some(environment_id) => Some(SealKeyMaterial {
+                                environment_id,
+                                wrap_key_id: r.try_get("seal_wrap_key_id")?,
+                                wrapped_key: STANDARD
+                                    .encode(r.try_get::<Vec<u8>, _>("seal_wrapped_private_key")?),
+                            }),
+                            None => None,
+                        },
                     })
                 })
             })
