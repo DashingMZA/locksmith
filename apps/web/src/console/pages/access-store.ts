@@ -206,7 +206,8 @@ export function useAccess(project: string) {
 
   return {
     envs,
-    prod: envs.at(-1)!,
+    // The first environment tagged production, else the last one (sample projects that tag none).
+    prod: projects.find((x) => x.id === project)?.prod[0] ?? envs.at(-1)!,
     machines,
     reqs,
     blocked,

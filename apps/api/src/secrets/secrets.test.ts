@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Global, Module, type INestApplication } from "@nestjs/common";
 import { APP_FILTER } from "@nestjs/core";
@@ -19,13 +19,8 @@ import { SecretsModule } from "./secrets.module.js";
 
 // Task 6.5: the secrets metadata paths against a real Postgres as the app role (row-level security applies).
 // Mirrors the `secrets` scenarios of `tests/api-contract`.
-const MIGRATIONS = [
-  "0001_roles.sql",
-  "0002_tenancy_schema.sql",
-  "0003_secret_versions.sql",
-  "0011_users.sql",
-  "0027_org_deleted_at.sql",
-];
+// Every migration: creating a project reads the workspace's default environments (0032).
+const DIR = new URL("../../../../services/control-plane/migrations/", import.meta.url);
 const DEV_ORG = "x-locksmith-dev-org";
 
 let container: StartedTestContainer;
@@ -67,13 +62,10 @@ beforeAll(async () => {
   adminUrl = `postgres://postgres:admin-test-only@${hostPort}/postgres`;
   const admin = new pg.Client({ connectionString: adminUrl });
   await admin.connect();
-  for (const name of MIGRATIONS) {
-    await admin.query(
-      readFileSync(
-        fileURLToPath(new URL(`../../../../services/control-plane/migrations/${name}`, import.meta.url)),
-        "utf8",
-      ),
-    );
+  for (const name of readdirSync(DIR)
+    .filter((n) => n.endsWith(".sql"))
+    .sort()) {
+    await admin.query(readFileSync(fileURLToPath(new URL(name, DIR)), "utf8"));
   }
   await admin.end();
   db = createKysely(`postgres://locksmith_app:locksmith-app-dev-only@${hostPort}/postgres`, 4);

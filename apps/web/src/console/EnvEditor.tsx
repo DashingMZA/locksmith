@@ -4,21 +4,20 @@ import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
 import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
+import type { DefaultEnv } from "./data";
 import { RowMenu } from "./RowMenu";
 
-/** The environments of a project, or the starting set for new ones: add, remove, and the last one is production. */
+/**
+ * The workspace's default environments: the list a new project starts with. Add, remove, reorder and tag production.
+ * Each change is handed to `save` as the whole new list; the list keeps at least one environment.
+ */
 export function EnvEditor({
   envs,
-  setEnvs,
-  about,
-  scope,
+  save,
   href,
 }: {
-  envs: string[];
-  setEnvs: (next: (x: string[]) => string[]) => void;
-  about: string;
-  /** What removing an environment does, after its name. */
-  scope: string;
+  envs: DefaultEnv[];
+  save: (next: DefaultEnv[]) => void;
   /** Makes each environment a link to its own page. */
   href?: (env: string) => string;
 }) {
@@ -30,32 +29,44 @@ export function EnvEditor({
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9-]/g, "-");
-    if (v && !envs.includes(v)) setEnvs((x) => [...x.slice(0, -1), v, x[x.length - 1]!]);
+    if (v && !envs.some((e) => e.name === v)) save([...envs, { name: v, production: false }]);
     setDraft("");
+  };
+  const move = (i: number, by: number) => {
+    const next = [...envs];
+    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
+    save(next);
   };
   return (
     <Card variant="panel" className="panel form mb-4">
-      <h2>Environments</h2>
-      <p className="text-muted-foreground">{about}</p>
+      <h2>Default environments</h2>
+      <p className="text-muted-foreground">
+        Every new project starts with these, in this order. Changing the list does not change projects that already
+        exist: each project keeps its own environments.
+      </p>
       <ul className="my-3 p-0 list-none">
         {envs.map((e, i) => (
-          <li key={e} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
+          <li key={e.name} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
             {href ? (
-              <a className="mono ls-link" href={href(e)}>
-                {e}
+              <a className="mono ls-link" href={href(e.name)}>
+                {e.name}
               </a>
             ) : (
-              <span className="mono">{e}</span>
+              <span className="mono">{e.name}</span>
             )}
-            {i === envs.length - 1 && <Badge className="tag-prod">Production</Badge>}
+            {e.production && <Badge className="tag-prod">Production</Badge>}
+            <span className="ml-auto" />
             <RowMenu
-              name={e}
+              name={e.name}
               actions={[
-                ...(href ? [{ label: "Open page", run: () => (location.hash = href(e)) }] : []),
-                ...(i < envs.length - 1
-                  ? [{ label: "Make production", run: () => setEnvs((x) => [...x.filter((v) => v !== e), e]) }]
-                  : []),
-                ...(envs.length > 1 ? [{ label: "Remove", danger: true, run: () => setGone(e) }] : []),
+                ...(href ? [{ label: "Open page", run: () => (location.hash = href(e.name)) }] : []),
+                {
+                  label: e.production ? "Remove production tag" : "Tag as production",
+                  run: () => save(envs.map((x) => (x === e ? { ...x, production: !x.production } : x))),
+                },
+                ...(i > 0 ? [{ label: "Move up", run: () => move(i, -1) }] : []),
+                ...(i < envs.length - 1 ? [{ label: "Move down", run: () => move(i, 1) }] : []),
+                ...(envs.length > 1 ? [{ label: "Remove", danger: true, run: () => setGone(e.name) }] : []),
               ]}
             />
           </li>
@@ -64,14 +75,14 @@ export function EnvEditor({
       {gone && (
         <Alert variant="destructive">
           <AlertDescription>
-            Removing {gone} {scope}
+            New projects will not get {gone}. Projects that have it keep it, with its secrets.
             <Button
               variant="destructive"
               size="sm"
               type="button"
               style={{ marginLeft: "auto" }}
               onClick={() => {
-                setEnvs((x) => x.filter((e) => e !== gone));
+                save(envs.filter((e) => e.name !== gone));
                 setGone(null);
               }}
             >
@@ -83,7 +94,7 @@ export function EnvEditor({
           </AlertDescription>
         </Alert>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 [&_[data-slot=input]]:max-w-xs">
         <Input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

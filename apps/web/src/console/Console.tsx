@@ -1843,7 +1843,8 @@ function Overview({ db }: { db: Db }) {
         <span className="mono min-w-0 truncate text-[11px] text-muted-foreground">{s.id}</span>
       </span>
       <span className="truncate text-[12.5px] leading-[17px] text-muted-foreground">
-        {s.project} / <span className={s.env === "production" ? "text-(--warning-text)" : undefined}>{s.env}</span> ·{" "}
+        {s.project} /{" "}
+        <span className={seed.isProd(s.project, s.env) ? "text-(--warning-text)" : undefined}>{s.env}</span> ·{" "}
         {agentOf(s.agent)?.machine ?? "removed agent"}
       </span>
     </span>
@@ -2353,7 +2354,7 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
                 <TableRow key={s.id + g.agent}>
                   <TableCell className="strong">{g.agent}</TableCell>
                   <TableCell className="mono">{s.name}</TableCell>
-                  <TableCell className={s.env === "production" ? "text-(--warning-text)" : undefined}>
+                  <TableCell className={seed.isProd(s.project, s.env) ? "text-(--warning-text)" : undefined}>
                     {s.env}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{until(g.expires)}</TableCell>
@@ -2487,7 +2488,7 @@ function Projects({
     write(
       (r) => r.createProject(id),
       (envs) => {
-        seed.projects.push(Object.assign(seed.newProject(id), envs ? { own: envs } : {}));
+        seed.projects.push(seed.newProject(id, envs ?? seed.defaults.envs));
         setNaming(false);
       },
       warn,
@@ -2636,7 +2637,8 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
         A secret lives in an environment, such as development or production. Add one to start.
       </EmptyState>
     );
-  const env = envParam && p.envs.includes(envParam) ? envParam : p.envs[p.envs.length - 1]!;
+  // With none named, the first environment (as Doppler opens a project on its first one).
+  const env = envParam && p.envs.includes(envParam) ? envParam : p.envs[0]!;
   const rows = db.secrets.filter(
     (s) => s.project === id && s.env === env && s.name.toLowerCase().includes(q.toLowerCase()),
   );
@@ -2718,7 +2720,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                 setOpen(null);
               }}
             >
-              <span className={v === "production" ? "text-(--warning-text)" : undefined}>{v}</span>
+              <span className={p.prod.includes(v) ? "text-(--warning-text)" : undefined}>{v}</span>
             </ToggleGroupItem>
           ))}
         </ToggleGroup>

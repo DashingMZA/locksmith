@@ -288,7 +288,6 @@ main select[aria-hidden="true"] { min-width: 0; }
 
 /* Environment tags: Production in the warning colours, Inherited in the info ones (not the brand teal of links). */
 [data-slot="badge"].tag-prod { background: var(--warning-chip); color: var(--warning-text); }
-[data-slot="badge"].tag-inherited { background: var(--info-weak); color: var(--info-text); }
 
 /* The plan next to the name in the sidebar, and the plan cards of the Upgrade page. */
 /* The kit badge is a key tag with a hole at its left: the padding clears it, and the hole is smaller to match. */
