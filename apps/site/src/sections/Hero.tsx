@@ -9,8 +9,8 @@ import { FIELD } from "./Nav";
 
 const at = (i: number) => ({ "--i": i }) as CSSProperties;
 
-// The first screen, alone: what Locksmith is on the left, the product at work in the middle, the one action on
-// the right. On load the headline rises word by word, the rest follows, and the pictures settle; then it stands.
+// The first screen, alone: what Locksmith is and the one action on the left, the vault dial on the right. On
+// load the headline rises word by word, the rest follows, and the dial settles; then it stands.
 export function Hero(props: Pick<WaitlistProps, "joined" | "onJoined">) {
   return (
     <section className="hero" id="top" data-enter aria-labelledby="hero-h">
@@ -34,9 +34,9 @@ export function Hero(props: Pick<WaitlistProps, "joined" | "onJoined">) {
             </p>
           </div>
           <div className="hero-action enter" style={at(2)}>
-            <Waitlist {...props} field={FIELD} layout="stack" />
+            <Waitlist {...props} field={FIELD} layout="row" />
           </div>
-          <Collage />
+          <Collage unlocked={Boolean(props.joined)} />
         </div>
       </div>
     </section>
