@@ -1994,7 +1994,7 @@
       },
       "Patch": {
         "additionalProperties": false,
-        "description": "`PATCH` body for projects, environments and secrets: name and description only.",
+        "description": "`PATCH` body for projects and secrets: name and description only (environments take `EnvironmentPatch`).",
         "properties": {
           "description": {
             "type": [

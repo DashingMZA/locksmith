@@ -2446,7 +2446,7 @@ export interface components {
             }[];
             next?: string | null;
         };
-        /** @description `PATCH` body for projects, environments and secrets: name and description only. */
+        /** @description `PATCH` body for projects and secrets: name and description only (environments take `EnvironmentPatch`). */
         Patch: {
             description?: string | null;
             name?: string | null;
