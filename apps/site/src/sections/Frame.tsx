@@ -1,0 +1,145 @@
+import { useState } from "react";
+import { Activity, KeyRound, LayoutDashboard, ScrollText, Ticket, Waypoints } from "lucide-react";
+import { Button } from "@locksmith-hq/ui/button";
+import { Facts } from "@locksmith-hq/ui/facts";
+import { LeaseTimer } from "@locksmith-hq/ui/lease-timer";
+import { Mark } from "@locksmith-hq/ui/mark";
+import { Pill } from "@locksmith-hq/ui/pill";
+import { ScopeChip } from "@locksmith-hq/ui/scope-chip";
+import { Timeline } from "@locksmith-hq/ui/timeline";
+import { FRAME } from "../content";
+
+const MIN = 60 * 1000;
+
+// The desktop app's own screens, in its own order (apps/desktop).
+const SCREENS = [
+  ["Overview", LayoutDashboard],
+  ["Sessions", Activity],
+  ["Keys", KeyRound],
+  ["Tokens", Ticket],
+  ["Relays", Waypoints],
+  ["Audit", ScrollText],
+] as const;
+
+const SESSIONS = [
+  {
+    agent: "Claude Code",
+    command: "claude",
+    where: "payments-api / production",
+    scopes: ["run", "git", "http"],
+    left: 42,
+  },
+  { agent: "Cursor", command: "cursor-agent", where: "web / staging", scopes: ["run", "http"], left: 27 },
+  { agent: "Codex", command: "codex exec", where: "billing / staging", scopes: ["run", "db"], left: 9 },
+] as const;
+
+// The product, big: the desktop app on its Sessions screen, the list beside the open session. It is a picture
+// of the app made from the app's own parts, so nothing in it takes the keyboard.
+export function Frame() {
+  const [start] = useState(() => Date.now());
+  const open = SESSIONS[0];
+  return (
+    <section id="product" aria-labelledby="product-h">
+      <div className="wrap">
+        <div className="head">
+          <h2 id="product-h">{FRAME.title}</h2>
+          <p>{FRAME.lead}</p>
+        </div>
+        <div className="app-corners">
+          <div
+            className="app frame"
+            data-ui
+            role="img"
+            aria-label="The Locksmith desktop app on its Sessions screen. Three agents have live sessions. The open one, Claude Code, shows its scopes, the time it has left and everything it did, with a button to revoke it."
+          >
+            <div className="app-in" inert>
+              <div className="app-bar">
+                <Mark small size={18} />
+                <span>Locksmith</span>
+                <Pill tone="live">Unlocked</Pill>
+              </div>
+              <ul className="app-side">
+                {SCREENS.map(([name, Icon]) => (
+                  <li key={name} data-on={name === "Sessions" || undefined}>
+                    <Icon />
+                    {name}
+                  </li>
+                ))}
+              </ul>
+              <div className="app-list">
+                <p className="app-title">
+                  Sessions <span>3 live</span>
+                </p>
+                <ul>
+                  {SESSIONS.map((s, i) => (
+                    <li key={s.agent} data-on={i === 0 || undefined}>
+                      <p>
+                        <strong>{s.agent}</strong>
+                        <LeaseTimer expiresAt={start + s.left * MIN} total={60 * MIN} label="Session" />
+                      </p>
+                      <p>
+                        <code>{s.command}</code> in {s.where}
+                      </p>
+                      <p>
+                        {s.scopes.map((x) => (
+                          <ScopeChip key={x}>{x}</ScopeChip>
+                        ))}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="app-open">
+                <div className="app-open-head">
+                  <p className="app-title">
+                    {open.agent} <span>ls_8f2a1c04</span>
+                  </p>
+                  <Button variant="destructive" size="sm">
+                    Revoke session
+                  </Button>
+                </div>
+                <Facts
+                  items={[
+                    { label: "Command", value: <code>{open.command}</code> },
+                    { label: "Project", value: open.where },
+                    { label: "Started by", value: "You, 18 minutes ago" },
+                    { label: "Token", value: <code>lsk_9c1e…</code> },
+                  ]}
+                />
+                <p className="app-title">Activity</p>
+                <Timeline
+                  items={[
+                    {
+                      title: "Push signed for acme/payments-api",
+                      when: "2 min ago",
+                      by: "agent",
+                      children: "git, with key github-deploy",
+                    },
+                    {
+                      title: "GET api.stripe.com/v1/charges relayed",
+                      when: "9 min ago",
+                      by: "agent",
+                      children: "http, with key stripe-live. The key was removed from the answer.",
+                    },
+                    {
+                      title: "Call to pastebin.com blocked",
+                      when: "14 min ago",
+                      tone: "danger",
+                      children: "The host is not in this session's grant.",
+                    },
+                    {
+                      title: "Session started",
+                      when: "18 min ago",
+                      tone: "live",
+                      children: "Scopes run, git and http, for 60 minutes.",
+                    },
+                  ]}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
