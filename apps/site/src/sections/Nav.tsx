@@ -5,14 +5,15 @@ import { Wordmark } from "@locksmith-hq/ui/wordmark";
 import { AppearanceToggle } from "../appearance";
 import { ACTION } from "../content";
 
+// Sections of the home page, then the pages of their own. Every link starts at the root so it works from any page.
 const LINKS = [
-  ["Why", "why"],
-  ["How agents act", "ways"],
-  ["Platform", "platform"],
-  ["Products", "products"],
-  ["Security", "security"],
-  ["Open source", "open"],
-  ["Pricing", "pricing"],
+  ["Why", "/#why"],
+  ["How agents act", "/#ways"],
+  ["Platform", "/#platform"],
+  ["Security", "/#security"],
+  ["Open source", "/#open"],
+  ["Products", "/products/"],
+  ["Pricing", "/pricing/"],
 ] as const;
 
 /** The email field of the hero's form: the page's one action leads to it. */
@@ -34,13 +35,18 @@ export function Nav() {
   return (
     <header className="nav">
       <div className="wrap nav-row">
-        <a href="#top" aria-label="Locksmith, back to the top" className="nav-logo">
+        <a href="/" aria-label="Locksmith, home" className="nav-logo">
           <Wordmark mark="left" size={16} />
         </a>
         <nav aria-label="Sections" className="nav-links">
-          {LINKS.map(([label, id]) => (
-            <Button key={id} variant="ghost" size="sm" asChild>
-              <a href={`#${id}`} aria-current={here === id ? "location" : undefined}>
+          {LINKS.map(([label, href]) => (
+            <Button key={href} variant="ghost" size="sm" asChild>
+              <a
+                href={href}
+                aria-current={
+                  href === `/#${here}` ? "location" : href === window.location.pathname ? "page" : undefined
+                }
+              >
                 {label}
               </a>
             </Button>
@@ -52,9 +58,11 @@ export function Nav() {
           </div>
           <Button size="sm" asChild className="btn max-[559px]:hidden">
             <a
-              href="#top"
+              href="#join"
               onClick={(e) => {
-                // The form is in the first screen: go there and put the caret in its field.
+                // On the home page the form is in the first screen: go there and put the caret in its field.
+                // Elsewhere the link goes to the form in the footer.
+                if (!document.getElementById(FIELD)) return;
                 e.preventDefault();
                 window.scrollTo({ top: 0 });
                 document.getElementById(FIELD)?.focus({ preventScroll: true });

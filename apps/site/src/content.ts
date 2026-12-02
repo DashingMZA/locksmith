@@ -283,12 +283,7 @@ export const PRICING = {
       name: "Free",
       price: "$0",
       note: "Open source, self-hosted",
-      items: [
-        "Every product on this page",
-        "Plugins for 9 coding agents",
-        "Relay and revoke",
-        "The full activity trail",
-      ],
+      items: ["All eight products", "Plugins for 9 coding agents", "Relay and revoke", "The full activity trail"],
     },
     {
       name: "Team and Enterprise",
@@ -322,6 +317,10 @@ export const OPEN = {
     },
     {
       // The repository is public, with issues open, CONTRIBUTING.md and CODE_OF_CONDUCT.md.
+      name: "Plans add what teams need",
+      text: "Team and Enterprise plans are planned, with single sign-on, rotation and audit streaming. No price yet.",
+    },
+    {
       name: "Open to the community",
       text: "Read the code, open an issue or send a pull request. The contributing guide and code of conduct say how.",
     },

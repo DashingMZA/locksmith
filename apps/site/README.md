@@ -22,6 +22,7 @@ npm test --workspace apps/site
 
 - **Words** are in `src/content.ts`. A line says something is built only when it is in this repository today; when something ships, change its line.
 - **Sections** are one file each in `src/sections/`, in the order `src/App.tsx` lists them. A new section (pricing, docs, customers) is a `<section>` with one `.wrap`, its `h2` first, then its content; add a line in `App.tsx` and, if it deserves one, a link in `Nav.tsx`. Keep it to one screen of content.
+- **Pages** of their own (`/products/`, `/pricing/`) are an `index.html` in a folder of that name, an entry in `src/` that wraps its sections in `Subpage` (`src/pages.tsx`), and a line in `vite.config.ts`'s `input`. Link them from `Nav.tsx`, the footer in `Closing.tsx`, and the home section they grow out of.
 - **Page layout and display type** are in `src/site.css`.
 
 ## The waiting list

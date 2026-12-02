@@ -1,4 +1,5 @@
-import { Check } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
+import { Button } from "@locksmith-hq/ui/button";
 import { Avatar, AvatarFallback } from "@locksmith-hq/ui/avatar";
 import { Pill } from "@locksmith-hq/ui/pill";
 import { Timeline } from "@locksmith-hq/ui/timeline";
@@ -96,6 +97,12 @@ export function Platform() {
             </li>
           ))}
         </ul>
+        <Button variant="outline" size="lg" asChild className="btn more">
+          <a href="/products/">
+            See every product
+            <ArrowRight />
+          </a>
+        </Button>
       </div>
     </section>
   );

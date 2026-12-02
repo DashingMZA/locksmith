@@ -12,7 +12,7 @@ export function Pricing() {
     <section id="pricing" aria-labelledby="pricing-h">
       <div className="wrap">
         <div className="head">
-          <h2 id="pricing-h">{PRICING.title}</h2>
+          <h1 id="pricing-h">{PRICING.title}</h1>
         </div>
         <ul className="plans">
           {[FREE, PAID].map((p, i) => (

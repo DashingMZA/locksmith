@@ -43,6 +43,11 @@
   .ground-surface { background: var(--card); }
   h2 { font-size: 30px; line-height: 1.1; font-weight: 500; letter-spacing: -0.02em; text-wrap: balance; }
   .head { margin-bottom: 32px; }
+  /* A page of its own opens with its h1 where a section has its h2. */
+  .head h1 { font-size: 36px; line-height: 1.08; font-weight: 500; letter-spacing: -0.025em; text-wrap: balance; }
+  @media (min-width: 1024px) { .head h1 { font-size: 64px; line-height: 1.04; } }
+  .open-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .more { margin-top: 32px; }
   .head p { max-width: 62ch; margin-top: 12px; font-size: 18px; line-height: 28px; color: var(--ink-soft); text-wrap: pretty; }
   @media (min-width: 1024px) {
     h2 { font-size: 48px; line-height: 1.08; }

@@ -82,7 +82,7 @@ export function Products() {
     <section id="products" className="ground-surface" aria-labelledby="products-h">
       <div className="wrap">
         <div className="head">
-          <h2 id="products-h">{PRODUCTS.title}</h2>
+          <h1 id="products-h">{PRODUCTS.title}</h1>
         </div>
         <ul className="prods">
           {PRODUCTS.items.map((p) => (
