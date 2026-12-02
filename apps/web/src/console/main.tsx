@@ -49,8 +49,15 @@ async function open(): Promise<boolean> {
   root.render(<Loader fill label="Signing in" />);
   await auth.start();
   const s = auth.getState();
+  // Still loading: a reload is on its way back through the issuer. Keep the loader up; the sign-in page would flash.
+  if (s.status === "loading") {
+    // Back from the issuer's page without signing in, the browser may restore this page as it was: start over,
+    // and this time the sign-in page shows (one trip to the issuer per tab).
+    addEventListener("pageshow", (e) => e.persisted && location.reload());
+    return false;
+  }
   if (s.status !== "signed-in") {
-    page(s.status === "signed-out" ? s.notice : undefined);
+    page(s.notice);
     return false;
   }
   // A session that ends later (expiry, Sign out) goes back to the sign-in page.

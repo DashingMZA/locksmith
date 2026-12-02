@@ -18,6 +18,7 @@ use crate::checkpoint_api::{self, CheckpointSigner};
 use crate::dek_api::{self, DekKeyWrapper, HandleStore};
 use crate::enrollment_api;
 use crate::invite_api;
+use crate::seal_key_api;
 use crate::workload_api;
 
 #[derive(Clone)]
@@ -30,6 +31,7 @@ pub struct AppState {
     workload_abuse: Arc<AbuseGuard>,
     dek_kms: Option<Arc<dyn DekKeyWrapper>>,
     deks: Arc<HandleStore>,
+    seal_signer: Option<Arc<crate::seal_key_api::SealSigner>>,
 }
 
 impl AppState {
@@ -43,6 +45,7 @@ impl AppState {
             workload_abuse: Arc::new(AbuseGuard::default()),
             dek_kms: None,
             deks: Arc::new(HandleStore::default()),
+            seal_signer: None,
         }
     }
 
@@ -104,6 +107,16 @@ impl AppState {
         self.pool.as_ref()
     }
 
+    /// Sign environment seal keys with this key (t7).
+    pub fn with_seal_signer(mut self, signer: Arc<crate::seal_key_api::SealSigner>) -> Self {
+        self.seal_signer = Some(signer);
+        self
+    }
+
+    pub(crate) fn seal_signer(&self) -> Option<&Arc<crate::seal_key_api::SealSigner>> {
+        self.seal_signer.as_ref()
+    }
+
     pub(crate) fn token(&self) -> &ServiceToken {
         &self.token
     }
@@ -127,6 +140,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/workload-tokens/verify", post(workload_api::verify))
         .route("/v1/deks/wrap", post(dek_api::wrap))
         .route("/v1/deks/unwrap", post(dek_api::unwrap))
+        .route("/v1/seal-keys/provision", post(seal_key_api::provision))
+        .route(
+            "/v1/seal-keys/verifying-key",
+            get(seal_key_api::verifying_key),
+        )
         .route(
             "/v1/enrollment-secrets/generate",
             post(enrollment_api::generate),

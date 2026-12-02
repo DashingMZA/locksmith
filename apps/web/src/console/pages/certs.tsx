@@ -371,7 +371,7 @@ function IssueForm({ onDone, say }: { onDone: () => void; say: Say }) {
     onDone();
   };
   return (
-    <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+    <Card variant="panel" className="panel form mb-4">
       <form className="contents" onSubmit={submit} aria-label="Issue certificate">
         <h2>Issue a certificate</h2>
         <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 certs">
@@ -753,11 +753,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
       )}
       <div className="ct-cols">
         <div className="ct-col">
-          <Card
-            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-            role="region"
-            aria-labelledby="cd-facts"
-          >
+          <Card variant="panel" className="panel block" role="region" aria-labelledby="cd-facts">
             <h2 id="cd-facts">Details</h2>
             <dl className="kv ct-kv">
               <dt>Status</dt>
@@ -823,11 +819,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
               </dd>
             </dl>
           </Card>
-          <Card
-            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-            role="region"
-            aria-labelledby="cd-names"
-          >
+          <Card variant="panel" className="panel block" role="region" aria-labelledby="cd-names">
             <h2 id="cd-names">Names it covers</h2>
             <ul className="m-0 p-0 list-none">
               {[c.name, ...c.names].map((n, i) => (
@@ -838,11 +830,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
               ))}
             </ul>
           </Card>
-          <Card
-            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-            role="region"
-            aria-labelledby="cd-revoke"
-          >
+          <Card variant="panel" className="panel block" role="region" aria-labelledby="cd-revoke">
             <h2 id="cd-revoke">Revoke</h2>
             {c.revoked ? (
               <p className="small">
@@ -897,11 +885,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
           </Card>
         </div>
         <div className="ct-col">
-          <Card
-            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-            role="region"
-            aria-labelledby="cd-chain"
-          >
+          <Card variant="panel" className="panel block" role="region" aria-labelledby="cd-chain">
             <h2 id="cd-chain">Chain of trust</h2>
             <ol className="ct-chain">
               {chain.map((a) => (
@@ -926,11 +910,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
               </li>
             </ol>
           </Card>
-          <Card
-            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-            role="region"
-            aria-labelledby="cd-dl"
-          >
+          <Card variant="panel" className="panel block" role="region" aria-labelledby="cd-dl">
             <h2 id="cd-dl">Download</h2>
             <p className="text-muted-foreground small">
               You get the public certificate only. The private key never leaves the machine that asked for the
@@ -949,11 +929,7 @@ function CertDetail({ id, say }: { id: string; say: Say }) {
               Download certificate
             </Button>
           </Card>
-          <Card
-            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-            role="region"
-            aria-labelledby="cd-tl"
-          >
+          <Card variant="panel" className="panel block" role="region" aria-labelledby="cd-tl">
             <h2 id="cd-tl">What happened</h2>
             <ul className="m-0 p-0 list-none">
               {[...c.log]
@@ -1107,7 +1083,7 @@ function AuthList({ say }: { say: Say }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={create} aria-label="Create intermediate authority">
             <h2>Create an intermediate authority</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 certs">
@@ -1212,11 +1188,7 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
         }
       />
       <div className="ct-col ct-one">
-        <Card
-          className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-          role="region"
-          aria-labelledby="ad-facts"
-        >
+        <Card variant="panel" className="panel block" role="region" aria-labelledby="ad-facts">
           <h2 id="ad-facts">Details</h2>
           <dl className="kv ct-kv">
             <dt>Type</dt>
@@ -1245,11 +1217,7 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
             <dd>{isInt ? plural(mine.length, "certificate") : plural(kids.length, "intermediate")}</dd>
           </dl>
         </Card>
-        <Card
-          className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-          role="region"
-          aria-labelledby="ad-issued"
-        >
+        <Card variant="panel" className="panel block" role="region" aria-labelledby="ad-issued">
           <h2 id="ad-issued">Certificates it issued</h2>
           {!isInt ? (
             <p className="text-muted-foreground small">
@@ -1274,11 +1242,7 @@ function AuthDetail({ id, say }: { id: string; say: Say }) {
             </ul>
           )}
         </Card>
-        <Card
-          className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-          role="region"
-          aria-labelledby="ad-status"
-        >
+        <Card variant="panel" className="panel block" role="region" aria-labelledby="ad-status">
           <h2 id="ad-status">{a.status === "Disabled" ? "Enable this authority" : "Disable this authority"}</h2>
           {!isInt ? (
             <p className="text-muted-foreground small">Roots stay offline and are not disabled here.</p>
@@ -1374,7 +1338,7 @@ function ProfileForm({ p, say }: { p: Profile; say: Say }) {
     say(`Saved ${d.name.trim()}`);
   };
   return (
-    <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+    <Card variant="panel" className="panel block">
       <form className="contents" onSubmit={save} aria-label={`Rules for ${p.name}`}>
         <h2>Rules</h2>
         <div className="ct-form">
@@ -1500,7 +1464,7 @@ function ProfileList({ say }: { say: Say }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={add} aria-label="Add profile">
             <h2>Add a profile</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 certs">
@@ -1623,11 +1587,7 @@ function CertSettings({ say }: PageProps) {
           <p className="lede">Defaults and rules that apply to every certificate your authorities issue.</p>
         </div>
       </div>
-      <Card
-        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-        role="region"
-        aria-labelledby="cs-issue"
-      >
+      <Card variant="panel" className="panel block" role="region" aria-labelledby="cs-issue">
         <h2 id="cs-issue">Issuing</h2>
         <Row title="Default profile" about="Chosen first in the issue form.">
           <Dropdown aria-label="Default profile" value={s.profile} onChange={(e) => set("profile", e)}>
@@ -1686,11 +1646,7 @@ function CertSettings({ say }: PageProps) {
           </span>
         </Row>
       </Card>
-      <Card
-        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-        role="region"
-        aria-labelledby="cs-enroll"
-      >
+      <Card variant="panel" className="panel block" role="region" aria-labelledby="cs-enroll">
         <h2 id="cs-enroll">Enrollment</h2>
         <Row title="ACME" about="Lets servers and tools such as certbot request and renew certificates themselves.">
           <Switch label="Allow ACME" checked={s.acme} onChange={(on) => set("acme", on)} />

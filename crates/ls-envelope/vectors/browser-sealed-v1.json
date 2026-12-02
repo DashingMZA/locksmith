@@ -1,0 +1,10 @@
+{
+  "comment": "Sealed by packages/seal (WebAssembly); opened natively by ls-envelope's sealed_write test.",
+  "sk_r": "e02feda4a7adeb98ceb5d523309b9055cca995293268ca49cc57006842b15c64",
+  "org_id": "101112131415161718191a1b1c1d1e1f",
+  "secret_id": "0192f0a00000700080000000000000c1",
+  "version": 3,
+  "value": "canary-seal-7c1e",
+  "ciphertext": "4c530101d9adf7e510b7c97ae2ee9e162e8a323dd8eb7c538c2a90536a63d410243d0eb4e86f23668743e9b165b3590f649067282622b00c04e41614ad0b93ad",
+  "wrapped_dek": "4c530103303132333435363738393a3b3c3d3e3f2f133d4f621b67b3bf7c3c611031d171245f7e2b85130d6aa40964bc35f3381757bede9515e660ecb77c8a6f6cf39dfb2ad4e6fd75e0d1e834378638dd72a0f6c66d401ff3c215886aec34198ab35884"
+}

@@ -84,6 +84,16 @@ async fn main() -> ExitCode {
             }
         }
     }
+    if let Some(seed) = &config.seal_signing_key {
+        use secrecy::ExposeSecret as _;
+        match ls_core_service::seal_key_api::SealSigner::from_base64_seed(seed.expose_secret()) {
+            Ok(signer) => state = state.with_seal_signer(std::sync::Arc::new(signer)),
+            Err(_) => {
+                tracing::error!("invalid seal signing key");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     match ls_oidc_verify::issuers::IssuerRegistry::new(ls_oidc_verify::issuers::IssuerAccess {
         allow_private_hosts: config.workload_allow_private_issuers,
     }) {

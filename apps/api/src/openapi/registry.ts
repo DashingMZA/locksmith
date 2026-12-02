@@ -27,7 +27,8 @@ import {
   WorkloadIdentityParams,
   WorkloadIdentitySchema,
 } from "../workload-identities/workload-identities.schemas.js";
-import { NewSecret, Secret, SecretParams, SecretVersionListSchema } from "../secrets/secrets.schemas.js";
+import { NewSealedVersion, SealKey, SealKeyParams } from "../secrets/sealed.schemas.js";
+import { NewSecret, Secret, SecretParams, SecretVersion, SecretVersionListSchema } from "../secrets/secrets.schemas.js";
 import { defineRoute, type RouteDef } from "./build.js";
 
 /**
@@ -199,6 +200,23 @@ routes.push(
     path: "/v1/invites/accept",
     body: AcceptInvite,
     responses: { 200: AcceptedInvite, ...E(400, 401, 403, 404, 503) },
+  }),
+);
+
+// t7 browser-sealed writes: Nest-only (the Rust control plane has no core client to provision seal keys).
+routes.push(
+  defineRoute({
+    method: "GET",
+    path: `${envPath}/{environment_id}/seal-key`,
+    params: SealKeyParams,
+    responses: { 200: SealKey, ...E(401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: `${envPath}/{environment_id}/secrets/{secret_id}/sealed-versions`,
+    params: SecretParams,
+    body: NewSealedVersion,
+    responses: { 201: SecretVersion, ...E(400, 401, 403, 404, 409, 503) },
   }),
 );
 

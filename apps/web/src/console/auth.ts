@@ -1,8 +1,10 @@
 // OIDC sign-in for the web console: authorization code + PKCE (design decision 4), via
 // oidc-client-ts. Tokens live in memory only (decision 5): the user store is an
-// InMemoryWebStorage, so a reload signs the user in again through the issuer's own session.
+// InMemoryWebStorage, so a reload signs the user in again through the issuer's own session: `start()` sends a
+// returning person straight back to the issuer, which answers without asking while its session lasts.
 // Only the transient PKCE state (state id, code verifier, return-to) survives the redirect, in
-// sessionStorage; it holds no token. Nothing here logs a token.
+// sessionStorage, and the name of the provider last used, in localStorage (`RESUME_KEY`); neither holds a token.
+// Nothing here logs a token.
 import {
   InMemoryWebStorage,
   UserManager,
@@ -100,6 +102,27 @@ let current: AuthService | undefined;
 /** Ends the console's own session, for its Sign out buttons. On sample data there is none, and this does nothing. */
 export const signOut = () => void current?.signOut();
 
+/** The provider of the last sign-in in this browser (no token): a reload goes back through it. */
+const RESUME_KEY = "locksmith.console.resume";
+/** Set while a reload's trip to the issuer is under way, so a failing issuer session cannot loop. */
+const RESUMING_KEY = "locksmith.console.resuming";
+const PROVIDERS: readonly Provider[] = ["github", "google", "email"];
+const stored = (s: Storage, k: string): string | null => {
+  try {
+    return s.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const store = (s: Storage, k: string, v: string | null) => {
+  try {
+    if (v === null) s.removeItem(k);
+    else s.setItem(k, v);
+  } catch {
+    /* storage blocked: a reload shows the sign-in page, as before */
+  }
+};
+
 const IDP_HINTS: Partial<Record<Provider, string>> = { github: "github", google: "google" };
 const COGNITO_IDPS: Partial<Record<Provider, string>> = { google: "Google" };
 
@@ -156,7 +179,12 @@ export function createAuth(cfg: AuthConfig): AuthService {
     state = s;
     subs.forEach((f) => f(s));
   };
+  const forget = () => {
+    store(localStorage, RESUME_KEY, null);
+    store(sessionStorage, RESUMING_KEY, null);
+  };
   const expire = (notice: string) => {
+    forget();
     user = null;
     void mgr.removeUser();
     set({ status: "signed-out", notice });
@@ -179,19 +207,37 @@ export function createAuth(cfg: AuthConfig): AuthService {
       cache: "no-store",
     });
 
+  const go = async (provider: Provider) => {
+    const hint = host ? COGNITO_IDPS[provider] : IDP_HINTS[provider];
+    await mgr.redirectToSignin({
+      state: { returnTo: here(), provider },
+      extraQueryParams: { ...(hint ? { [host ? "identity_provider" : "kc_idp_hint"]: hint } : {}), ...look() },
+    });
+  };
+
   const service: AuthService = {
     providers: host ? ["google", "email"] : ["github", "google", "email"],
     async start() {
       const q = new URLSearchParams(window.location.search);
       if (!(q.has("code") || q.has("error")) || !q.has("state")) {
+        // A reload or a new tab of someone who signed in here: back through the same provider, once.
+        const last = stored(localStorage, RESUME_KEY) as Provider | null;
+        if (last && PROVIDERS.includes(last) && !stored(sessionStorage, RESUMING_KEY)) {
+          store(sessionStorage, RESUMING_KEY, "1");
+          await go(last);
+          return;
+        }
+        store(sessionStorage, RESUMING_KEY, null);
         set({ status: "signed-out" });
         return;
       }
       try {
         const u = await mgr.signinCallback(window.location.href);
-        const returnTo = safeReturnTo((u?.state as { returnTo?: string } | undefined)?.returnTo);
+        const back = u?.state as { returnTo?: string; provider?: Provider } | undefined;
+        const returnTo = safeReturnTo(back?.returnTo);
         window.history.replaceState(null, "", returnTo); // drop code and state from the URL
         if (!u) {
+          forget();
           set({ status: "signed-out" });
           return;
         }
@@ -199,6 +245,7 @@ export function createAuth(cfg: AuthConfig): AuthService {
         // Records auth.sign_in and creates the user and personal org on first sign-in.
         const r = await api("/v1/auth/sign-in", u.access_token);
         if (!r.ok) {
+          forget();
           user = null;
           await mgr.removeUser();
           set({
@@ -208,32 +255,34 @@ export function createAuth(cfg: AuthConfig): AuthService {
           });
           return;
         }
+        store(sessionStorage, RESUMING_KEY, null);
+        if (back?.provider && PROVIDERS.includes(back.provider)) store(localStorage, RESUME_KEY, back.provider);
         adopt(u);
       } catch {
+        forget();
         user = null;
         window.history.replaceState(null, "", "/");
         set({ status: "signed-out", notice: "Sign-in failed. Try again." });
       }
     },
-    async signIn(provider) {
-      const hint = host ? COGNITO_IDPS[provider] : IDP_HINTS[provider];
-      await mgr.redirectToSignin({
-        state: { returnTo: here() },
-        extraQueryParams: { ...(hint ? { [host ? "identity_provider" : "kc_idp_hint"]: hint } : {}), ...look() },
-      });
-    },
+    signIn: go,
     // Keycloak opens registration on `prompt=create`; Cognito's managed login serves it at /signup, which takes
     // the same query as /oauth2/authorize. The return path is kept, so an invite link survives sign-up.
     signUp:
       (cfg.signUp ?? !host)
         ? async () => {
             await mgr.redirectToSignin(
-              { state: { returnTo: here() }, extraQueryParams: look(), ...(host ? {} : { prompt: "create" }) },
+              {
+                state: { returnTo: here(), provider: "email" },
+                extraQueryParams: look(),
+                ...(host ? {} : { prompt: "create" }),
+              },
               host ? (u) => u.replace(`${host}/oauth2/authorize`, `${host}/signup`) : undefined,
             );
           }
         : undefined,
     async signOut() {
+      forget();
       const u = user;
       user = null;
       set({ status: "signed-out" });

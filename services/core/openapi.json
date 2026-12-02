@@ -825,6 +825,83 @@
           "wrapped_dek"
         ],
         "type": "object"
+      },
+      "ProvisionSealKeyRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "org_id",
+          "environment_id"
+        ],
+        "properties": {
+          "org_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environment_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ProvisionSealKeyResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key_id",
+          "public_key",
+          "wrapped_private_key",
+          "wrap_key_id",
+          "signature",
+          "signing_key_id"
+        ],
+        "properties": {
+          "key_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The seal key id (A0-7 header key_id)."
+          },
+          "public_key": {
+            "type": "string",
+            "format": "byte",
+            "description": "X25519 public key, 32 bytes, base64."
+          },
+          "wrapped_private_key": {
+            "type": "string",
+            "format": "byte",
+            "description": "The private key wrapped by the KMS (dek-wrap blob), base64. Never the key."
+          },
+          "wrap_key_id": {
+            "type": "string",
+            "description": "The KMS key the private key is wrapped under."
+          },
+          "signature": {
+            "type": "string",
+            "format": "byte",
+            "description": "Ed25519 over the seal-key message, 64 bytes, base64."
+          },
+          "signing_key_id": {
+            "type": "string"
+          }
+        }
+      },
+      "SealVerifyingKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "signing_key_id",
+          "verifying_key"
+        ],
+        "properties": {
+          "signing_key_id": {
+            "type": "string"
+          },
+          "verifying_key": {
+            "type": "string",
+            "format": "byte",
+            "description": "Ed25519 public key, 32 bytes, base64."
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -1779,6 +1856,133 @@
         "summary": "Verify an external workload token",
         "tags": [
           "tokens"
+        ]
+      }
+    },
+    "/v1/seal-keys/provision": {
+      "post": {
+        "description": "t7: the core makes an X25519 key pair for one environment, wraps the private half with the KMS (binding org, environment, version 0, dek-wrap) and signs (org, environment, key id, public key) with its seal-signing key. The private key never leaves the core.",
+        "operationId": "provisionSealKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionSealKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisionSealKeyResponse"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed or out-of-range input."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid caller credentials; nothing was done."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The KMS or the seal-signing key is unavailable or not configured; retry."
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "Generate, wrap and sign an environment seal key",
+        "tags": [
+          "keys"
+        ]
+      }
+    },
+    "/v1/seal-keys/verifying-key": {
+      "get": {
+        "operationId": "getSealVerifyingKey",
+        "summary": "The public key that verifies seal-key signatures",
+        "description": "Pinned into client builds; a client checks a seal key against it before sealing a value.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SealVerifyingKey"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid caller credentials; nothing was done."
+          },
+          "503": {
+            "description": "The seal-signing key is not configured.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
         ]
       }
     }

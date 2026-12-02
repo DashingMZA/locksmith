@@ -273,6 +273,98 @@ async fn material_returns_ciphertext_and_wrapped_dek_only() {
     assert_problem(&r, StatusCode::UNAUTHORIZED, "unauthenticated");
 }
 
+/// t7: a version sealed in the browser (alg_id 3, key id `seal:<id>`) comes with its environment's seal key, the
+/// private half still KMS-wrapped. A KMS-wrapped version has no `seal_key`.
+#[tokio::test]
+async fn sealed_material_carries_the_wrapped_seal_key() {
+    let f = Fixture::start().await;
+    let mut c = f._pg.admin().await;
+    let (project_id, environment_id): (Uuid, Uuid) = sqlx_core::query_as::query_as(
+        "SELECT project_id, environment_id FROM secrets WHERE id = $1",
+    )
+    .bind(f.secret_id)
+    .fetch_one(&mut c)
+    .await
+    .unwrap();
+    let key_id = Uuid::new_v4();
+    let wrapped_key: Vec<u8> = (0..80u8).rev().collect();
+    sqlx_core::query::query(
+        "INSERT INTO environment_seal_keys (id, org_id, project_id, environment_id, public_key, \
+         wrapped_private_key, wrap_key_id, signature, signing_key_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'gateway:v1', $7, 'seal-sign:00')",
+    )
+    .bind(key_id)
+    .bind(f.org_a)
+    .bind(project_id)
+    .bind(environment_id)
+    .bind(vec![7u8; 32])
+    .bind(&wrapped_key)
+    .bind(vec![9u8; 64])
+    .execute(&mut c)
+    .await
+    .unwrap();
+    let mut hpke = vec![b'L', b'S', 1, 3];
+    hpke.extend_from_slice(key_id.as_bytes());
+    hpke.resize(100, 4);
+    sqlx_core::query::query(
+        "INSERT INTO secret_versions (org_id, secret_id, version, ciphertext, wrapped_dek, key_id)
+         VALUES ($1, $2, 2, $3, $4, $5)",
+    )
+    .bind(f.org_a)
+    .bind(f.secret_id)
+    .bind(&f.ciphertext)
+    .bind(&hpke)
+    .bind(format!("seal:{key_id}"))
+    .execute(&mut c)
+    .await
+    .unwrap();
+    c.close().await.unwrap();
+
+    let r = get(
+        &f.app,
+        &material_uri(f.secret_id, 2),
+        Some(&bearer(TOKEN)),
+        Some(f.org_a),
+        &[],
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["key_id"], format!("seal:{key_id}"));
+    assert_eq!(
+        STANDARD
+            .decode(r.body["wrapped_dek"].as_str().unwrap())
+            .unwrap(),
+        hpke
+    );
+    let seal = &r.body["seal_key"];
+    let mut keys: Vec<&str> = seal
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["environment_id", "wrap_key_id", "wrapped_key"]);
+    assert_eq!(seal["environment_id"], environment_id.to_string());
+    assert_eq!(seal["wrap_key_id"], "gateway:v1");
+    assert_eq!(
+        STANDARD
+            .decode(seal["wrapped_key"].as_str().unwrap())
+            .unwrap(),
+        wrapped_key
+    );
+
+    let r = get(
+        &f.app,
+        &material_uri(f.secret_id, 1),
+        Some(&bearer(TOKEN)),
+        Some(f.org_a),
+        &[],
+    )
+    .await;
+    assert!(r.body.get("seal_key").is_none());
+}
+
 /// Org-scoped through the tenant helper: org B gets `404` for org A's version, the same body as
 /// for a version or secret that does not exist.
 #[tokio::test]

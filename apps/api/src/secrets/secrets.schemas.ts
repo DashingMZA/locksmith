@@ -16,7 +16,7 @@ export type Secret = z.infer<typeof Secret>;
 export const NewSecret = z.strictObject({ name: z.string(), description: z.string().optional() });
 
 /** Metadata only; the Rust `SecretVersion` has no value, DEK, ciphertext or wrapped DEK field either. */
-const SecretVersion = z.object({
+export const SecretVersion = z.object({
   secret_id: z.string(),
   version: z.number().int().min(0),
   key_id: z.string(),

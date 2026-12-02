@@ -19,6 +19,9 @@ pub const ALG_AES_256_GCM: u8 = 1;
 /// `dek-wrap` blobs only: the body after the header is an AWS KMS `Encrypt` ciphertext blob (variable length,
 /// opaque), with the A0-7 AAD sent as the KMS encryption context. Never valid for a secret payload.
 pub const ALG_AWS_KMS: u8 = 2;
+/// `dek-wrap` blobs only: a DEK sealed with HPKE base mode (RFC 9180): DHKEM(X25519, HKDF-SHA256), HKDF-SHA256,
+/// AES-256-GCM, to an environment seal key ([`crate::seal_dek_hpke`]). t7 design decision 1.
+pub const ALG_HPKE_X25519_SHA256_AES256GCM: u8 = 3;
 pub const HEADER_LEN: usize = 20;
 pub const NONCE_LEN: usize = 12;
 pub const TAG_LEN: usize = 16;
@@ -114,6 +117,34 @@ impl Header {
         let mut key_id = [0u8; 16];
         key_id.copy_from_slice(&blob[4..HEADER_LEN]);
         Ok(Self::v1(KeyId(key_id)))
+    }
+
+    /// The header of an HPKE-wrapped DEK; `key_id` names the environment seal key.
+    pub fn hpke_dek(key_id: KeyId) -> Self {
+        Self {
+            format_ver: FORMAT_V1,
+            alg_id: ALG_HPKE_X25519_SHA256_AES256GCM,
+            key_id,
+        }
+    }
+
+    /// As [`Self::parse`], for an HPKE-wrapped DEK: accepts [`ALG_HPKE_X25519_SHA256_AES256GCM`] only.
+    pub(crate) fn parse_hpke(blob: &[u8]) -> Result<Self, EnvelopeError> {
+        if blob.len() >= HEADER_LEN
+            && blob[..2] == MAGIC
+            && blob[2] == FORMAT_V1
+            && blob[3] == ALG_HPKE_X25519_SHA256_AES256GCM
+        {
+            let mut key_id = [0u8; 16];
+            key_id.copy_from_slice(&blob[4..HEADER_LEN]);
+            return Ok(Self::hpke_dek(KeyId(key_id)));
+        }
+        // Anything else fails the way the payload parser reports it (bad magic, version or algorithm).
+        Self::parse(blob)?;
+        Err(EnvelopeError::UnsupportedFormat {
+            field: FormatField::Algorithm,
+            value: blob[3],
+        })
     }
 
     /// The header of a wrapped DEK made by AWS KMS ([`ALG_AWS_KMS`]).

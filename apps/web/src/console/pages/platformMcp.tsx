@@ -172,7 +172,7 @@ function Overview() {
         Use the Hub MCP for your own assistant to ask about Locksmith, the Agent MCP for coding agents doing a job, and
         the Local MCP when one developer works on a laptop without the cloud.
       </p>
-      <Card className="panel pf-rule p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+      <Card variant="panel" className="panel pf-rule block">
         <h2>
           <Icon name="shield" /> An agent never receives a stored secret value
         </h2>
@@ -227,7 +227,7 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
       <Head title={NAME[layer]} sub={LEDE[layer]} />
       <Tabs at={layer} />
 
-      <Card className="panel pf-block p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+      <Card variant="panel" className="panel pf-block block">
         <h2>Server</h2>
         <div className="set-row">
           <div>
@@ -491,7 +491,7 @@ function Connect({ layer }: { layer: Layer }) {
     }
   };
   return (
-    <Card className="panel pf-block pf-top p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+    <Card variant="panel" className="panel pf-block pf-top block">
       <h2>Connect a client</h2>
       <p className="text-muted-foreground">
         {layer === "local"

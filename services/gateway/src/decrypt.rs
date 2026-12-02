@@ -22,9 +22,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
+use ls_envelope::header::{ALG_HPKE_X25519_SHA256_AES256GCM, HEADER_LEN};
 use ls_envelope::{
-    Binding, DataKey, Header, KeyWrapper, Purpose, SecretBytes, SecretKey32, WrapError, WrappedDek,
-    open_version,
+    Binding, DataKey, Header, KeyWrapper, Purpose, SealPrivateKey, SecretBytes, SecretKey32,
+    WrapError, WrappedDek, open_dek_hpke, open_version,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use secrecy::{ExposeSecret, SecretString};
@@ -46,7 +47,18 @@ const MAX_MATERIAL_RESPONSE: usize = 1024 * 1024;
 /// The stored envelope of one secret version. Not secret: ciphertext and a KMS-wrapped key.
 pub struct Material {
     pub ciphertext: Vec<u8>,
+    /// What the KMS unwraps: the version's data key, or for a browser-sealed version
+    /// ([`Self::sealed`]) the private half of its environment's seal key.
     pub wrapped_dek: WrappedDek,
+    /// A version sealed in the browser (t7): its data key, sealed with HPKE to the seal key.
+    pub sealed: Option<SealedDek>,
+}
+
+/// A data key sealed with HPKE to an environment seal key (A0-7 `dek-wrap`, alg_id 3). Not secret.
+pub struct SealedDek {
+    /// The seal key's environment: the KMS binding of its private half is (org, environment, 0).
+    pub environment_id: Uuid,
+    pub blob: Vec<u8>,
 }
 
 /// Why the material could not be fetched. No variant carries a response body.
@@ -242,6 +254,14 @@ struct MaterialJson {
     key_id: String,
     ciphertext: String,
     wrapped_dek: String,
+    seal_key: Option<SealKeyJson>,
+}
+
+#[derive(Deserialize)]
+struct SealKeyJson {
+    environment_id: Uuid,
+    wrap_key_id: String,
+    wrapped_key: String,
 }
 
 /// Parse the endpoint's JSON and check it answers the question asked.
@@ -260,6 +280,9 @@ pub fn parse_material(
     let wrapped = B64
         .decode(&m.wrapped_dek)
         .map_err(|_| MaterialError::BadResponse)?;
+    if wrapped.get(3) == Some(&ALG_HPKE_X25519_SHA256_AES256GCM) {
+        return parse_sealed(ciphertext, wrapped, &m.key_id, m.seal_key);
+    }
     let wrapped_dek = WrappedDek::from_bytes(wrapped).map_err(|_| MaterialError::BadResponse)?;
     if wrapped_dek.key_id().to_string() != m.key_id {
         return Err(MaterialError::BadResponse);
@@ -267,6 +290,40 @@ pub fn parse_material(
     Ok(Material {
         ciphertext,
         wrapped_dek,
+        sealed: None,
+    })
+}
+
+/// A browser-sealed version: the row's key id names the seal key in the HPKE header, and the seal
+/// key's private half is a KMS wrap under the key id the answer states.
+fn parse_sealed(
+    ciphertext: Vec<u8>,
+    blob: Vec<u8>,
+    key_id: &str,
+    seal_key: Option<SealKeyJson>,
+) -> Result<Material, MaterialError> {
+    let seal_key = seal_key.ok_or(MaterialError::BadResponse)?;
+    let header_key = blob
+        .get(4..HEADER_LEN)
+        .and_then(|b| Uuid::from_slice(b).ok())
+        .ok_or(MaterialError::BadResponse)?;
+    if key_id != format!("seal:{header_key}") {
+        return Err(MaterialError::BadResponse);
+    }
+    let private = B64
+        .decode(&seal_key.wrapped_key)
+        .map_err(|_| MaterialError::BadResponse)?;
+    let wrapped_dek = WrappedDek::from_bytes(private).map_err(|_| MaterialError::BadResponse)?;
+    if wrapped_dek.key_id().to_string() != seal_key.wrap_key_id {
+        return Err(MaterialError::BadResponse);
+    }
+    Ok(Material {
+        ciphertext,
+        wrapped_dek,
+        sealed: Some(SealedDek {
+            environment_id: seal_key.environment_id,
+            blob,
+        }),
     })
 }
 
@@ -474,14 +531,28 @@ impl Decryptor {
         let dek = match self.cache.get(secret_id, version) {
             Some(dek) => dek,
             None => {
-                let key = self
-                    .unwrapper
-                    .unwrap_dek(
-                        &material.wrapped_dek,
-                        &self.binding(secret_id, version, Purpose::DekWrap),
-                    )
-                    .await
-                    .map_err(DecryptError::Unwrap)?;
+                let dek_binding = self.binding(secret_id, version, Purpose::DekWrap);
+                let key = match &material.sealed {
+                    None => self
+                        .unwrapper
+                        .unwrap_dek(&material.wrapped_dek, &dek_binding)
+                        .await
+                        .map_err(DecryptError::Unwrap)?,
+                    Some(sealed) => {
+                        // The seal key's private half is wrapped for (org, environment, version 0).
+                        let private = self
+                            .unwrapper
+                            .unwrap_dek(
+                                &material.wrapped_dek,
+                                &self.binding(sealed.environment_id, 0, Purpose::DekWrap),
+                            )
+                            .await
+                            .map_err(DecryptError::Unwrap)?;
+                        let private = SealPrivateKey::from_secret(private);
+                        open_dek_hpke(&private, &dek_binding, &sealed.blob)
+                            .map_err(|_| DecryptError::Open)?
+                    }
+                };
                 let header = Header::parse(&material.ciphertext).map_err(|_| DecryptError::Open)?;
                 self.cache
                     .insert(secret_id, version, DataKey::from_parts(header.key_id, key))
@@ -557,6 +628,7 @@ pub(crate) mod testkit {
             Material {
                 ciphertext: self.ciphertext.clone(),
                 wrapped_dek: WrappedDek::from_bytes(self.wrapped.clone()).unwrap(),
+                sealed: None,
             }
         }
     }
@@ -861,5 +933,111 @@ mod tests {
         h.abort();
         assert!(cache.is_empty());
         assert!(weak.upgrade().is_none());
+    }
+
+    /// t7: a version sealed in the browser opens through the seal key: the KMS unwraps the seal
+    /// key's private half for (org, environment, 0), which opens the HPKE-sealed data key.
+    #[tokio::test]
+    async fn opens_a_browser_sealed_version() {
+        use ls_envelope::{KeyId, seal_dek_hpke, seal_version};
+        const ENV: Uuid = Uuid::from_u128(0x0197c1f0_0000_7000_8000_0000000000e1);
+        let private = [5u8; 32];
+        let public = SealPrivateKey::from_secret(SecretKey32::from_bytes(private)).public_key();
+        let payload = Binding {
+            org_id: *ORG.as_bytes(),
+            secret_id: *SECRET.as_bytes(),
+            version: 1,
+            purpose: Purpose::SecretPayload,
+        };
+        let (ciphertext, dek) = seal_version(&payload, &SecretBytes::new(VALUE.to_vec()))
+            .unwrap()
+            .into_parts();
+        let seal_id = Uuid::new_v4();
+        let wrap = Binding {
+            purpose: Purpose::DekWrap,
+            ..payload
+        };
+        let blob = seal_dek_hpke(&dek, &public, KeyId(*seal_id.as_bytes()), &wrap).unwrap();
+        let json = |key_id: String| {
+            serde_json::json!({
+                "secret_id": SECRET,
+                "version": 1,
+                "key_id": key_id,
+                "ciphertext": B64.encode(&ciphertext),
+                "wrapped_dek": B64.encode(&blob),
+                "seal_key": {
+                    "environment_id": ENV,
+                    "wrap_key_id": key().to_string(),
+                    "wrapped_key": B64.encode(seal(ORG, ENV, 0, b"x").wrapped),
+                },
+            })
+            .to_string()
+        };
+        let good = json(format!("seal:{seal_id}"));
+        // The row's key id must name the seal key in the HPKE header, and a seal key is required.
+        assert!(
+            parse_material(
+                json("seal:00000000-0000-4000-8000-000000000000".into()).as_bytes(),
+                SECRET,
+                1
+            )
+            .is_err()
+        );
+        let mut no_key: serde_json::Value = serde_json::from_str(&good).unwrap();
+        no_key.as_object_mut().unwrap().remove("seal_key");
+        assert!(parse_material(no_key.to_string().as_bytes(), SECRET, 1).is_err());
+
+        struct One(String);
+        impl MaterialSource for One {
+            fn fetch(&self, s: Uuid, v: u32) -> BoxFuture<'_, Result<Material, MaterialError>> {
+                Box::pin(async move { parse_material(self.0.as_bytes(), s, v) })
+            }
+        }
+        /// Hands back the seal private key, only for the environment binding at version 0.
+        struct SealKms([u8; 32], AtomicUsize);
+        impl Unwrapper for SealKms {
+            fn unwrap_dek<'a>(
+                &'a self,
+                _w: &'a WrappedDek,
+                b: &'a Binding,
+            ) -> BoxFuture<'a, Result<SecretKey32, WrapError>> {
+                self.1.fetch_add(1, Ordering::SeqCst);
+                let ok = b.org_id == *ORG.as_bytes()
+                    && b.secret_id == *ENV.as_bytes()
+                    && b.version == 0
+                    && b.purpose == Purpose::DekWrap;
+                let key = self.0;
+                Box::pin(async move {
+                    if ok {
+                        Ok(SecretKey32::from_bytes(key))
+                    } else {
+                        Err(WrapError::Rejected { status: 400 })
+                    }
+                })
+            }
+        }
+        let kms = Arc::new(SealKms(private, AtomicUsize::new(0)));
+        let d = Decryptor::new(
+            ORG,
+            Arc::new(One(good.clone())),
+            kms.clone(),
+            Arc::new(DekCache::new(CacheSettings::default())),
+        );
+        assert_eq!(d.decrypt(SECRET, 1).await.unwrap().expose(), VALUE);
+        // Cached: a second read does not unwrap again.
+        assert_eq!(d.decrypt(SECRET, 1).await.unwrap().expose(), VALUE);
+        assert_eq!(kms.1.load(Ordering::SeqCst), 1);
+
+        // Another seal private key cannot open it.
+        let wrong = Decryptor::new(
+            ORG,
+            Arc::new(One(good)),
+            Arc::new(SealKms([6u8; 32], AtomicUsize::new(0))),
+            Arc::new(DekCache::new(CacheSettings::default())),
+        );
+        assert_eq!(
+            wrong.decrypt(SECRET, 1).await.err(),
+            Some(DecryptError::Open)
+        );
     }
 }

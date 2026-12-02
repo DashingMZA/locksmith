@@ -216,6 +216,9 @@
 
 /* Card and alert: flat plates. An alert carries a lamp-coloured edge. */
 [data-slot="card"] { border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); box-shadow: none; }
+[data-slot="card"][data-variant="panel"] { border-radius: 14px; box-shadow: var(--shadow-sm); }
+[data-slot="card"][data-variant="panel"] h2 { margin: 0; font-size: var(--font-size-lg); line-height: 22px; font-weight: 600; }
+[data-slot="card"][data-variant="panel"] p { margin: 2px 0 0; }
 [data-slot="card-title"] { font-size: var(--font-size-lg); line-height: 22px; font-weight: 600; }
 [data-slot="alert"] { border: 1px solid var(--border); border-left: 3px solid var(--brand); border-radius: var(--radius-xl); background: var(--card); }
 [data-slot="alert"][data-variant="destructive"] { border-color: var(--destructive-border); border-left-color: var(--destructive); background: var(--destructive-weak); color: var(--destructive-text); }

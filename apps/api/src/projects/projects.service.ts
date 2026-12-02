@@ -25,6 +25,9 @@ const toEnvironment = (r: Row & { project_id: string }): Environment => ({
   updated_at: iso(r.updated_at),
 });
 
+/** The environments a new project starts with (migration 0031 gave them to the projects made before). */
+const FIRST_ENVIRONMENTS = ["development", "staging", "production"] as const;
+
 const PROJECT_COLS = ["id", "name", "description", "created_at", "updated_at"] as const;
 const ENV_COLS = ["id", "project_id", "name", "description", "created_at", "updated_at"] as const;
 
@@ -43,8 +46,13 @@ export class ProjectsService {
     const row = await this.tx
       .insertInto("projects")
       .values({ org_id: this.tenant.orgId()!, name, description })
-      .returning(PROJECT_COLS)
+      .returning([...PROJECT_COLS, "org_id"])
       .executeTakeFirstOrThrow();
+    // Every project starts with the usual environments, in the same transaction, so it can hold a secret at once.
+    await this.tx
+      .insertInto("environments")
+      .values(FIRST_ENVIRONMENTS.map((env) => ({ org_id: row.org_id, project_id: row.id, name: env })))
+      .execute();
     return toProject(row);
   }
 
@@ -80,8 +88,12 @@ export class ProjectsService {
     return toProject(row);
   }
 
-  /** A project with environments is a 409 (parents are RESTRICT-deleted): the filter maps the foreign-key error. */
+  /**
+   * The project's empty environments go with it. One that still holds a secret makes it a 409 (parents are
+   * RESTRICT-deleted): the filter maps the foreign-key error, and the transaction keeps everything as it was.
+   */
   async deleteProject(id: string): Promise<void> {
+    await this.tx.deleteFrom("environments").where("project_id", "=", id).execute();
     const res = await this.tx.deleteFrom("projects").where("id", "=", id).executeTakeFirst();
     if (res.numDeletedRows === 0n) throw new ProblemException("not-found");
   }

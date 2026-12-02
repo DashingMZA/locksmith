@@ -10,6 +10,8 @@ pub const ENV_DATABASE_URL: &str = "LOCKSMITH_CORE_DATABASE_URL";
 pub const ENV_OPENBAO_ADDR: &str = "LOCKSMITH_CORE_OPENBAO_ADDR";
 pub const ENV_OPENBAO_TOKEN: &str = "LOCKSMITH_CORE_OPENBAO_TOKEN";
 pub const ENV_AGENT_SIGNING_KEY: &str = "LOCKSMITH_CORE_AGENT_SIGNING_KEY";
+/// Base64 32-byte Ed25519 seed that signs environment seal keys (t7). Separate from the agent signing key.
+pub const ENV_SEAL_SIGNING_KEY: &str = "LOCKSMITH_CORE_SEAL_SIGNING_KEY";
 /// Local development only: `1` lets workload issuers live on loopback or private addresses.
 pub const ENV_WORKLOAD_ALLOW_PRIVATE_ISSUERS: &str =
     "LOCKSMITH_CORE_WORKLOAD_ALLOW_PRIVATE_ISSUERS";
@@ -64,6 +66,7 @@ pub struct Config {
     pub aws_kms: Option<AwsKms>,
     /// Base64 32-byte Ed25519 seed for agent tokens. Secret.
     pub agent_signing_key: Option<SecretString>,
+    pub seal_signing_key: Option<SecretString>,
     /// Whether workload issuers may be on private addresses (local development only).
     pub workload_allow_private_issuers: bool,
 }
@@ -183,6 +186,9 @@ impl Config {
             dek_kms,
             aws_kms,
             agent_signing_key: get(ENV_AGENT_SIGNING_KEY)
+                .filter(|v| !v.trim().is_empty())
+                .map(SecretString::from),
+            seal_signing_key: get(ENV_SEAL_SIGNING_KEY)
                 .filter(|v| !v.trim().is_empty())
                 .map(SecretString::from),
         })

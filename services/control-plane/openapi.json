@@ -2249,6 +2249,31 @@
         ],
         "type": "object"
       },
+      "SealKeyMaterial": {
+        "description": "The KMS-wrapped private half of an environment seal key (t7). Never the key itself.",
+        "properties": {
+          "environment_id": {
+            "description": "The environment the key belongs to (the KMS binding's `secret_id`, at version 0).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "wrap_key_id": {
+            "description": "The KMS key the private half is wrapped under, e.g. `gateway:v1`.",
+            "type": "string"
+          },
+          "wrapped_key": {
+            "contentEncoding": "base64",
+            "description": "A0-7 `dek-wrap` blob of the private half (KMS-wrapped), standard base64 with padding.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment_id",
+          "wrap_key_id",
+          "wrapped_key"
+        ],
+        "type": "object"
+      },
       "Secret": {
         "properties": {
           "created_at": {
@@ -2352,6 +2377,17 @@
           "key_id": {
             "description": "The KMS key the data key is wrapped under, e.g. `gateway:v1`.",
             "type": "string"
+          },
+          "seal_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SealKeyMaterial",
+                "description": "Only for a version sealed in the browser (t7, `wrapped_dek` alg_id 3): the environment seal key the data key\nwas sealed to, with its private half still KMS-wrapped. The gateway unwraps that, then opens the data key."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "secret_id": {
             "format": "uuid",

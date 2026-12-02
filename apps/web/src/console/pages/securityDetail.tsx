@@ -57,11 +57,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
       </Head>
       <div className="detail-cols sc-cols">
         <div className="sc-stack">
-          <Card
-            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-            role="region"
-            aria-labelledby="fd-what"
-          >
+          <Card variant="panel" className="panel block" role="region" aria-labelledby="fd-what">
             <h2 id="fd-what">What and where</h2>
             <dl className="sc-facts">
               {(
@@ -108,11 +104,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
           </Card>
         </div>
         <div className="sc-stack">
-          <Card
-            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-            role="region"
-            aria-labelledby="fd-secret"
-          >
+          <Card variant="panel" className="panel block" role="region" aria-labelledby="fd-secret">
             <h2 id="fd-secret">Matching Locksmith secret</h2>
             {f.secret && project ? (
               <>
@@ -140,11 +132,7 @@ export function FindingView({ id, say }: { id: string; say: (note: string) => vo
               </p>
             )}
           </Card>
-          <Card
-            className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-            role="region"
-            aria-labelledby="fd-act"
-          >
+          <Card variant="panel" className="panel block" role="region" aria-labelledby="fd-act">
             <h2 id="fd-act">Not a real secret?</h2>
             {asking ? (
               <form

@@ -51,19 +51,19 @@ export async function signIn(page: Page, who: keyof typeof USERS = "alice") {
 }
 
 /**
- * Reloads the page. Tokens live in memory only, so the console asks to sign in again; Keycloak's own session then
- * signs the person in without a password.
+ * Reloads the page. Tokens live in memory only, so the console goes back through Keycloak by itself; Keycloak's own
+ * session signs the person in again without a password or a click.
  */
 export async function reload(page: Page) {
   await page.reload();
   await signInAgain(page);
 }
 
-/** After the console reloaded itself (it does when it opens another organization): sign in again, no password. */
+/** After the console reloaded itself (it does when it opens another organization): back in, no password, no click. */
 export async function signInAgain(page: Page) {
-  await page.getByRole("button", { name: "Continue with email" }).click();
   await expect(console_(page)).toBeVisible();
   await expect(page.locator("#password")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue with email" })).toHaveCount(0);
 }
 
 /** Opens a console page by its address, as a link would. */

@@ -145,6 +145,16 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "aws kms wrapped deks",
         include_str!("../migrations/0029_aws_kms_wrapped_deks.sql"),
     ),
+    (
+        30,
+        "environment seal keys",
+        include_str!("../migrations/0030_environment_seal_keys.sql"),
+    ),
+    (
+        31,
+        "default environments",
+        include_str!("../migrations/0031_default_environments.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

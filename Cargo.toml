@@ -15,6 +15,9 @@ publish = false
 wiremock = "0.6.5"
 testcontainers = "0.28"
 proptest = "1.12"
+# RFC 9180 HPKE for the browser-sealed DEK (t7 design decision 1). No default features: the
+# default set pulls ML-KEM and ChaCha, which the format does not use and which grow the wasm.
+hpke = { version = "=0.15.1", default-features = false, features = ["alloc", "x25519", "aes"] }
 
 # Shared runtime dependencies (crates inherit with `workspace = true` and add their own `features`).
 tokio = "1.54"

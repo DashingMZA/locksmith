@@ -255,6 +255,9 @@ export function childEnvs(p, env = process.env) {
       LOCKSMITH_CORE_SERVICE_TOKEN: p["core-service-token"],
       LOCKSMITH_CORE_DATABASE_URL: appUrl,
       LOCKSMITH_CORE_AGENT_SIGNING_KEY: p["agent-signing-key"],
+      // Signs environment seal keys (t7), so the console can encrypt a value in the browser. Optional: without it
+      // the console cannot add a secret value, and nothing else changes.
+      ...(p["seal-signing-key"] ? { LOCKSMITH_CORE_SEAL_SIGNING_KEY: p["seal-signing-key"] } : {}),
     },
     rust: {
       ...base,

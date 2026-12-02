@@ -202,7 +202,7 @@ function Sources({ say }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={add} aria-label="Add a source">
             <h2>Add a source</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
@@ -491,11 +491,7 @@ function SecuritySettings({ say }: PageProps) {
           </>
         }
       />
-      <Card
-        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-        role="region"
-        aria-labelledby="sec-when"
-      >
+      <Card variant="panel" className="panel block" role="region" aria-labelledby="sec-when">
         <h2 id="sec-when">When to scan</h2>
         <Row title="Scan on every push" about="Checks the new commits on every branch as soon as they arrive.">
           {sw("onPush", "Scan on every push")}
@@ -517,11 +513,7 @@ function SecuritySettings({ say }: PageProps) {
           {sw("transcripts", "Scan agent transcripts")}
         </Row>
       </Card>
-      <Card
-        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-        role="region"
-        aria-labelledby="sec-after"
-      >
+      <Card variant="panel" className="panel block" role="region" aria-labelledby="sec-after">
         <h2 id="sec-after">After a finding</h2>
         <Row
           title="Open a rotation automatically"

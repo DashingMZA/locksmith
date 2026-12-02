@@ -659,10 +659,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
   };
   if (done) {
     return (
-      <Card
-        className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4"
-        role="status"
-      >
+      <Card variant="panel" className="panel form mb-4" role="status">
         {done.kind === "open" ? (
           <>
             <h2>Session {done.id} is open</h2>
@@ -700,7 +697,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
     );
   }
   return (
-    <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+    <Card variant="panel" className="panel form mb-4">
       <form className="contents" onSubmit={submit} aria-label="Start a session">
         <h2>Start a session</h2>
         <div className="br-start">
@@ -815,7 +812,7 @@ function Resources({ say }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={add} aria-label="Add resource">
             <h2>Add a resource</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
@@ -1021,7 +1018,7 @@ function Accounts({ say }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={add} aria-label="Add account">
             <h2>Add an account</h2>
             <div className="br-start">
@@ -1440,7 +1437,7 @@ function SessionDetail({ id, say }: { id: string; say: PageProps["say"] }) {
           </Button>
         )}
       </Head>
-      <Card className="panel br-sec p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+      <Card variant="panel" className="panel br-sec block">
         <h2>Details</h2>
         <Facts
           rows={[
@@ -1455,7 +1452,7 @@ function SessionDetail({ id, say }: { id: string; say: PageProps["say"] }) {
         />
       </Card>
       {isLive && (
-        <Card className="panel br-sec p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+        <Card variant="panel" className="panel br-sec block">
           <h2>Connect</h2>
           <p className="text-muted-foreground small">
             Run this in a terminal. The password is never shown: the broker types it in for you.
@@ -1463,7 +1460,7 @@ function SessionDetail({ id, say }: { id: string; say: PageProps["say"] }) {
           <CommandBox cmd={cmdOf(s)} say={say} />
         </Card>
       )}
-      <Card className="panel br-sec p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+      <Card variant="panel" className="panel br-sec block">
         <SectionHead>
           <h2>{isLive ? "Transcript so far" : "Transcript"}</h2>
           <span className="n">{plural(lines.length, "line")}</span>
@@ -1563,10 +1560,7 @@ function Recordings({ sub, say }: PageProps) {
               </ul>
             )}
             {sel ? (
-              <Card
-                className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-                aria-label="Transcript"
-              >
+              <Card variant="panel" className="panel block" aria-label="Transcript">
                 <h2>
                   {sel.who} on {sel.res}
                 </h2>
@@ -1678,11 +1672,7 @@ function BrokerSettings({ say }: PageProps) {
   return (
     <form className="settings" onSubmit={save}>
       <Head title="Settings" sub="Limits and rules that apply to every session opened through the broker." />
-      <Card
-        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-        role="region"
-        aria-labelledby="br-limits"
-      >
+      <Card variant="panel" className="panel block" role="region" aria-labelledby="br-limits">
         <h2 id="br-limits">Session limits</h2>
         <Row
           title="Longest session"
@@ -1703,11 +1693,7 @@ function BrokerSettings({ say }: PageProps) {
           {pick("approval", "A session needs approval", ["Never", "Production only", "Always"])}
         </Row>
       </Card>
-      <Card
-        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-        role="region"
-        aria-labelledby="br-rec"
-      >
+      <Card variant="panel" className="panel block" role="region" aria-labelledby="br-rec">
         <h2 id="br-rec">Recording</h2>
         <Row
           title="Record every session"
@@ -1724,11 +1710,7 @@ function BrokerSettings({ say }: PageProps) {
           {pick("keep", "Keep recordings for", ["30 days", "90 days", "1 year", "7 years"])}
         </Row>
       </Card>
-      <Card
-        className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-        role="region"
-        aria-labelledby="br-block"
-      >
+      <Card variant="panel" className="panel block" role="region" aria-labelledby="br-block">
         <h2 id="br-block">Blocked commands</h2>
         <p className="text-muted-foreground small">
           A command that contains one of these is stopped before it runs, for everyone including admins. Transcript

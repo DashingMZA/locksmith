@@ -194,7 +194,7 @@ function Syncs({ project, say }: PageProps) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={add} aria-label="Add sync">
             <h2>Add a sync</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 lc-add">

@@ -65,6 +65,8 @@ services:
       LOCKSMITH_CORE_OPENBAO_TOKEN: ${OPENBAO_AUDIT_CHECKPOINT_TOKEN:-dev-only-audit-checkpoint}
       LOCKSMITH_CORE_OPENBAO_DEK_TOKEN: ${OPENBAO_CORE_TOKEN:-dev-only-core}
       LOCKSMITH_CORE_AGENT_SIGNING_KEY: ${LOCKSMITH_CORE_AGENT_SIGNING_KEY:-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}
+      # t7: signs environment seal keys; the console pins its public half (VITE_SEAL_VERIFYING_KEY). Dev-only seed.
+      LOCKSMITH_CORE_SEAL_SIGNING_KEY: ${LOCKSMITH_CORE_SEAL_SIGNING_KEY:-ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=}
     ports: ["127.0.0.1:${LOCKSMITH_CORE_PORT:-8091}:8090"]
     depends_on:
       postgres: {condition: service_healthy}
