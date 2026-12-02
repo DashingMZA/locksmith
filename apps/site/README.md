@@ -1,6 +1,6 @@
 # Locksmith landing page
 
-One static page that says what Locksmith is, how far along it is, and collects emails for the waiting list. Built from the design system (`@locksmith-hq/ui`): its tokens, both fonts, the mark and wordmark, and the kit's `RelayPath`, `Pill`, `ScopeChip`, `Table`, `Alert`, `Button` and `Input`.
+One static page that says what Locksmith is, how far along it is, and collects emails for the waiting list. It keeps the brand of the design system (`@locksmith-hq/ui`): its tokens, both fonts, the mark and wordmark, and kit parts such as `RelayPath`, `Timeline`, `LeaseTimer`, `ScopeChip`, `Pill`, `Table`, `Accordion`, `Button` and `Input`. The page opens dark; a visitor can switch to light.
 
 ```sh
 npm run dev --workspace apps/site     # http://127.0.0.1:5174
@@ -8,11 +8,18 @@ npm run build --workspace apps/site   # static files in apps/site/dist
 npm test --workspace apps/site
 ```
 
+## How the page is laid out
+
+- **A list of screens.** The hero is the first screen alone, and every section after it is one screen tall at a desktop size, so a screen never shows the next section's heading. `Ways` is two screens tall on a desktop: it holds the screen while its three steps open with the scroll.
+- **One pair of edges.** The header, every section and the footer stand on `.wrap` and its twelve columns. A split puts the words on five columns and the picture on seven.
+- **Pictures of the product.** The hero's pieces, the app window and the tables are made from the product's own parts. Their names, ids and times are made up for the picture and follow `apps/desktop/src/mock.ts`.
+- **Motion in three places.** The hero arrives once on load, `Ways` follows the scroll inside its own section, and buttons and links answer the pointer. Anything that loops has a pause button and rests under reduced motion.
+
 ## Growing the page
 
-- **Words** are in `src/content.ts`. A line is listed as built only when it is in this repository today; when something ships, move its line.
-- **Sections** are one file each in `src/sections/`, in the order `src/App.tsx` lists them. A new section (pricing, docs, customers) is a file that wraps its content in `Section`, a line in `App.tsx` and, if it deserves one, a link in `Header.tsx`.
-- **Page layout and display type** are in `src/site.css`. Anything that looks like a control comes from the kit, not from here.
+- **Words** are in `src/content.ts`. A line says something is built only when it is in this repository today; when something ships, change its line.
+- **Sections** are one file each in `src/sections/`, in the order `src/App.tsx` lists them. A new section (pricing, docs, customers) is a `<section>` with one `.wrap`, its `h2` first, then its content; add a line in `App.tsx` and, if it deserves one, a link in `Nav.tsx`. Keep it to one screen of content.
+- **Page layout and display type** are in `src/site.css`.
 
 ## The waiting list
 

@@ -1,41 +1,33 @@
-// Light, dark or the system setting, under the same key as the console, so a choice made here carries over.
+// Dark or light. The page opens dark, the way a terminal does; a visitor who picks light keeps it, under the
+// same key as the console.
 import { useLayoutEffect, useState } from "react";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 
-type Appearance = "system" | "light" | "dark";
+type Appearance = "light" | "dark";
 const KEY = "locksmith-appearance";
 const saved = (): Appearance => {
   try {
-    const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    return localStorage.getItem(KEY) === "light" ? "light" : "dark";
   } catch {
-    return "system";
+    return "dark";
   }
 };
 
 const ICONS = [
-  ["system", "System", Monitor],
-  ["light", "Light", Sun],
   ["dark", "Dark", Moon],
+  ["light", "Light", Sun],
 ] as const;
 
 export function AppearanceToggle({ className }: { className?: string }) {
   const [pref, setPref] = useState<Appearance>(saved);
   useLayoutEffect(() => {
     try {
-      if (pref === "system") localStorage.removeItem(KEY);
-      else localStorage.setItem(KEY, pref);
+      localStorage.setItem(KEY, pref);
     } catch {
       // Storage is blocked: the choice still holds for this visit.
     }
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      document.documentElement.dataset.theme = pref === "system" ? (mq.matches ? "dark" : "light") : pref;
-    };
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
+    document.documentElement.dataset.theme = pref;
   }, [pref]);
   return (
     <ToggleGroup
