@@ -229,6 +229,11 @@ export const OPEN = {
       name: "Plans add what teams need",
       text: "Team and Enterprise plans are planned, with approvals, single sign-on and audit streaming. No price yet.",
     },
+    {
+      // The repository is public, with issues open, CONTRIBUTING.md and CODE_OF_CONDUCT.md.
+      name: "Open to the community",
+      text: "Read the code, open an issue or send a pull request. The contributing guide and code of conduct say how.",
+    },
   ],
   source: "Read the source on GitHub",
   phases: [
