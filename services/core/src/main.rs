@@ -88,7 +88,7 @@ async fn main() -> ExitCode {
         use secrecy::ExposeSecret as _;
         match ls_core_service::seal_key_api::SealSigner::from_base64_seed(seed.expose_secret()) {
             Ok(signer) => state = state.with_seal_signer(std::sync::Arc::new(signer)),
-            Err(()) => {
+            Err(_) => {
                 tracing::error!("invalid seal signing key");
                 return ExitCode::FAILURE;
             }

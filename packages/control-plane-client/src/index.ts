@@ -35,7 +35,9 @@ export type NewEnvironment = components["schemas"]["NewEnvironment"];
 export type Secret = components["schemas"]["Secret"];
 export type SecretVersion = components["schemas"]["SecretVersion"];
 /** An environment's seal key: public half and the core's signature. Check it before sealing to it. */
-export type SealKey = Json<paths["/v1/projects/{project_id}/environments/{environment_id}/seal-key"]["get"]["responses"][200]>;
+export type SealKey = Json<
+  paths["/v1/projects/{project_id}/environments/{environment_id}/seal-key"]["get"]["responses"][200]
+>;
 /** A version the browser sealed: ciphertext and an HPKE-sealed data key only, never the value. */
 export type NewSealedVersion = NonNullable<
   paths["/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions"]["post"]["requestBody"]
@@ -210,7 +212,12 @@ export interface Client {
   createSecret(projectId: string, envId: string, body: NewSecret): Promise<Secret>;
   deleteSecret(projectId: string, envId: string, secretId: string): Promise<void>;
   getSealKey(projectId: string, envId: string): Promise<SealKey>;
-  createSealedVersion(projectId: string, envId: string, secretId: string, body: NewSealedVersion): Promise<SecretVersion>;
+  createSealedVersion(
+    projectId: string,
+    envId: string,
+    secretId: string,
+    body: NewSealedVersion,
+  ): Promise<SecretVersion>;
   listWorkloadIdentities(): Promise<WorkloadIdentity[]>;
   createWorkloadIdentity(body: NewWorkloadIdentity): Promise<WorkloadIdentity>;
   deleteWorkloadIdentity(id: string): Promise<void>;

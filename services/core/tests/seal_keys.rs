@@ -25,9 +25,11 @@ use uuid::Uuid;
 const ORG: &str = "11111111-1111-4111-8111-111111111111";
 const ENV: &str = "22222222-2222-4222-8222-222222222222";
 
+/// Wrapped blob -> (key, binding it was wrapped for).
+type Held = HashMap<Vec<u8>, ([u8; 32], Binding)>;
 /// Records the binding of every wrap, and opens what it wrapped.
 #[derive(Default)]
-struct FakeKms(Mutex<HashMap<Vec<u8>, ([u8; 32], Binding)>>);
+struct FakeKms(Mutex<Held>);
 impl KeyWrapper for FakeKms {
     async fn wrap(&self, dek: &DataKey, binding: &Binding) -> Result<WrappedDek, WrapError> {
         let mut blob = Header::v1(WrapKeyId::new("gateway", 1)?.to_key_id())

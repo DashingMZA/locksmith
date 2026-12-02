@@ -31,6 +31,18 @@ use zeroize::Zeroizing;
 use crate::app::AppState;
 use crate::audit_api::problem;
 
+/// The seal-signing seed is not 32 bytes of standard base64. Carries nothing of the input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidSealSeed;
+
+impl std::fmt::Display for InvalidSealSeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the seal signing key must be 32 bytes of base64")
+    }
+}
+
+impl std::error::Error for InvalidSealSeed {}
+
 /// The core's Ed25519 seal-signing key. No `Debug`, `Display` or `Clone`; zeroized on drop (ed25519-dalek).
 pub struct SealSigner {
     key: SigningKey,
@@ -39,9 +51,13 @@ pub struct SealSigner {
 
 impl SealSigner {
     /// From a base64 32-byte seed (`LOCKSMITH_CORE_SEAL_SIGNING_KEY`).
-    pub fn from_base64_seed(seed: &str) -> Result<Self, ()> {
-        let raw = Zeroizing::new(B64.decode(seed.trim().as_bytes()).map_err(|_| ())?);
-        let seed: Zeroizing<[u8; 32]> = Zeroizing::new(raw.as_slice().try_into().map_err(|_| ())?);
+    pub fn from_base64_seed(seed: &str) -> Result<Self, InvalidSealSeed> {
+        let raw = Zeroizing::new(
+            B64.decode(seed.trim().as_bytes())
+                .map_err(|_| InvalidSealSeed)?,
+        );
+        let seed: Zeroizing<[u8; 32]> =
+            Zeroizing::new(raw.as_slice().try_into().map_err(|_| InvalidSealSeed)?);
         let key = SigningKey::from_bytes(&seed);
         let vk = key.verifying_key().to_bytes();
         // A short public id, so a rotated key is told apart: the first 8 bytes of the verifying key.
@@ -97,22 +113,23 @@ fn no_store<T: Serialize>(body: T) -> Response {
         .into_response()
 }
 
-fn signer(state: &AppState) -> Result<&Arc<SealSigner>, Response> {
-    state.seal_signer().ok_or_else(|| {
-        problem(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "seal signing key not configured",
-        )
-    })
+fn signer(state: &AppState) -> Option<&Arc<SealSigner>> {
+    state.seal_signer()
+}
+
+fn no_signer() -> Response {
+    problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "seal signing key not configured",
+    )
 }
 
 pub async fn provision(State(state): State<AppState>, body: Bytes) -> Response {
     let Ok(req) = serde_json::from_slice::<ProvisionRequest>(&body) else {
         return problem(StatusCode::BAD_REQUEST, "malformed request");
     };
-    let signer = match signer(&state) {
-        Ok(s) => s,
-        Err(r) => return r,
+    let Some(signer) = signer(&state) else {
+        return no_signer();
     };
     let Some(kms) = state.dek_kms() else {
         return problem(
@@ -166,10 +183,10 @@ pub async fn provision(State(state): State<AppState>, body: Bytes) -> Response {
 
 pub async fn verifying_key(State(state): State<AppState>) -> Response {
     match signer(&state) {
-        Ok(s) => no_store(VerifyingKeyResponse {
+        Some(s) => no_store(VerifyingKeyResponse {
             signing_key_id: s.id().to_owned(),
             verifying_key: B64.encode(s.verifying_key()),
         }),
-        Err(r) => r,
+        None => no_signer(),
     }
 }

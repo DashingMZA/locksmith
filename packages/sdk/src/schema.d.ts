@@ -2416,6 +2416,18 @@ export interface components {
         RevokedAgentClientSet: {
             items: components["schemas"]["RevokedAgentClient"][];
         };
+        /** @description The KMS-wrapped private half of an environment seal key (t7). Never the key itself. */
+        SealKeyMaterial: {
+            /**
+             * Format: uuid
+             * @description The environment the key belongs to (the KMS binding's `secret_id`, at version 0).
+             */
+            environment_id: string;
+            /** @description The KMS key the private half is wrapped under, e.g. `gateway:v1`. */
+            wrap_key_id: string;
+            /** @description A0-7 `dek-wrap` blob of the private half (KMS-wrapped), standard base64 with padding. */
+            wrapped_key: string;
+        };
         Secret: {
             /** Format: date-time */
             created_at: string;
@@ -2462,6 +2474,7 @@ export interface components {
             ciphertext: string;
             /** @description The KMS key the data key is wrapped under, e.g. `gateway:v1`. */
             key_id: string;
+            seal_key?: components["schemas"]["SealKeyMaterial"] | null;
             /** Format: uuid */
             secret_id: string;
             /** Format: int32 */

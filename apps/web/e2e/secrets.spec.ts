@@ -76,7 +76,7 @@ test("a secret's value is sealed in the browser: add, new version, still there a
   await page.getByRole("button", { name: "Add secret" }).click();
   await page.locator('input[name="name"]').fill(name);
   await page.locator('input[name="value"]').fill(value);
-  const stored = page.waitForResponse((r) => /\/sealed-versions$/.test(r.url()));
+  const stored = page.waitForResponse((r) => r.url().endsWith("/sealed-versions"));
   await page.getByRole("button", { name: "Save secret" }).click();
   expect((await stored).status()).toBe(201);
   await expect(page.getByRole("button", { name }).first()).toBeVisible();
@@ -86,7 +86,7 @@ test("a secret's value is sealed in the browser: add, new version, still there a
   await page.getByRole("button", { name }).first().click();
   await page.getByRole("button", { name: "New version" }).click();
   await page.getByLabel("New value").fill(`${value}-2`);
-  const second = page.waitForResponse((r) => /\/sealed-versions$/.test(r.url()));
+  const second = page.waitForResponse((r) => r.url().endsWith("/sealed-versions"));
   await page.getByRole("button", { name: "Save v2" }).click();
   expect((await second).status()).toBe(201);
 
