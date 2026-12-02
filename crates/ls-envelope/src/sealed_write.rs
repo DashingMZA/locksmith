@@ -147,4 +147,45 @@ mod tests {
         );
         assert!(matches!(r, Err(EnvelopeError::Integrity)));
     }
+
+    /// Cross-language: a value sealed by the WebAssembly build (`packages/seal`, vector written by
+    /// its test with `GEN_SEAL_VECTOR=1`) opens here with the environment's private key.
+    #[test]
+    fn browser_sealed_vector_opens_natively() {
+        #[derive(serde::Deserialize)]
+        struct V {
+            sk_r: String,
+            org_id: String,
+            secret_id: String,
+            version: u32,
+            value: String,
+            ciphertext: String,
+            wrapped_dek: String,
+        }
+        let v: V = serde_json::from_str(include_str!("../vectors/browser-sealed-v1.json")).unwrap();
+        let arr = |h: &str| -> [u8; 16] { hex::decode(h).unwrap().try_into().unwrap() };
+        let sk = SealPrivateKey::from_secret(crate::SecretKey32::from_bytes(
+            hex::decode(&v.sk_r).unwrap().try_into().unwrap(),
+        ));
+        let b = Binding {
+            org_id: arr(&v.org_id),
+            secret_id: arr(&v.secret_id),
+            version: v.version,
+            purpose: Purpose::DekWrap,
+        };
+        let ct = hex::decode(&v.ciphertext).unwrap();
+        let dek = open_dek_hpke(&sk, &b, &hex::decode(&v.wrapped_dek).unwrap()).unwrap();
+        let dek = DataKey::from_parts(Header::parse(&ct).unwrap().key_id, dek);
+        let pb = Binding {
+            purpose: Purpose::SecretPayload,
+            ..b
+        };
+        assert!(open_version(&dek, &pb, &ct).unwrap().expose() == v.value.as_bytes());
+        // Bound to its version: the same blobs do not open as another version.
+        let other = Binding {
+            version: v.version + 1,
+            ..b
+        };
+        assert!(open_dek_hpke(&sk, &other, &hex::decode(&v.wrapped_dek).unwrap()).is_err());
+    }
 }

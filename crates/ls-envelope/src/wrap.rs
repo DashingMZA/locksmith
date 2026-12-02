@@ -15,7 +15,9 @@
 //! as a payload ([`crate::header`]): the 20 header bytes and `org_id ‖ secret_id ‖ version ‖
 //! dek-wrap`, so a wrapped DEK moved to another row, version or key fails to unwrap.
 
-use crate::header::{self, ALG_AWS_KMS, Binding, HEADER_LEN, Header, KeyId, Purpose};
+#[cfg(feature = "kms")]
+use crate::header::Purpose;
+use crate::header::{self, ALG_AWS_KMS, Binding, HEADER_LEN, Header, KeyId};
 use crate::{DataKey, EnvelopeError};
 use ls_crypto::SecretKey32;
 use std::future::Future;
@@ -145,6 +147,7 @@ impl WrappedDek {
     }
 
     /// Assemble from a header and the KMS output `nonce ‖ ciphertext ‖ tag`.
+    #[cfg(feature = "kms")]
     pub(crate) fn assemble(key_id: &WrapKeyId, kms_ct: &[u8]) -> Result<Self, WrapError> {
         if HEADER_LEN + kms_ct.len() != WRAPPED_DEK_LEN {
             return Err(WrapError::BadResponse);
@@ -156,6 +159,7 @@ impl WrappedDek {
     }
 
     /// Assemble an AWS KMS wrap: the [`header::ALG_AWS_KMS`] header, then the KMS ciphertext blob.
+    #[cfg(feature = "kms")]
     pub(crate) fn assemble_kms(key_id: &WrapKeyId, kms_blob: &[u8]) -> Result<Self, WrapError> {
         if kms_blob.is_empty() || kms_blob.len() > MAX_KMS_BLOB {
             return Err(WrapError::BadResponse);
@@ -186,10 +190,12 @@ impl WrappedDek {
     }
 
     /// The KMS ciphertext after the header: `nonce ‖ ciphertext ‖ tag`.
+    #[cfg(feature = "kms")]
     pub(crate) fn kms_ciphertext(&self) -> &[u8] {
         &self.blob[HEADER_LEN..]
     }
 
+    #[cfg(feature = "kms")]
     pub(crate) fn header(&self) -> [u8; HEADER_LEN] {
         let mut h = Header::v1(self.key_id.to_key_id());
         h.alg_id = self.alg_id;
@@ -207,6 +213,7 @@ impl std::fmt::Debug for WrappedDek {
 }
 
 /// Refuse a binding whose purpose is not `dek-wrap`.
+#[cfg(feature = "kms")]
 pub(crate) fn require_dek_wrap(binding: &Binding) -> Result<(), WrapError> {
     if binding.purpose == Purpose::DekWrap {
         Ok(())

@@ -81,6 +81,11 @@
       "project": [
         "*.mjs"
       ]
+    },
+    "packages/seal": {
+      "project": [
+        "src/**/*.ts"
+      ]
     }
   },
   "ignoreIssues": {
