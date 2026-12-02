@@ -18,6 +18,62 @@ export const HERO = {
   note: "One email when Locksmith opens. Nothing else.",
 } as const;
 
+/**
+ * The coding agents with a plugin in integrations/, with their own marks (public/agents, from the CC0 sets listed
+ * in public/agents/icons-credits.json; each mark belongs to its owner). An ink mark is one colour, so the page
+ * paints it in the text colour, light or dark.
+ */
+export const AGENTS = [
+  { name: "Claude Code", logo: "claude-icon" },
+  { name: "Cursor", logo: "cursor-icon", ink: true },
+  { name: "Codex", logo: "openai-icon", ink: true },
+  { name: "Gemini CLI", logo: "google-gemini-icon" },
+  { name: "GitHub Copilot", logo: "github-copilot", ink: true },
+  { name: "Windsurf", logo: "windsurf", ink: true },
+  { name: "Cline", logo: "cline-icon", ink: true },
+  { name: "OpenCode", logo: "opencode", ink: true },
+  { name: "Kiro", logo: "kiro" },
+] as const;
+
+/**
+ * The same call twice: with the key in the agent's environment, and through Locksmith. Each terminal ends by
+ * counting the live key in the agent's saved logs and transcripts. Lines in `marks` are lit: the key, and that count. The
+ * count of 14 is made up for the picture, like the other names and numbers in it.
+ */
+export const LEAK = {
+  title: "The same call, without the key",
+  without: {
+    name: "Without Locksmith",
+    lines: [
+      "$ cat .env",
+      "STRIPE_SECRET_KEY=sk_live_••••••••••••••••",
+      "$ curl https://api.stripe.com/v1/charges \\",
+      "    -u $STRIPE_SECRET_KEY:",
+      "200 OK  3 charges",
+      "",
+      "$ grep -ro sk_live ~/.agent/logs | wc -l",
+      "14",
+    ],
+    marks: [1, 7],
+    facts: ["In the agent's context", "In shell history and logs", "In every transcript"],
+  },
+  with: {
+    name: "With Locksmith",
+    lines: [
+      "$ cat .env",
+      "LOCKSMITH_TOKEN=lsk_9c1e…",
+      "$ curl $STRIPE_API/v1/charges \\",
+      "    -H 'Authorization: Bearer lsk_9c1e…'",
+      "200 OK  3 charges",
+      "",
+      "$ grep -ro sk_live ~/.agent/logs | wc -l",
+      "0",
+    ],
+    marks: [1, 7],
+    facts: ["An opaque token for one session", "Useless outside Locksmith", "Revoked with one press"],
+  },
+} as const;
+
 /** The hero's pieces: one call through each relay, as the agent, the session and the ledger see it. */
 export const CALLS = [
   {
@@ -105,7 +161,7 @@ export const SECRETS = {
 
 /** Who can read a stored secret value. */
 export const READERS = {
-  title: "The security model in one table",
+  title: "Who can read your secrets",
   rows: [
     { who: "An agent", can: false, text: "Never. It gets the result of using the secret." },
     { who: "Our API and database", can: false, text: "Never. They hold ciphertext and cannot unwrap the key." },
@@ -173,6 +229,6 @@ export const QUESTIONS = {
 } as const;
 
 export const CLOSE = {
-  title: "The waiting list is open",
+  title: "Let agents act. Keep the key.",
   lead: "Leave an email and get one message when the hosted service is ready to try.",
 } as const;

@@ -6,6 +6,7 @@ import { AppearanceToggle } from "../appearance";
 import { ACTION } from "../content";
 
 const LINKS = [
+  ["Why", "why"],
   ["Sessions", "product"],
   ["How agents act", "ways"],
   ["Secrets", "secrets"],

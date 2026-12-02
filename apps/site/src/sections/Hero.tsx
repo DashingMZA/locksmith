@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import type { CSSProperties } from "react";
 import { Pill } from "@locksmith-hq/ui/pill";
+import { Agents } from "../Agents";
 import { Collage } from "../Collage";
 import { HERO } from "../content";
 import { Waitlist } from "../Waitlist";
@@ -35,6 +36,9 @@ export function Hero(props: Pick<WaitlistProps, "joined" | "onJoined">) {
           </div>
           <div className="hero-action enter" style={at(2)}>
             <Waitlist {...props} field={FIELD} layout="row" />
+          </div>
+          <div className="hero-agents enter" style={at(3)}>
+            <Agents />
           </div>
           <Collage unlocked={Boolean(props.joined)} />
         </div>

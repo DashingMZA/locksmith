@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Link } from "@locksmith-hq/ui/link";
-import { Wordmark } from "@locksmith-hq/ui/wordmark";
+import { Mark } from "@locksmith-hq/ui/mark";
 import { CLOSE, REPO } from "../content";
 import { Waitlist } from "../Waitlist";
 import type { WaitlistProps } from "../Waitlist";
@@ -10,23 +11,33 @@ const LINKS = [
   ["Security policy", `${REPO}/blob/main/SECURITY.md`],
 ] as const;
 
-// The close and the footer, one screen on the inverse ground: the action once more, the name set across the
-// page, then the links.
+// The close and the footer, one screen on the inverse ground: the promise set large beside the vault mark, the
+// action once more, then the links.
 export function Closing(props: Pick<WaitlistProps, "joined" | "onJoined">) {
+  const [held, setHeld] = useState(false);
   return (
     <footer className="closing" id="join" aria-labelledby="join-h">
       <div className="wrap">
         <div className="close">
+          <div className="close-top">
+            <h2 id="join-h" className="close-title">
+              {CLOSE.title}
+            </h2>
+            {/* The vault: it turns and draws its bolts under the pointer, and stays open once the visitor has joined. */}
+            <Mark
+              className="close-mark"
+              open={Boolean(props.joined) || held}
+              onPointerEnter={() => setHeld(true)}
+              onPointerLeave={() => setHeld(false)}
+              aria-hidden="true"
+            />
+          </div>
           <div className="cols">
-            <div className="close-text">
-              <h2 id="join-h">{CLOSE.title}</h2>
-              <p>{CLOSE.lead}</p>
-            </div>
+            <p className="close-text">{CLOSE.lead}</p>
             <div className="close-action">
               <Waitlist {...props} inverse />
             </div>
           </div>
-          <Wordmark variant="mono" aria-hidden="true" className="close-name" style={{ fontSize: undefined }} />
         </div>
         <div className="foot">
           <p>© 2026 Locksmith. Pre-release software.</p>

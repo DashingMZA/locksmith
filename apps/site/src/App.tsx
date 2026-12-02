@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Closing } from "./sections/Closing";
 import { Frame } from "./sections/Frame";
 import { Hero } from "./sections/Hero";
+import { Leak } from "./sections/Leak";
 import { Nav } from "./sections/Nav";
 import { Open } from "./sections/Open";
 import { Questions } from "./sections/Questions";
@@ -22,6 +23,7 @@ export function App() {
       <Nav />
       <main id="main">
         <Hero joined={joined} onJoined={setJoined} />
+        <Leak />
         <Frame />
         <Ways />
         <Secrets />
