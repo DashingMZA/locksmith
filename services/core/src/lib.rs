@@ -13,5 +13,6 @@ pub mod config;
 pub mod dek_api;
 pub mod enrollment_api;
 pub mod invite_api;
+pub mod seal_key_api;
 pub mod telemetry;
 pub mod workload_api;

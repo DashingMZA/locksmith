@@ -9,21 +9,26 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The KMS clients (OpenBao transit, AWS KMS). Off for the browser build (`crates/ls-seal-wasm`), which only seals.
+default = ["kms"]
+kms = ["dep:ls-http", "dep:reqwest", "dep:base64", "dep:bytes", "dep:ring"]
+
 [dependencies]
 ls-crypto = { path = "../ls-crypto" }
 # Same version ls-crypto uses; only for the random DEK id.
 getrandom = "0.2"
 # OpenBao transit client (design decision 3). rustls with the ring provider (already in the
 # workspace) instead of reqwest's default aws-lc-rs, so no C/cmake build is added.
-ls-http = { path = "../ls-http" }
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
-base64 = "0.22.1"
-bytes = "1.12.1"
+ls-http = { path = "../ls-http", optional = true }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"], optional = true }
+base64 = { version = "0.22.1", optional = true }
+bytes = { version = "1.12.1", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 zeroize = "1.9.1"
 # SigV4 for the AWS KMS client (HMAC-SHA256, SHA-256); already the TLS provider in the workspace.
-ring = "0.17"
+ring = { version = "0.17", optional = true }
 # HPKE-wrapped DEK (`alg_id` 3, t7 design decision 1): DHKEM(X25519, HKDF-SHA256), HKDF-SHA256,
 # AES-256-GCM. Its getrandom feature is off: the ephemeral seed comes from getrandom 0.2.
 hpke = { workspace = true }

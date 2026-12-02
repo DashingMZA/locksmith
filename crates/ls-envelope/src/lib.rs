@@ -22,25 +22,31 @@
 //! Protection level (design decision 7): containment. A database dump or a compromised control
 //! plane yields ciphertext and KMS-wrapped DEKs, not values.
 
+#[cfg(feature = "kms")]
 mod awskms;
 pub mod header;
 mod hpke_wrap;
+#[cfg(feature = "kms")]
 mod openbao;
 mod seal_key_sig;
+mod sealed_write;
 mod version;
 mod wrap;
 
+#[cfg(feature = "kms")]
 pub use awskms::{AAD_CONTEXT_KEY, AwsCredentials, AwsKms};
 pub use header::{Binding, FormatField, Header, KeyId, Purpose};
 pub use hpke_wrap::{
     HPKE_ENC_LEN, HPKE_WRAPPED_DEK_LEN, SealPrivateKey, SealPublicKey, open_dek_hpke, seal_dek_hpke,
 };
 pub use ls_crypto::{SecretBytes, SecretKey32};
+#[cfg(feature = "kms")]
 pub use openbao::{BaoToken, OpenBaoTransit, TransitSignature, TransitSigner};
 pub use seal_key_sig::{
     GATEWAY_VERIFYING_KEY_LEN, SEAL_KEY_SIG_DOMAIN, SEAL_KEY_SIG_LEN, seal_key_message,
     verify_seal_key,
 };
+pub use sealed_write::{SealKey, SealTarget, SealedWrite, seal_for_environment};
 pub use version::{DataKey, SealedVersion, open_version, seal_version};
 pub use wrap::{KeyWrapper, TransportKind, WRAPPED_DEK_LEN, WrapError, WrapKeyId, WrappedDek};
 

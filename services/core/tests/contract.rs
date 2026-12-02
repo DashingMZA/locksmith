@@ -69,7 +69,10 @@ fn app() -> axum::Router {
     )))
     .with_signer(Arc::new(FakeSigner))
     .with_agent_signer(Arc::new(AgentTokenSigner::from_base64_seed(&seed).unwrap()))
-    .with_dek_kms(Arc::new(FakeKms::default()));
+    .with_dek_kms(Arc::new(FakeKms::default()))
+    .with_seal_signer(Arc::new(
+        ls_core_service::seal_key_api::SealSigner::from_base64_seed(&seed).unwrap(),
+    ));
     router(s)
 }
 
@@ -105,6 +108,7 @@ fn good_body(path: &str) -> Option<Value> {
             json!({"org_id": ORG, "seq": 7, "hash": "ab".repeat(32), "at": "2025-11-17T12:00:00Z"})
         }
         "/v1/deks/wrap" => json!({"binding": binding()}),
+        "/v1/seal-keys/provision" => json!({"org_id": ORG, "environment_id": AGENT}),
         "/v1/enrollment-secrets/generate" => json!({"org_id": ORG, "agent_id": AGENT}),
         // Malformed and unknown-agent verdicts need no prior response.
         "/v1/enrollment-secrets/verify" => {
@@ -118,8 +122,8 @@ fn good_body(path: &str) -> Option<Value> {
 }
 
 #[test]
-fn the_contract_has_the_twelve_operations() {
-    assert_eq!(operations().len(), 12);
+fn the_contract_has_the_thirteen_operations() {
+    assert_eq!(operations().len(), 13);
 }
 
 #[tokio::test]

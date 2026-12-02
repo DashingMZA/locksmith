@@ -54,6 +54,8 @@ sqlx-postgres = { version = "0.9.0", default-features = false, features = ["uuid
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 # Enrollment secret bytes are wiped on drop (same version the control plane uses).
 zeroize = "1.9.1"
+# Signs environment seal keys (t7 design decision 2); the same version ls-envelope verifies with.
+ed25519-dalek = { version = "3.0.0", features = ["zeroize"] }
 # SHA-256 of an invite token (same version ls-crypto uses).
 sha2 = "0.10"
 

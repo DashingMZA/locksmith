@@ -3111,6 +3111,7 @@ version = "0.0.1-alpha.4"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "ed25519-dalek",
  "getrandom 0.2.17",
  "http",
  "http-body-util",
@@ -3397,6 +3398,15 @@ dependencies = [
  "serde_json",
  "toml",
  "zeroize",
+]
+
+[[package]]
+name = "ls-seal-wasm"
+version = "0.0.1-alpha.4"
+dependencies = [
+ "getrandom 0.2.17",
+ "ls-envelope",
+ "wasm-bindgen",
 ]
 
 [[package]]
