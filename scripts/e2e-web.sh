@@ -16,7 +16,8 @@ if [ -z "${CREW_EXTRA_CA:-}" ]; then
   : >"$logs/no-extra-ca.pem"
   export CREW_EXTRA_CA="$logs/no-extra-ca.pem"
 fi
-"${compose[@]}" up -d --wait postgres openbao core keycloak mailpit
+# --build: a core image left from an older checkout would lack routes this tree serves.
+"${compose[@]}" up -d --build --wait postgres openbao core keycloak mailpit
 
 set -a
 # shellcheck disable=SC1091
