@@ -1,23 +1,21 @@
-// The hero's picture: the Locksmith vault mark, large, with one call through it shown as three pieces of the
-// product around it (the agent's terminal, the session it runs under and the ledger entry it leaves). The set
-// changes every 2.8 s (Git, an HTTP API, AWS); with each change the vault draws its bolts back and throws them
-// home again, and nothing else moves inside a set. Joining the waiting list leaves the vault open. The loop
-// rests on a phone, under reduced motion, off screen and when paused.
+// The hero's picture: the Locksmith vault mark as the face of a combination dial, as large as the screen
+// allows. The numbered ring turns slowly around it under a fixed index. Two pieces of the product stand at its
+// corners, the agent's terminal and the ledger entry the call leaves, and change every 2.8 s (Git, an HTTP API,
+// AWS); with each change the vault draws its bolts back and throws them home again. Pointing at the dial, or
+// joining the waiting list, holds it open. The loop rests on a phone, under reduced motion, off screen and
+// when paused.
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Pause, Play } from "lucide-react";
 import { useInView, useReducedMotion } from "motion/react";
 import { Button } from "@locksmith-hq/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@locksmith-hq/ui/card";
-import { Facts } from "@locksmith-hq/ui/facts";
-import { LeaseTimer } from "@locksmith-hq/ui/lease-timer";
+import { Card, CardContent } from "@locksmith-hq/ui/card";
 import { Mark } from "@locksmith-hq/ui/mark";
-import { Pill } from "@locksmith-hq/ui/pill";
-import { ScopeChip } from "@locksmith-hq/ui/scope-chip";
 import { Timeline } from "@locksmith-hq/ui/timeline";
 import { CALLS } from "./content";
 
-const HOUR = 60 * 60 * 1000;
+const TICKS = Array.from({ length: 100 }, (_, i) => i);
+const tick = (i: number) => (i % 10 === 0 ? "M0 -292V-266" : i % 5 === 0 ? "M0 -292V-276" : "M0 -292V-282");
 
 export function Collage({ unlocked = false }: { unlocked?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
@@ -27,8 +25,7 @@ export function Collage({ unlocked = false }: { unlocked?: boolean }) {
   const [wide, setWide] = useState(false);
   const [at, setAt] = useState(0);
   const [used, setUsed] = useState(false);
-  // The leases count down from the moment the page opened.
-  const [start] = useState(() => Date.now());
+  const [held, setHeld] = useState(false);
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 640px)");
@@ -56,15 +53,28 @@ export function Collage({ unlocked = false }: { unlocked?: boolean }) {
 
   return (
     <div className="collage ly-collage" ref={root} data-paused={paused || undefined}>
-      {/* The vault: the mark inside a combination dial of a hundred ticks that turns slowly around it. */}
-      <div className="collage-vault" aria-hidden="true">
-        <svg className="collage-dial" viewBox="-200 -200 400 400">
-          {Array.from({ length: 100 }, (_, i) => (
-            <path key={i} d={i % 10 ? "M0 -188V-180" : "M0 -192V-174"} transform={`rotate(${i * 3.6})`} />
+      <div
+        className="collage-vault"
+        aria-hidden="true"
+        onPointerEnter={() => setHeld(true)}
+        onPointerLeave={() => setHeld(false)}
+      >
+        <svg className="collage-dial" viewBox="-300 -300 600 600">
+          {TICKS.map((i) => (
+            <path key={i} d={tick(i)} data-long={i % 10 === 0 || undefined} transform={`rotate(${i * 3.6})`} />
           ))}
-          <circle r="150" />
+          {TICKS.filter((i) => i % 10 === 0).map((i) => (
+            <text key={i} y="-244" textAnchor="middle" dominantBaseline="central" transform={`rotate(${i * 3.6})`}>
+              {i}
+            </text>
+          ))}
         </svg>
-        <Mark size={300} open={used || unlocked} className="collage-mark" />
+        {/* The fixed index the numbers pass under, and the plate the mark sits on. */}
+        <svg className="collage-face" viewBox="-300 -300 600 600">
+          <path d="M0 -298l9 16h-18z" />
+          <circle r="226" />
+        </svg>
+        <Mark size={320} open={used || held || unlocked} className="collage-mark" />
       </div>
       {CALLS.map((c, i) => (
         <div key={c.scope} className="collage-set" data-on={i === at || undefined} inert={i !== at}>
@@ -80,25 +90,6 @@ export function Collage({ unlocked = false }: { unlocked?: boolean }) {
               {"\n" + c.lines.slice(1).join("\n")}
             </pre>
           </div>
-          <Card className="piece piece-session max-sm:hidden" data-ui>
-            <CardHeader>
-              <CardTitle>Session</CardTitle>
-              <Pill tone="live">Live</Pill>
-            </CardHeader>
-            <CardContent>
-              <Facts
-                items={[
-                  { label: "Scope", value: <ScopeChip>{c.scope}</ScopeChip> },
-                  { label: "Key", value: <code>{c.keyName}</code> },
-                  { label: "Reaches", value: <code>{c.reach}</code> },
-                  {
-                    label: "Expires",
-                    value: <LeaseTimer expiresAt={start + c.minutes * 60 * 1000} total={HOUR} label="Session" />,
-                  },
-                ]}
-              />
-            </CardContent>
-          </Card>
           <Card className="piece piece-ledger" data-ui>
             <CardContent>
               <Timeline items={[{ title: c.event, when: "now", by: "agent", children: c.detail }]} />

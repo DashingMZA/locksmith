@@ -54,9 +54,9 @@
   .panel { position: relative; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
   .panel-pause, .collage .collage-pause { position: absolute; right: 12px; bottom: 12px; border-radius: var(--radius-full); }
   /* Registration corners, as on a drawing: the top left and the bottom right of every product picture. */
-  .panel::before, .panel::after, .app-corners::before, .app-corners::after, .collage::before, .collage::after { content: ""; position: absolute; z-index: 1; width: 14px; height: 14px; border: 0 solid var(--brand); pointer-events: none; }
-  .panel::before, .app-corners::before, .collage::before { left: -1px; top: -1px; border-width: 2px 0 0 2px; border-top-left-radius: 8px; }
-  .panel::after, .app-corners::after, .collage::after { right: -1px; bottom: -1px; border-width: 0 2px 2px 0; border-bottom-right-radius: 8px; }
+  .panel::before, .panel::after, .app-corners::before, .app-corners::after { content: ""; position: absolute; z-index: 1; width: 14px; height: 14px; border: 0 solid var(--brand); pointer-events: none; }
+  .panel::before, .app-corners::before { left: -1px; top: -1px; border-width: 2px 0 0 2px; border-top-left-radius: 8px; }
+  .panel::after, .app-corners::after { right: -1px; bottom: -1px; border-width: 0 2px 2px 0; border-bottom-right-radius: 8px; }
 
   /* A short list of points: a name and one sentence each */
   .points { display: grid; gap: 28px; }
@@ -78,7 +78,7 @@
   .btn:hover svg { transform: translateX(3px); }
 
   /* Hero */
-  .hero { padding-bottom: 24px; }
+  .hero { padding-bottom: 24px; overflow-x: clip; }
   .hero-grid { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 24px; min-height: calc(100svh - var(--padt) - 24px); }
   .hero-words { display: grid; justify-items: start; gap: 16px; }
   .hero h1 { font-size: 36px; line-height: 1.06; font-weight: 500; letter-spacing: -0.025em; }
@@ -92,13 +92,13 @@
     .hero h1 { font-size: 52px; line-height: 1.04; }
     .hero-lead { font-size: 18px; line-height: 28px; }
   }
-  /* The triptych: the words, the pictures, the action. */
+  /* Two halves: the words with the action under them, and the dial. */
   @media (min-width: 1280px) {
-    .hero-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); column-gap: 24px; align-items: center; }
-    .hero-words { grid-column: 1 / span 3; grid-row: 1; }
-    .hero-lead { font-size: 16px; line-height: 24px; }
-    .collage { grid-column: 4 / span 6; grid-row: 1; align-self: stretch; }
-    .hero-action { grid-column: 10 / span 3; grid-row: 1; }
+    .hero-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr); column-gap: 24px; row-gap: 0; }
+    .hero-words { grid-column: 1 / span 5; grid-row: 2; padding-bottom: 32px; }
+    .hero h1 { font-size: 64px; line-height: 1.02; }
+    .hero-action { grid-column: 1 / span 5; grid-row: 3; }
+    .collage { grid-column: 6 / span 7; grid-row: 1 / -1; }
   }
 
   /* The waiting list form */
@@ -118,21 +118,20 @@
   .joined p { display: grid; gap: 2px; }
   .joined span { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 
-  /* The hero's pictures: three sets in one frame, one showing. */
-  .collage { position: relative; display: grid; min-height: 300px; padding: 16px; overflow: clip; border: 1px solid var(--border); border-radius: 8px; background:
-      radial-gradient(60% 50% at 50% 0%, var(--brand-weak), transparent 70%),
-      radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--foreground) 14%, transparent) 1px, transparent 1.5px) 0 0 / 24px 24px,
-      var(--sidebar); }
-  /* The vault mark, large, inside its dial. It heads the pictures on a phone and a tablet and stands among them on a desktop. */
-  .collage-vault { position: relative; justify-self: center; width: 132px; aspect-ratio: 1; margin-block: 34px 42px; color: var(--foreground); }
-  .collage-vault::before { content: ""; position: absolute; inset: -11%; border: 1px solid var(--border); border-radius: 50%; background: color-mix(in oklab, var(--card) 82%, transparent); box-shadow: var(--shadow-md); }
-  .collage-mark { position: relative; width: 100%; height: 100%; }
-  .collage-dial { position: absolute; left: 50%; top: 50%; width: 164%; aspect-ratio: 1; translate: -50% -50%; fill: none; stroke: var(--foreground); opacity: 0.34; }
-  .collage-dial path { stroke-width: 1.2; }
-  .collage-dial circle { stroke: var(--brand); stroke-width: 0.6; stroke-dasharray: 2 6; }
-  .collage-set, .collage-pause { position: relative; }
+  /* The hero's picture: the vault dial, with one call's terminal and ledger entry at its corners. */
+  .collage { position: relative; display: grid; justify-items: center; align-content: center; gap: 20px; min-width: 0; }
+  .collage-vault { position: relative; display: grid; place-items: center; width: min(100%, 420px); aspect-ratio: 1; color: var(--foreground); }
+  .collage-vault::before { content: ""; position: absolute; inset: -18%; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, var(--brand-weak), transparent); }
+  .collage-dial, .collage-face { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .collage-dial path { fill: none; stroke: var(--foreground); stroke-width: 2; opacity: 0.42; }
+  .collage-dial path[data-long] { stroke-width: 3; opacity: 0.8; }
+  .collage-dial text { fill: var(--ink-soft); font: 500 17px var(--font-mono); }
+  .collage-face path { fill: var(--brand); }
+  .collage-face circle { fill: color-mix(in oklab, var(--sidebar) 70%, transparent); stroke: var(--border); }
+  .collage-mark { position: relative; width: 82%; height: 82%; }
+  .collage-set { position: relative; }
   .typed { display: inline-block; overflow: hidden; vertical-align: bottom; white-space: nowrap; }
-  .collage-set { grid-area: 2 / 1; display: grid; gap: 12px; align-content: center; min-width: 0; opacity: 0; transition: opacity 0.7s var(--ease-out); }
+  .collage-set { grid-area: 2 / 1; display: grid; gap: 12px; width: 100%; min-width: 0; opacity: 0; transition: opacity 0.7s var(--ease-out); }
   .collage-set[data-on] { opacity: 1; }
   .piece { min-width: 0; box-shadow: var(--shadow-md); }
   .piece-term { border: 1px solid var(--input); border-radius: 6px; background: var(--card); font: 13px/22px var(--font-mono); }
@@ -140,24 +139,22 @@
   .piece-term b { font-weight: 500; color: var(--agent-text); }
   @media (max-width: 639px) { .piece-term { font-size: 11.5px; line-height: 20px; } }
   .piece-term pre { margin: 0; padding: 12px 14px; overflow: hidden; font: inherit; white-space: pre; }
-  .collage .ls-muted, .app .ls-muted { color: var(--ink-soft); }
-  .piece-session [data-slot="card-header"] { display: flex; align-items: center; justify-content: space-between; }
-  @media (min-width: 640px) {
-    .collage { padding: 28px; }
-    .collage-vault { width: 168px; margin-block: 44px 56px; }
-    .collage-set { grid-template-columns: 1fr 1fr; gap: 16px; }
-    .piece-ledger { grid-column: 1 / -1; }
+  .collage .collage-pause { right: 0; bottom: auto; top: 0; }
+  @media (min-width: 640px) and (max-width: 1279px) {
+    .collage-set { grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
   }
+  /* On a desktop the dial takes the height of the screen, and the pieces stand over its ring, clear of the mark. */
   @media (min-width: 1280px) {
-    .collage-vault { position: absolute; left: 9%; top: 50%; width: 42%; margin: 0; translate: 0 -50%; }
-    .collage-set { grid-area: 1 / 1; grid-template-columns: 56% minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; }
-    .piece-term { grid-column: 1 / -1; width: 80%; }
-    .piece-session { grid-column: 2; align-self: center; }
-    .piece-ledger { width: 82%; margin-left: 6%; }
+    .collage { display: block; align-self: stretch; }
+    .collage-vault { position: absolute; right: 0; top: 50%; width: min(86%, 100svh - 290px); translate: 0 -50%; }
+    .collage-set { position: absolute; inset: 0; display: block; pointer-events: none; }
+    .piece-term { position: absolute; left: 0; top: 0; width: 320px; font-size: 12px; line-height: 21px; }
+    .piece-ledger { position: absolute; right: 0; bottom: 0; width: 350px; }
   }
-  @media (min-width: 1280px) and (max-height: 800px) {
-    .collage-vault { left: 15%; width: 29%; }
+  @media (min-width: 1280px) and (max-height: 799px) {
+    .piece-term { display: none; }
   }
+  .collage .ls-muted, .app .ls-muted { color: var(--ink-soft); }
 
   /* The app window */
   .app-corners { position: relative; }
@@ -269,7 +266,7 @@
     .hero[data-enter] h1 .word > span { animation: site-rise 0.7s var(--ease-out) both; animation-delay: calc(var(--i) * 60ms); }
     .hero[data-enter] .enter { animation: site-up 0.52s var(--ease-out) both; animation-delay: calc(360ms + var(--i, 0) * 60ms); }
     .hero[data-enter] .collage { animation: site-settle 0.9s var(--ease-out) both; }
-    .collage-dial { animation: site-turn 240s linear infinite; }
+    .collage-dial { transform-origin: center; animation: site-turn 240s linear infinite; }
     .collage[data-paused] .collage-dial { animation-play-state: paused; }
     .collage-set[data-on] .typed { animation: site-type 0.9s steps(var(--n)) both; }
   }
