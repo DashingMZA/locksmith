@@ -47,3 +47,65 @@ test("a project, its environment and an agent are saved and still there after a 
   await open(page, "#/access/agents");
   await expect(page.getByText(agent).first()).toBeVisible();
 });
+
+test("a secret's value is sealed in the browser: add, new version, still there after a reload, delete", async ({
+  page,
+  calls,
+}) => {
+  const project = `vault-${stamp}`;
+  const name = `API_KEY_${stamp.toUpperCase()}`;
+  // A canary: it must never appear in any request the browser sends, only its ciphertext.
+  const value = `canary-${stamp}-e2e-value`;
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    const body = r.postData();
+    if (body) sent.push(body);
+  });
+  await signIn(page);
+  await open(page, "#/projects");
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Project name").fill(project);
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByText(project)).toBeVisible();
+  await open(page, `#/secrets/${project}/environments`);
+  await page.getByLabel("New environment name").fill("prod");
+  await page.getByRole("button", { name: "Add environment" }).click();
+  await expect(page.getByText("prod", { exact: true }).first()).toBeVisible();
+
+  await open(page, `#/secrets/${project}/secrets/prod`);
+  await page.getByRole("button", { name: "Add secret" }).click();
+  await page.locator('input[name="name"]').fill(name);
+  await page.locator('input[name="value"]').fill(value);
+  const stored = page.waitForResponse((r) => /\/sealed-versions$/.test(r.url()));
+  await page.getByRole("button", { name: "Save secret" }).click();
+  expect((await stored).status()).toBe(201);
+  await expect(page.getByRole("button", { name }).first()).toBeVisible();
+  expect(calls.some((c) => /^200 GET \/v1\/projects\/[^/]+\/environments\/[^/]+\/seal-key$/.test(c))).toBe(true);
+
+  // A new version, sealed the same way.
+  await page.getByRole("button", { name }).first().click();
+  await page.getByRole("button", { name: "New version" }).click();
+  await page.getByLabel("New value").fill(`${value}-2`);
+  const second = page.waitForResponse((r) => /\/sealed-versions$/.test(r.url()));
+  await page.getByRole("button", { name: "Save v2" }).click();
+  expect((await second).status()).toBe(201);
+
+  await reload(page);
+  await open(page, `#/secrets/${project}/secrets/prod`);
+  await expect(page.getByRole("row", { name: new RegExp(name) }).getByText("v2")).toBeVisible();
+
+  // The value never left the browser in the clear; no call read a value back.
+  expect(sent.filter((b) => b.includes(value))).toEqual([]);
+  expect(calls.filter((c) => /^\d+ POST .*\/versions$/.test(c))).toEqual([]);
+
+  // Delete: type the name to confirm.
+  await page.getByRole("button", { name }).first().click();
+  await page.getByRole("button", { name: "Delete secret" }).click();
+  await page.getByLabel("Secret name to confirm").fill(name);
+  const deleted = page.waitForResponse((r) => r.request().method() === "DELETE" && /\/secrets\/[^/]+$/.test(r.url()));
+  await page.getByRole("button", { name: "Delete secret" }).click();
+  expect((await deleted).status()).toBe(204);
+  await reload(page);
+  await open(page, `#/secrets/${project}/secrets/prod`);
+  await expect(page.getByText(`No secrets in prod yet`)).toBeVisible();
+});

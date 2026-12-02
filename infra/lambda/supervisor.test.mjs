@@ -117,6 +117,11 @@ test("each server gets only what it reads", () => {
   for (const env of Object.values(e)) assert.equal(env.AWS_SECRET_ACCESS_KEY, undefined);
   assert.equal(e.nest.LOCKSMITH_DEV_AUTH, undefined);
   assert.equal(e.rust.LOCKSMITH_OIDC_AUDIENCE, "aud");
+  // The seal-signing key is optional, and only the core gets it.
+  assert.ok(!("LOCKSMITH_CORE_SEAL_SIGNING_KEY" in e.core));
+  const sealed = childEnvs({ ...p, "seal-signing-key": "seal-fixture" }, { DB_HOST: "db" });
+  assert.equal(sealed.core.LOCKSMITH_CORE_SEAL_SIGNING_KEY, "seal-fixture");
+  for (const env of [sealed.rust, sealed.nest]) assert.ok(!JSON.stringify(env).includes("seal-fixture"));
 });
 
 test("with a KMS key, only the two Rust servers get it and the role's credentials", () => {
