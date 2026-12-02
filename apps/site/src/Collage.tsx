@@ -74,7 +74,7 @@ export function Collage() {
               <Facts
                 items={[
                   { label: "Scope", value: <ScopeChip>{c.scope}</ScopeChip> },
-                  { label: "Key", value: <code>{c.key}</code> },
+                  { label: "Key", value: <code>{c.keyName}</code> },
                   { label: "Reaches", value: <code>{c.reach}</code> },
                   {
                     label: "Expires",
