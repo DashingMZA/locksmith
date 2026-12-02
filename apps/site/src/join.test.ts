@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { join, validEmail } from "./waitlist";
+import { join, validEmail } from "./join";
 
 const answer = (status: number) => vi.fn(async () => new Response("{}", { status })) as unknown as typeof fetch;
 
