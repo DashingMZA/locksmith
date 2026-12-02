@@ -37,7 +37,7 @@ export const AGENTS = [
 
 /**
  * The same call twice: with the key in the agent's environment, and through Locksmith. Each terminal ends by
- * counting the live key in the agent's saved transcripts. Lines in `marks` are lit: the key, and that count. The
+ * counting the live key in the agent's saved logs and transcripts. Lines in `marks` are lit: the key, and that count. The
  * count of 14 is made up for the picture, like the other names and numbers in it.
  */
 export const LEAK = {
@@ -51,7 +51,7 @@ export const LEAK = {
       "    -u $STRIPE_SECRET_KEY:",
       "200 OK  3 charges",
       "",
-      "$ grep -rc sk_live ~/.agent/transcripts",
+      "$ grep -ro sk_live ~/.agent/logs | wc -l",
       "14",
     ],
     marks: [1, 7],
@@ -66,7 +66,7 @@ export const LEAK = {
       "    -H 'Authorization: Bearer lsk_9c1e…'",
       "200 OK  3 charges",
       "",
-      "$ grep -rc sk_live ~/.agent/transcripts",
+      "$ grep -ro sk_live ~/.agent/logs | wc -l",
       "0",
     ],
     marks: [1, 7],

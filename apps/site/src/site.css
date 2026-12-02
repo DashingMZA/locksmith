@@ -229,7 +229,8 @@
   @keyframes app-revoke { 0% { box-shadow: 0 0 0 0 var(--destructive-weak), var(--shadow-md); } 30% { box-shadow: 0 0 0 10px var(--destructive-weak), var(--shadow-md); } 100% { box-shadow: 0 0 0 0 transparent, var(--shadow-md); } }
   .app-list li p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink-soft); }
   .app-list li p:first-child { justify-content: space-between; color: var(--foreground); }
-  .app-open { display: grid; align-content: start; gap: 14px; padding: 20px; }
+  .app-open { display: grid; align-content: start; gap: 12px; padding: 20px; }
+  @media (min-width: 1024px) { #product .head { margin-bottom: 16px; } #product .head p { margin-top: 8px; } }
   .app-open-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   @media (min-width: 640px) {
     .app-in { grid-template-columns: 280px minmax(0, 1fr); }

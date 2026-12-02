@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Activity, KeyRound, LayoutDashboard, ScrollText, Ticket, Waypoints } from "lucide-react";
 import { Button } from "@locksmith-hq/ui/button";
 import { HoldToConfirm } from "@locksmith-hq/ui/hold-to-confirm";
@@ -41,6 +41,12 @@ const SESSIONS = [
 export function Frame() {
   const [start] = useState(() => Date.now());
   const [revoked, setRevoked] = useState(false);
+  const head = useRef<HTMLDivElement>(null);
+  // The control swaps for its opposite, so the keyboard's place moves to the new one.
+  const flip = (to: boolean) => {
+    setRevoked(to);
+    requestAnimationFrame(() => head.current?.querySelector("button")?.focus());
+  };
   const open = SESSIONS[0];
   return (
     <section id="product" aria-labelledby="product-h">
@@ -99,20 +105,23 @@ export function Frame() {
                 </ul>
               </div>
               <div className="app-open">
-                <div className="app-open-head">
+                <div className="app-open-head" ref={head}>
                   <p className="app-title">
                     {open.agent} <span>ls_8f2a1c04</span>
                   </p>
                   {revoked ? (
-                    <Button variant="outline" size="sm" onClick={() => setRevoked(false)}>
+                    <Button variant="outline" size="sm" onClick={() => flip(false)}>
                       Start it again
                     </Button>
                   ) : (
-                    <HoldToConfirm size="sm" onConfirm={() => setRevoked(true)}>
+                    <HoldToConfirm size="sm" onConfirm={() => flip(true)}>
                       Hold to revoke
                     </HoldToConfirm>
                   )}
                 </div>
+                <p className="sr-only" role="status">
+                  {revoked ? "Session revoked. Its token stopped working at once." : ""}
+                </p>
                 <Facts
                   inert
                   items={[
