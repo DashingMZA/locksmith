@@ -144,6 +144,16 @@ export interface DeletedRows {
   table_name: string;
 }
 
+export interface Environments {
+  created_at: Generated<Timestamp>;
+  description: Generated<string>;
+  id: Generated<string>;
+  name: string;
+  org_id: string;
+  project_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface EnvironmentSealKeys {
   created_at: Generated<Timestamp>;
   environment_id: string;
@@ -156,16 +166,6 @@ export interface EnvironmentSealKeys {
   status: Generated<string>;
   wrap_key_id: string;
   wrapped_private_key: Buffer;
-}
-
-export interface Environments {
-  created_at: Generated<Timestamp>;
-  description: Generated<string>;
-  id: Generated<string>;
-  name: string;
-  org_id: string;
-  project_id: string;
-  updated_at: Generated<Timestamp>;
 }
 
 export interface GatewayAudit {
