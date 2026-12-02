@@ -16,6 +16,11 @@ export const HERO = {
   // The count is the agent plugins in integrations/.
   lead: "One console for every secret, from one developer to a whole organization. Agents push to Git, call APIs and use AWS, and the key never leaves Locksmith. Open source, with plugins for 9 coding agents.",
   note: "One email when Locksmith opens. Nothing else.",
+  /** AGENTS.md: anything that touches plaintext secrets, keys or proxies is Rust, secrets in zeroizing types. */
+  rust: {
+    name: "Built with Rust",
+    text: "for performance and security",
+  },
 } as const;
 
 /**
@@ -162,11 +167,6 @@ export const SECRETS = {
 /** Who can read a stored secret value. */
 export const READERS = {
   title: "Who can read your secrets",
-  /** AGENTS.md: anything that touches plaintext secrets, keys or proxies is Rust, secrets in zeroizing types. */
-  rust: {
-    name: "Built with Rust",
-    text: "for performance and security",
-  },
   rows: [
     { who: "An agent", can: false, text: "Never. It gets the result of using the secret." },
     { who: "Our API and database", can: false, text: "Never. They hold ciphertext and cannot unwrap the key." },

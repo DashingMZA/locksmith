@@ -46,10 +46,10 @@
   /* A page of its own opens with its h1 where a section has its h2. */
   .head h1 { font-size: 36px; line-height: 1.08; font-weight: 500; letter-spacing: -0.025em; text-wrap: balance; }
   @media (min-width: 1024px) { .head h1 { font-size: 64px; line-height: 1.04; } }
-  .head-row { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px 32px; }
-  .rust { display: flex; align-items: center; gap: 12px; padding: 10px 18px 10px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); font-size: 14px; line-height: 20px; color: var(--ink-soft); }
-  .rust strong { display: block; font-weight: 600; color: var(--foreground); }
-  .rust img { flex: none; width: 54px; height: 36px; transform-origin: 50% 80%; }
+  .hero-agents { display: grid; gap: 20px; justify-items: start; }
+  .rust { display: inline-flex; align-items: center; gap: 10px; padding: 6px 16px 6px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); font-size: 14px; line-height: 20px; color: var(--ink-soft); }
+  .rust strong { font-weight: 600; color: var(--foreground); }
+  .rust img { flex: none; width: 42px; height: 28px; transform-origin: 50% 80%; }
   @media (prefers-reduced-motion: no-preference) {
     .rust:hover img { animation: rust-scuttle 0.9s var(--ease-out); }
     @keyframes rust-scuttle { 0%, 100% { translate: 0; rotate: 0deg; } 25% { translate: -4px; rotate: -6deg; } 50% { translate: 4px; rotate: 4deg; } 75% { translate: -2px; rotate: -2deg; } }
