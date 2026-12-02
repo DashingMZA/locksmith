@@ -7,6 +7,7 @@ import {
   buildWorkloadIdentity,
   type AuditEvent,
   type Client,
+  type SealKey,
   type WorkloadForm,
   type WorkloadIdentity,
 } from "@locksmith/control-plane-client";
@@ -115,6 +116,32 @@ export const hasOlderEvents = () => older !== null;
 
 const iso = (ts: number | null) => (ts === null ? null : new Date(ts * 1000).toISOString());
 
+/**
+ * The seal-key signer's public key, built into the console (`VITE_SEAL_VERIFYING_KEY`). It is never taken from the
+ * API: a key the API serves is trusted only if this key signed it.
+ */
+function pinnedSealKey(): string {
+  const k = import.meta.env["VITE_SEAL_VERIFYING_KEY"] as string | undefined;
+  if (!k) throw new Error("This console was built without a seal verifying key, so it cannot encrypt a value.");
+  return k;
+}
+
+async function writeSealed(
+  pid: string,
+  eid: string,
+  secretId: string,
+  version: number,
+  value: string,
+  verifyingKey: string,
+  key: SealKey,
+) {
+  // Loaded on first use: the sealing code is WebAssembly that most pages never need.
+  const { sealValue } = await import("@locksmith/seal");
+  const sealed = await sealValue({ value, verifyingKey, key, environmentId: eid, secretId, version });
+  const v = await api!.createSealedVersion(pid, eid, secretId, { version, key_id: key.key_id, ...sealed });
+  return v.version;
+}
+
 /** The changes the console can make through the API, by the names the pages use. */
 export const remote = {
   async createProject(name: string) {
@@ -221,6 +248,34 @@ export const remote = {
     await api!.deleteProject(id("project", project));
     ids.project.delete(project);
     for (const k of ids.env.keys()) if (k.startsWith(`${project}/`)) ids.env.delete(k);
+  },
+  /**
+   * A new secret with its first version. The value is sealed in this browser to the environment's key, after that
+   * key's signature checks out against the pinned signer, so the API only ever receives ciphertext. The secret's id
+   * is part of what is sealed, so its metadata is created first; if sealing or the write then fails, it is deleted
+   * again so no empty secret is left behind. Returns the new secret's id.
+   */
+  async addSecret(project: string, env: string, name: string, value: string) {
+    const pid = id("project", project);
+    const eid = id("env", `${project}/${env}`);
+    const verifyingKey = pinnedSealKey();
+    const key = await api!.getSealKey(pid, eid);
+    const s = await api!.createSecret(pid, eid, { name });
+    try {
+      await writeSealed(pid, eid, s.id, 1, value, verifyingKey, key);
+    } catch (e) {
+      await api!.deleteSecret(pid, eid, s.id).catch(() => undefined);
+      throw e;
+    }
+    return s.id;
+  },
+  /** The next version of a secret, sealed in this browser the same way. Returns its number. */
+  async newVersion(project: string, env: string, secretId: string, current: number, value: string) {
+    const pid = id("project", project);
+    const eid = id("env", `${project}/${env}`);
+    const verifyingKey = pinnedSealKey();
+    const key = await api!.getSealKey(pid, eid);
+    return writeSealed(pid, eid, secretId, current + 1, value, verifyingKey, key);
   },
   /** The control plane keeps a deleted secret until the retention purge; no read returns it again. */
   async deleteSecret(project: string, env: string, secretId: string) {

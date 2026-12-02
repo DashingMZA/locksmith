@@ -2649,7 +2649,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
     form.reset();
     if (!name || !value) return;
     write(
-      (r) => r.unsupported("Adding a secret from the console"),
+      (r) => r.addSecret(id, env, name, value),
       (newId) => {
         db.setSecrets((ss) => [
           {
@@ -2905,7 +2905,7 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
               e.currentTarget.reset();
               if (!value) return;
               write(
-                (r) => r.unsupported("A new version from the console"),
+                (r) => r.newVersion(s.project, s.env, s.id, s.version, value),
                 (version) => {
                   const next = version ?? s.version + 1;
                   patch((x) => ({ ...x, version: next, updated: NOW }));

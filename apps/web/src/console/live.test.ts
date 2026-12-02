@@ -1,8 +1,16 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { Client } from "@locksmith/control-plane-client";
 import * as seed from "./data";
 import { chooseOrg, hasOlderEvents, load, rememberOrg, startWorkspace, write } from "./live";
+
+// The WebAssembly sealer is exercised in packages/seal; here it is a stand-in that shows what it was given.
+vi.mock("@locksmith/seal", () => ({
+  sealValue: vi.fn(async (i: { value: string; secretId: string; version: number }) => {
+    if (i.value === "refuse") throw new Error("the environment key is not signed by this workspace's gateway");
+    return { ciphertext: `ct:${i.secretId}:${i.version}`, wrapped_dek: "wd" };
+  }),
+}));
 
 const at = "2026-11-01T00:00:00Z";
 const stamp = { created_at: at, updated_at: at };
@@ -233,14 +241,14 @@ test("write calls the API with the API's ids and changes the page only when the 
     (m) => said.push(m),
   );
   write(
-    (r) => r.unsupported("Adding a secret from the console"),
+    (r) => r.unsupported("Changing the role of a pending invite"),
     () => done++,
     (m) => said.push(m),
   );
   await settle();
   expect(done).toBe(2);
   expect([...said].sort()).toEqual([
-    "Adding a secret from the console is not connected to the control plane yet.",
+    "Changing the role of a pending invite is not connected to the control plane yet.",
     "agent is in use",
   ]);
 
@@ -510,4 +518,91 @@ test("a member's console opens without the invite list, which only owners and ad
   );
   expect(asked).toBe(false);
   expect(seed.members.map((m) => [m.email, m.role])).toEqual([["bob@real.example", "Member"]]);
+});
+
+test("adding a secret seals the value in the browser; a failed seal leaves no empty secret", async () => {
+  const calls: unknown[][] = [];
+  const key = { key_id: "k1", org_id: "o1", environment_id: "e1", public_key: "pk", signature: "sig" };
+  const api = {
+    getOrg: async () => ({ id: "o1", name: "Org", region: "eu", ...stamp }),
+    listProjects: async () => [{ id: "p1", name: "shop", description: "", ...stamp }],
+    listEnvironments: async () => [{ id: "e1", project_id: "p1", name: "prod", description: "", ...stamp }],
+    listSecrets: async () => [],
+    listAgents: async () => [],
+    listGrants: async () => [],
+    listAuditEvents: async () => ({ items: [] }),
+    listMembers: async () => [],
+    listWorkloadIdentities: async () => [],
+    listInvites: async () => [],
+    listMcpTools: async () => [],
+    listMcpClients: async () => [],
+    getSealKey: async (...a: unknown[]) => (calls.push(["getSealKey", ...a]), key),
+    createSecret: async (...a: unknown[]) => (calls.push(["createSecret", ...a]), { id: `s${calls.length}` }),
+    createSealedVersion: async (...a: unknown[]) => (
+      calls.push(["createSealedVersion", ...a]),
+      { version: (a[3] as { version: number }).version }
+    ),
+    deleteSecret: async (...a: unknown[]) => void calls.push(["deleteSecret", ...a]),
+  } as unknown as Client;
+  await load(api, "o1");
+  const settle = () => new Promise((r) => setTimeout(r));
+  const said: string[] = [];
+  const got: unknown[] = [];
+
+  // Without a pinned verifying key nothing is created or sent.
+  vi.stubEnv("VITE_SEAL_VERIFYING_KEY", "");
+  write(
+    (r) => r.addSecret("shop", "prod", "API_KEY", "v"),
+    (x) => got.push(x),
+    (m) => said.push(m),
+  );
+  await settle();
+  expect([calls, said]).toEqual([
+    [],
+    ["This console was built without a seal verifying key, so it cannot encrypt a value."],
+  ]);
+
+  vi.stubEnv("VITE_SEAL_VERIFYING_KEY", "dmsta2V5");
+  write(
+    (r) => r.addSecret("shop", "prod", "API_KEY", "plain-value"),
+    (x) => got.push(x),
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(calls).toEqual([
+    ["getSealKey", "p1", "e1"],
+    ["createSecret", "p1", "e1", { name: "API_KEY" }],
+    ["createSealedVersion", "p1", "e1", "s2", { version: 1, key_id: "k1", ciphertext: "ct:s2:1", wrapped_dek: "wd" }],
+  ]);
+  expect(got).toEqual(["s2"]);
+  expect(JSON.stringify(calls)).not.toContain("plain-value");
+
+  // A key the pinned signer did not sign: the just-created metadata is deleted again, and the page says why.
+  calls.length = 0;
+  write(
+    (r) => r.addSecret("shop", "prod", "OTHER", "refuse"),
+    (x) => got.push(x),
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(calls.map((c) => c[0])).toEqual(["getSealKey", "createSecret", "deleteSecret"]);
+  expect(said.at(-1)).toMatch(/not signed/);
+
+  // A new version is the next number, sealed for it.
+  calls.length = 0;
+  write(
+    (r) => r.newVersion("shop", "prod", "s9", 4, "next-value"),
+    (x) => got.push(x),
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(calls.at(-1)).toEqual([
+    "createSealedVersion",
+    "p1",
+    "e1",
+    "s9",
+    { version: 5, key_id: "k1", ciphertext: "ct:s9:5", wrapped_dek: "wd" },
+  ]);
+  expect(got.at(-1)).toBe(5);
+  vi.unstubAllEnvs();
 });
