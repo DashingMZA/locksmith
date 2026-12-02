@@ -9,10 +9,11 @@ const TONE = { Done: "live", "In progress": "warning", Planned: undefined } as c
 // first phase on the left to general availability on the right.
 export function Open() {
   return (
-    <section id="open" className="ground-surface" aria-labelledby="open-h">
+    <section id="open" aria-labelledby="open-h">
       <div className="wrap">
         <div className="head">
           <h2 id="open-h">{OPEN.title}</h2>
+          <p>{OPEN.lead}</p>
         </div>
         <div className="open-top">
           <dl className="points points-row">
@@ -23,13 +24,21 @@ export function Open() {
               </div>
             ))}
           </dl>
-          <Button variant="outline" size="lg" asChild className="btn">
-            <a href={REPO} target="_blank" rel="noreferrer">
-              {OPEN.source}
-              <ArrowRight />
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          </Button>
+          <div className="open-actions">
+            <Button variant="outline" size="lg" asChild className="btn">
+              <a href={REPO} target="_blank" rel="noreferrer">
+                {OPEN.source}
+                <ArrowRight />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </Button>
+            <Button variant="ghost" size="lg" asChild className="btn">
+              <a href="/pricing/">
+                See pricing
+                <ArrowRight />
+              </a>
+            </Button>
+          </div>
         </div>
         <ol className="track" aria-label="Where the build stands">
           {OPEN.phases.map((p) => (

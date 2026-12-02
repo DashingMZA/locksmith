@@ -12,10 +12,15 @@ export const ACTION = "Join the waiting list";
 
 export const HERO = {
   status: "In the process of development",
-  title: "Credential gateway for AI agents",
+  title: "Secrets management, built for AI agents",
   // The count is the agent plugins in integrations/.
-  lead: "Agents push to Git, call APIs, query databases and use AWS, and the key never leaves Locksmith. Open source, with plugins for 9 coding agents.",
+  lead: "One console for every secret, from one developer to a whole organization. Agents push to Git, call APIs and use AWS, and the key never leaves Locksmith. Open source, with plugins for 9 coding agents.",
   note: "One email when Locksmith opens. Nothing else.",
+  /** AGENTS.md: anything that touches plaintext secrets, keys or proxies is Rust, secrets in zeroizing types. */
+  rust: {
+    name: "Built with Rust",
+    text: "for performance and security",
+  },
 } as const;
 
 /**
@@ -40,8 +45,36 @@ export const AGENTS = [
  * counting the live key in the agent's saved logs and transcripts. Lines in `marks` are lit: the key, and that count. The
  * count of 14 is made up for the picture, like the other names and numbers in it.
  */
+/**
+ * Why Locksmith exists, in three reasons. Each `answer` is what Locksmith does about it; the third is in progress
+ * (workload identity, OPEN.phases "Delegation beyond HTTP"). Names and keys in the pictures are made up.
+ */
+export const WHY = {
+  title: "Agents hold more of your keys every day",
+  lead: "People trust agents with work that needs secrets: pushing code, calling APIs, touching production. Today nothing shows what an agent did with a key, or proves it never read it.",
+  reasons: [
+    {
+      name: "No proof an agent left the key alone",
+      text: "A key in an agent's environment can be read, logged or sent on, and nothing records whether it was.",
+      answer: "The agent never holds the key, and every use is on the record.",
+    },
+    {
+      name: "Which people, which agents, which resources",
+      text: "An organization needs to decide who may reach what through an agent, whichever agent they run.",
+      answer: "Each person's agent sessions get scopes and a time limit.",
+    },
+    {
+      name: "Agents that run part of your business",
+      text: "Agents inside your product refund payments, deploy and answer customers, with real credentials, all day.",
+      answer: "Short-lived credentials from workload identity.",
+      planned: true,
+    },
+  ],
+} as const;
+
 export const LEAK = {
   title: "The same call, without the key",
+  lead: "Developers stop keeping secrets in .env. The agent's machine holds a session token; the real key stays in Locksmith, where the agent can never read it.",
   without: {
     name: "Without Locksmith",
     lines: [
@@ -55,7 +88,7 @@ export const LEAK = {
       "14",
     ],
     marks: [1, 7],
-    facts: ["In the agent's context", "In shell history and logs", "In every transcript"],
+    facts: ["The live key sits in .env", "In the agent's context and logs", "In every transcript"],
   },
   with: {
     name: "With Locksmith",
@@ -70,7 +103,7 @@ export const LEAK = {
       "0",
     ],
     marks: [1, 7],
-    facts: ["An opaque token for one session", "Useless outside Locksmith", "Revoked with one press"],
+    facts: ["Only a session token in .env", "The real key never reaches the machine", "Revoked with one press"],
   },
 } as const;
 
@@ -149,6 +182,30 @@ export const WAYS = {
   ],
 } as const;
 
+/**
+ * The MCP server, from crates/locksmith-mcp: the same server and tools for every agent; a session is started
+ * within the person's agent policy, the agent's self-reported name never changes what is granted, and an
+ * out-of-policy request is refused, never narrowed. The exchange in the picture uses its real tool names.
+ */
+export const MCP = {
+  title: "One MCP server, every agent scoped",
+  lead: "Every agent connects to the same Locksmith MCP server. What it may reach is set once, in Locksmith, and every tool call is checked against it.",
+  items: [
+    {
+      name: "The same tools for every agent",
+      text: "Claude Code, Cursor, Codex and the rest get one server and one set of tools, set up by smith.",
+    },
+    {
+      name: "Scoped by your policy, not by the agent",
+      text: "Projects, environments and hosts come from the person's agent policy. The name an agent gives itself never changes what it gets.",
+    },
+    {
+      name: "Refused, never widened",
+      text: "A call outside the policy is refused, and the agent can ask why. Only the person can start a wider session.",
+    },
+  ],
+} as const;
+
 export const SECRETS = {
   title: "Secrets that Locksmith cannot read",
   items: [
@@ -177,18 +234,152 @@ export const READERS = {
   ],
 } as const;
 
+/**
+ * The platform beyond agents, at three sizes. Every line is in the repository today (apps/web's console,
+ * apps/api, crates/smith-cli) unless its item says `planned`. Names, emails and times in the pictures are made up.
+ */
+export const PLATFORM = {
+  title: "One console for every secret, at every size",
+  tiers: [
+    {
+      name: "For you",
+      text: "A personal workspace for your own projects, and a CLI that runs your code with its secrets.",
+      items: [
+        { name: "smith run hands secrets to one process, never to disk" },
+        { name: "smith scan finds keys in your files before a commit" },
+        { name: "Import an existing .env in one step" },
+      ],
+    },
+    {
+      name: "For your team",
+      text: "Invite people, give each a role, and keep every project's environments in one place.",
+      items: [
+        { name: "Owners, admins and members" },
+        { name: "Projects with their own environments" },
+        { name: "Every version of every secret, with its history" },
+      ],
+    },
+    {
+      name: "For your organization",
+      text: "An organization workspace with an activity trail of who did what, with which secret.",
+      items: [
+        { name: "An activity trail for people and agents" },
+        { name: "Single sign-on, SCIM and approvals", planned: true },
+        { name: "Audit streaming to your own tools", planned: true },
+      ],
+    },
+  ] satisfies { name: string; text: string; items: { name: string; planned?: boolean }[] }[],
+} as const;
+
+/**
+ * Every product in the repository, with where it lives and how far along it is. "Built" means it is in the
+ * repository and runs today (pre-release); "In progress" matches the phase of OPEN.phases it belongs to.
+ */
+export const PRODUCTS = {
+  title: "Everything that comes with Locksmith",
+  items: [
+    {
+      id: "console",
+      name: "Web console",
+      text: "Workspaces, projects, environments, members and every secret's history, in the browser.",
+      state: "In progress",
+    },
+    {
+      id: "desktop",
+      name: "Desktop app",
+      text: "For macOS and Linux: see what each agent did, with which key, and stop it.",
+      state: "Built",
+    },
+    {
+      id: "cli",
+      name: "smith CLI",
+      text: "Run code with its secrets, scan before a commit, import a .env file.",
+      state: "Built",
+    },
+    {
+      id: "gateway",
+      name: "Gateway",
+      text: "Relays an HTTP call and adds the key on the way out, so the caller never sees it.",
+      state: "Built",
+    },
+    {
+      id: "mcp",
+      name: "MCP server",
+      text: "Tools an agent can call that answer with names and opaque tokens, never a value.",
+      state: "Built",
+    },
+    {
+      id: "plugins",
+      name: "Agent plugins",
+      text: "Hooks and MCP settings for 9 coding agents, set up by smith.",
+      state: "Built",
+    },
+    {
+      id: "action",
+      name: "GitHub Action",
+      text: "Signs a CI job in with its own GitHub identity. No stored secret.",
+      state: "In progress",
+    },
+    {
+      id: "sdk",
+      name: "TypeScript SDK",
+      text: "A typed client for the Locksmith API.",
+      state: "In progress",
+    },
+  ] satisfies { id: string; name: string; text: string; state: "Built" | "In progress" }[],
+} as const;
+
+/**
+ * The plans, from crates/ls-entitlements: Free is the whole open core with no caps; the paid plans add the
+ * features in its `Feature` enum, none shipped yet and no price set. Core operations are never behind a plan.
+ */
+export const PRICING = {
+  title: "Free to run. Plans when your organization needs more",
+  plans: [
+    {
+      name: "Free",
+      price: "$0",
+      note: "Open source, self-hosted",
+      items: ["All eight products", "Plugins for 9 coding agents", "Relay and revoke", "The full activity trail"],
+    },
+    {
+      name: "Team and Enterprise",
+      price: "No price yet",
+      note: "Planned, on top of Free",
+      items: [
+        "SAML single sign-on and SCIM",
+        "Secret rotation and dynamic secrets",
+        "Audit streaming",
+        "Sub-organizations",
+      ],
+    },
+  ],
+  never: {
+    name: "Never behind a plan",
+    text: "Unlock, export, read and write are not features, so no plan, bill or failed update can stop them. Your secrets stay yours.",
+    items: ["Unlock", "Export", "Read", "Write"],
+  },
+} as const;
+
 type PhaseState = "Done" | "In progress" | "Planned";
 
 export const OPEN = {
-  title: "An open-source product, built in the open",
+  title: "Built with AI, for AI",
+  // How the repository is built: coding agents write much of it, in the open (see its pull requests).
+  lead: "Coding agents help write Locksmith every day, in this open repository, so we meet the problem it solves first.",
   items: [
     {
       name: "The core is the whole free product",
       text: "Gateway, API, console, desktop app and CLI. Services are AGPL-3.0; libraries, CLI and integrations are Apache-2.0.",
     },
     {
+      // The repository is public, with issues open, CONTRIBUTING.md and CODE_OF_CONDUCT.md.
       name: "Plans add what teams need",
-      text: "Team and Enterprise plans are planned, with approvals, single sign-on and audit streaming. No price yet.",
+      text: "Team and Enterprise plans are planned, with single sign-on, rotation and audit streaming. No price yet.",
+    },
+    {
+      name: "Open to the community",
+      text: "Read the code, open an issue or send a pull request. The contributing guide and code of conduct say how.",
     },
   ],
   source: "Read the source on GitHub",
@@ -205,6 +396,10 @@ export const OPEN = {
 export const QUESTIONS = {
   title: "Questions about Locksmith",
   items: [
+    {
+      q: "Is Locksmith only for AI agents?",
+      a: "No. It is a secrets manager for one developer, a team or an organization: projects and environments, members and roles, version history, an activity trail and a CLI that runs your code with its secrets. Keeping keys away from agents is what sets it apart.",
+    },
     {
       q: "When can I use Locksmith?",
       a: "The open-source core is in the repository today and is pre-release. The hosted service is not open yet. The waiting list gets one email when it is.",

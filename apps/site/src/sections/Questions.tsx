@@ -4,7 +4,7 @@ import { QUESTIONS } from "../content";
 // right, since five short answers read faster than five closed rows.
 export function Questions() {
   return (
-    <section id="questions" aria-labelledby="questions-h">
+    <section id="questions" className="ground-surface" aria-labelledby="questions-h">
       <div className="wrap questions">
         <div className="head">
           <h2 id="questions-h">{QUESTIONS.title}</h2>

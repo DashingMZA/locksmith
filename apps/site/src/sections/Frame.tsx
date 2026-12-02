@@ -8,6 +8,7 @@ import { Mark } from "@locksmith-hq/ui/mark";
 import { Pill } from "@locksmith-hq/ui/pill";
 import { ScopeChip } from "@locksmith-hq/ui/scope-chip";
 import { Timeline } from "@locksmith-hq/ui/timeline";
+import { AgentLogo } from "../Agents";
 import { FRAME } from "../content";
 
 const MIN = 60 * 1000;
@@ -49,7 +50,7 @@ export function Frame() {
   };
   const open = SESSIONS[0];
   return (
-    <section id="product" aria-labelledby="product-h">
+    <section id="product" className="ground-surface" aria-labelledby="product-h">
       <div className="wrap">
         <div className="head">
           <h2 id="product-h">{FRAME.title}</h2>
@@ -85,7 +86,10 @@ export function Frame() {
                   {SESSIONS.map((s, i) => (
                     <li key={s.agent} data-on={i === 0 || undefined} data-ended={(revoked && i === 0) || undefined}>
                       <p>
-                        <strong>{s.agent}</strong>
+                        <strong className="agent-name">
+                          <AgentLogo name={s.agent} />
+                          {s.agent}
+                        </strong>
                         {revoked && i === 0 ? (
                           <Pill tone="danger">Revoked</Pill>
                         ) : (
@@ -107,7 +111,11 @@ export function Frame() {
               <div className="app-open">
                 <div className="app-open-head" ref={head}>
                   <p className="app-title">
-                    {open.agent} <span>ls_8f2a1c04</span>
+                    <span className="agent-name">
+                      <AgentLogo name={open.agent} />
+                      {open.agent}
+                    </span>{" "}
+                    <span>ls_8f2a1c04</span>
                   </p>
                   {revoked ? (
                     <Button variant="outline" size="sm" onClick={() => flip(false)}>

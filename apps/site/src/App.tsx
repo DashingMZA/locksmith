@@ -3,14 +3,17 @@ import { Closing } from "./sections/Closing";
 import { Frame } from "./sections/Frame";
 import { Hero } from "./sections/Hero";
 import { Leak } from "./sections/Leak";
+import { Mcp } from "./sections/Mcp";
 import { Nav } from "./sections/Nav";
 import { Open } from "./sections/Open";
+import { Platform } from "./sections/Platform";
 import { Questions } from "./sections/Questions";
 import { Readers } from "./sections/Readers";
 import { Secrets } from "./sections/Secrets";
 import { Ways } from "./sections/Ways";
+import { Why } from "./sections/Why";
 
-// The page, top to bottom: every section is one screen tall (Ways holds two while its steps open). To grow it,
+// The home page, top to bottom (Products and Pricing are pages of their own, see pages.tsx): every section is one screen tall (Ways holds two while its steps open). To grow it,
 // add a section file and a line here, and a link in Nav.tsx if it deserves one. The words are in content.ts.
 export function App() {
   // The email that joined, shared by the two copies of the form.
@@ -23,9 +26,12 @@ export function App() {
       <Nav />
       <main id="main">
         <Hero joined={joined} onJoined={setJoined} />
+        <Why />
         <Leak />
         <Frame />
         <Ways />
+        <Mcp />
+        <Platform />
         <Secrets />
         <Readers />
         <Questions />

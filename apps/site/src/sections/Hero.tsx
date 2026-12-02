@@ -39,6 +39,13 @@ export function Hero(props: Pick<WaitlistProps, "joined" | "onJoined">) {
           </div>
           <div className="hero-agents enter" style={at(3)}>
             <Agents />
+            {/* Ferris, the Rust crab (CC0, rustacean.net): everything that touches a plaintext secret is Rust. */}
+            <p className="rust">
+              <img src="/rust/ferris.svg" alt="" width={48} height={32} />
+              <span>
+                <strong>{HERO.rust.name}</strong> {HERO.rust.text}
+              </span>
+            </p>
           </div>
           <Collage unlocked={Boolean(props.joined)} />
         </div>

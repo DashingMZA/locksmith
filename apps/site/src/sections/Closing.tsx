@@ -5,6 +5,11 @@ import { CLOSE, REPO } from "../content";
 import { Waitlist } from "../Waitlist";
 import type { WaitlistProps } from "../Waitlist";
 
+const PAGES = [
+  ["Products", "/products/"],
+  ["Pricing", "/pricing/"],
+] as const;
+
 const LINKS = [
   ["GitHub", REPO],
   ["Licence", `${REPO}/blob/main/LICENSING.md`],
@@ -42,6 +47,13 @@ export function Closing(props: Pick<WaitlistProps, "joined" | "onJoined">) {
         <div className="foot">
           <p>© 2026 Locksmith. Pre-release software.</p>
           <ul>
+            {PAGES.map(([label, href]) => (
+              <li key={label}>
+                <Link href={href} className="text-current">
+                  {label}
+                </Link>
+              </li>
+            ))}
             {LINKS.map(([label, href]) => (
               <li key={label}>
                 <Link href={href} external className="text-current">
