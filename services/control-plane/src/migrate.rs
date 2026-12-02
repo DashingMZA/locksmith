@@ -150,6 +150,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "environment seal keys",
         include_str!("../migrations/0030_environment_seal_keys.sql"),
     ),
+    (
+        31,
+        "default environments",
+        include_str!("../migrations/0031_default_environments.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

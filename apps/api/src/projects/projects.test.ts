@@ -181,15 +181,33 @@ describe("projects", () => {
     await app.close();
   });
 
-  it("refuses to delete a project that still has environments (409)", async () => {
+  it("starts a project with development, staging and production; deletes it with its empty environments", async () => {
     const { app, http, a } = await twoOrgs();
     const p = (await http.post("/v1/projects").set(DEV_ORG, a).send({ name: "p" }).expect(201)).body.id;
-    const e = (await http.post(`/v1/projects/${p}/environments`).set(DEV_ORG, a).send({ name: "dev" }).expect(201)).body
-      .id;
+    const envs = (await http.get(`/v1/projects/${p}/environments`).set(DEV_ORG, a).expect(200)).body.items;
+    expect(envs.map((e: { name: string }) => e.name).sort()).toEqual(["development", "production", "staging"]);
+    await http.post(`/v1/projects/${p}/environments`).set(DEV_ORG, a).send({ name: "dev" }).expect(201);
+    await http.delete(`/v1/projects/${p}`).set(DEV_ORG, a).expect(204);
+    await http.get(`/v1/projects/${p}`).set(DEV_ORG, a).expect(404);
+    await app.close();
+  });
+
+  it("refuses to delete a project whose environments still hold a secret (409), and changes nothing", async () => {
+    const { app, http, a } = await twoOrgs();
+    const p = (await http.post("/v1/projects").set(DEV_ORG, a).send({ name: "p" }).expect(201)).body.id;
+    const envs = (await http.get(`/v1/projects/${p}/environments`).set(DEV_ORG, a).expect(200)).body.items;
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    await admin.query("INSERT INTO secrets (org_id, project_id, environment_id, name) VALUES ($1, $2, $3, 'K')", [
+      a,
+      p,
+      envs[0].id,
+    ]);
+    await admin.end();
     const res = await http.delete(`/v1/projects/${p}`).set(DEV_ORG, a).expect(409);
     expect(res.body.detail).toBe("the resource still has child resources");
-    await http.delete(`/v1/projects/${p}/environments/${e}`).set(DEV_ORG, a).expect(204);
-    await http.delete(`/v1/projects/${p}`).set(DEV_ORG, a).expect(204);
+    const after = (await http.get(`/v1/projects/${p}/environments`).set(DEV_ORG, a).expect(200)).body.items;
+    expect(after).toHaveLength(3);
     await app.close();
   });
 });
@@ -208,7 +226,8 @@ describe("environments", () => {
     await http.post(base).set(DEV_ORG, b).send({ name: "x" }).expect(404);
     await http.post(`/v1/projects/${MISSING}/environments`).set(DEV_ORG, a).send({ name: "x" }).expect(404);
     const list = await http.get(base).set(DEV_ORG, a).expect(200);
-    expect(list.body.items.map((x: { id: string }) => x.id)).toEqual([c.body.id]);
+    expect(list.body.items.map((x: { id: string }) => x.id)).toContain(c.body.id);
+    expect(list.body.items).toHaveLength(4); // the three every project starts with, and dev
     await http.get(base).set(DEV_ORG, b).expect(404);
     await http.get(base).expect(401);
     await http.get(`${base}?limit=0`).set(DEV_ORG, a).expect(400);

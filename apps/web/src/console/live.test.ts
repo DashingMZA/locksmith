@@ -235,7 +235,7 @@ test("write calls the API with the API's ids and changes the page only when the 
   ]);
   expect(done).toBe(2);
 
-  // A new project gets the usual three environments, so the secrets page has somewhere to put a secret.
+  // The API gives a new project its environments; the console learns them, so a secret can go in at once.
   calls.length = 0;
   let made: string[] | undefined;
   write(
@@ -244,13 +244,8 @@ test("write calls the API with the API's ids and changes the page only when the 
     (m) => said.push(m),
   );
   await settle();
-  expect(calls).toEqual([
-    ["createProject", { name: "api" }],
-    ["createEnvironment", "p9", { name: "development" }],
-    ["createEnvironment", "p9", { name: "staging" }],
-    ["createEnvironment", "p9", { name: "production" }],
-  ]);
-  expect(made).toEqual(["development", "staging", "production"]);
+  expect(calls).toEqual([["createProject", { name: "api" }]]);
+  expect(made).toEqual(["prod"]);
 
   // A refused call and an action with no endpoint leave the page as it was and say why.
   write(
