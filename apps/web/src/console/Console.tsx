@@ -19,7 +19,7 @@ import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
-import { Bell } from "lucide-react";
+import { Bell, Trash2 } from "lucide-react";
 import { Icon, Logo, SectionHead, TabBusy, TabLoader, type IconName } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
@@ -2638,16 +2638,30 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
 
   const add = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const name = String(new FormData(e.currentTarget).get("name"))
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    const name = String(data.get("name"))
       .trim()
       .toUpperCase()
       .replace(/[^A-Z0-9_]/g, "_");
-    // The value field is dropped on purpose: the console never keeps what was typed.
+    // The value is read once, sent once, and the field is cleared now: the console never keeps what was typed.
+    const value = String(data.get("value") ?? "");
+    form.reset();
+    if (!name || !value) return;
     write(
       (r) => r.unsupported("Adding a secret from the console"),
-      () => {
+      (newId) => {
         db.setSecrets((ss) => [
-          { id: `sec_new_${ss.length}`, project: id, env, name, version: 1, updated: NOW, lastUsed: null, grants: [] },
+          {
+            id: newId ?? `sec_new_${ss.length}`,
+            project: id,
+            env,
+            name,
+            version: 1,
+            updated: NOW,
+            lastUsed: null,
+            grants: [],
+          },
           ...ss,
         ]);
         db.say(`Saved ${name}`);
@@ -2793,6 +2807,8 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
 
 function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secret) => Secret) => void }) {
   const [rotating, setRotating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmName, setConfirmName] = useState("");
   const free = db.agents.filter((a) => !s.grants.some((g) => g.agent === a.name));
   const grant = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -2884,12 +2900,24 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
             className="flex flex-wrap items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              patch((x) => ({ ...x, version: x.version + 1, updated: NOW }));
-              db.say(`${s.name} is now v${s.version + 1}`);
-              setRotating(false);
+              // Read once, sent once, and the field is cleared now: the console never keeps what was typed.
+              const value = String(new FormData(e.currentTarget).get("value") ?? "");
+              e.currentTarget.reset();
+              if (!value) return;
+              write(
+                (r) => r.unsupported("A new version from the console"),
+                (version) => {
+                  const next = version ?? s.version + 1;
+                  patch((x) => ({ ...x, version: next, updated: NOW }));
+                  db.say(`${s.name} is now v${next}`);
+                  setRotating(false);
+                },
+                db.say,
+              );
             }}
           >
             <Input
+              name="value"
               type="password"
               required
               autoFocus
@@ -2908,6 +2936,69 @@ function SecretDetail({ s, db, patch }: { s: Secret; db: Db; patch: (f: (s: Secr
           <Button variant="outline" size="sm" type="button" onClick={() => setRotating(true)}>
             <Icon name="rotate" />
             New version
+          </Button>
+        )}
+        <h3 className="mt-6">Delete</h3>
+        {deleting ? (
+          <form
+            className="flex flex-col items-start gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (confirmName !== s.name) return;
+              write(
+                (r) => r.deleteSecret(s.project, s.env, s.id),
+                () => {
+                  db.setSecrets((ss) => ss.filter((x) => x.id !== s.id));
+                  db.say(`Deleted ${s.name}`);
+                },
+                (m) => {
+                  setDeleting(false);
+                  db.say(m);
+                },
+              );
+            }}
+          >
+            <span className="small">
+              {s.grants.length === 0
+                ? "No agent uses it. "
+                : `${plural(s.grants.length, "agent")} ${s.grants.length === 1 ? "loses" : "lose"} access right away. `}
+              Type <b className="mono">{s.name}</b> to delete it from {s.env}.
+            </span>
+            <Input
+              aria-label="Secret name to confirm"
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              value={confirmName}
+              onChange={(e) => setConfirmName(e.target.value)}
+            />
+            <div className="flex gap-2">
+              <Button variant="destructive" size="sm" type="submit" disabled={confirmName !== s.name}>
+                Delete secret
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                type="button"
+                onClick={() => {
+                  setDeleting(false);
+                  setConfirmName("");
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-(--destructive-text)"
+            type="button"
+            onClick={() => setDeleting(true)}
+          >
+            <Trash2 />
+            Delete secret
           </Button>
         )}
       </div>

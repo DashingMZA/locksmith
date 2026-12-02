@@ -145,6 +145,17 @@ describe("console client", () => {
     expect(f.mock.calls.every((a) => (a[1] as RequestInit).method === "GET")).toBe(true);
   });
 
+  it("creates and deletes a secret's metadata; no value is ever sent", async () => {
+    const f = stub(json({ id: "s1", name: "API_KEY" }, 201), new Response(null, { status: 204 }));
+    const c = createClient("org");
+    expect(await c.createSecret("p", "e", { name: "API_KEY" })).toMatchObject({ id: "s1" });
+    await c.deleteSecret("p", "e", "s1");
+    expect(f.mock.calls.map((a) => `${(a[1] as RequestInit).method} ${a[0]}`)).toEqual([
+      "POST /v1/projects/p/environments/e/secrets",
+      "DELETE /v1/projects/p/environments/e/secrets/s1",
+    ]);
+  });
+
   it("surfaces the problem detail and status", async () => {
     stub(json({ title: "Conflict", detail: "name taken", status: 409 }, 409));
     const err = await createClient("o")

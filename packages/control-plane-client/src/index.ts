@@ -34,6 +34,7 @@ export type Environment = components["schemas"]["Environment"];
 export type NewEnvironment = components["schemas"]["NewEnvironment"];
 export type Secret = components["schemas"]["Secret"];
 export type SecretVersion = components["schemas"]["SecretVersion"];
+export type NewSecret = components["schemas"]["NewSecret"];
 export type Patch = components["schemas"]["Patch"];
 export type WorkloadIdentity = components["schemas"]["WorkloadIdentity"];
 export type NewWorkloadIdentity = components["schemas"]["NewWorkloadIdentity"];
@@ -197,6 +198,8 @@ export interface Client {
   listSecrets(projectId: string, envId: string): Promise<Secret[]>;
   getSecret(projectId: string, envId: string, secretId: string): Promise<Secret>;
   listSecretVersions(projectId: string, envId: string, secretId: string): Promise<SecretVersion[]>;
+  createSecret(projectId: string, envId: string, body: NewSecret): Promise<Secret>;
+  deleteSecret(projectId: string, envId: string, secretId: string): Promise<void>;
   listWorkloadIdentities(): Promise<WorkloadIdentity[]>;
   createWorkloadIdentity(body: NewWorkloadIdentity): Promise<WorkloadIdentity>;
   deleteWorkloadIdentity(id: string): Promise<void>;
@@ -344,6 +347,19 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
           }),
         )
       ).items,
+    createSecret: (project_id, environment_id, body) =>
+      run(
+        c.POST("/v1/projects/{project_id}/environments/{environment_id}/secrets", {
+          params: { path: { project_id, environment_id } },
+          body,
+        }),
+      ),
+    deleteSecret: (project_id, environment_id, secret_id) =>
+      run(
+        c.DELETE("/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}", {
+          params: { path: { project_id, environment_id, secret_id } },
+        }),
+      ),
     listMcpTools: async () => (await run(c.GET("/v1/mcp/tools"))).items,
     listWorkloadIdentities: () =>
       all((cursor) => run(c.GET("/v1/workload-identities", { params: { query: q(cursor) } }))),

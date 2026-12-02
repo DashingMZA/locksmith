@@ -222,6 +222,11 @@ export const remote = {
     ids.project.delete(project);
     for (const k of ids.env.keys()) if (k.startsWith(`${project}/`)) ids.env.delete(k);
   },
+  /** The control plane keeps a deleted secret until the retention purge; no read returns it again. */
+  async deleteSecret(project: string, env: string, secretId: string) {
+    await api!.deleteSecret(id("project", project), id("env", `${project}/${env}`), secretId);
+    for (const k of ids.grant.keys()) if (k.startsWith(`${secretId}|`)) ids.grant.delete(k);
+  },
   /** Appends the next page of older audit events to the list. */
   async olderEvents() {
     const page = await api!.listAuditEvents({ cursor: older, limit: 100 });
