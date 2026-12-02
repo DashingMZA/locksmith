@@ -12,8 +12,8 @@ const ROWS = [
   ["SENTRY_DSN", 1, "2 months ago"],
 ] as const;
 
-// Secrets management: what is built, beside the console's list of one environment. The list shows names and
-// versions; the values are sealed, here as in the product.
+// Secrets management: the console's list of one environment across the full width, with what is built in a row
+// above it. The list shows names and versions; the values are sealed, here as in the product.
 export function Secrets() {
   return (
     <section id="secrets" className="ground-surface" aria-labelledby="secrets-h">
@@ -21,51 +21,49 @@ export function Secrets() {
         <div className="head">
           <h2 id="secrets-h">{SECRETS.title}</h2>
         </div>
-        <div className="cols">
-          <dl className="side points">
-            {SECRETS.items.map((x) => (
-              <div key={x.name}>
-                <dt>{x.name}</dt>
-                <dd>{x.text}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="main panel sheet" data-ui>
-            <p className="sheet-head">
-              <span>
-                <code>payments-api</code> / <code>production</code>
-              </span>
-              <Pill>{ROWS.length} secrets</Pill>
-            </p>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Version</TableHead>
-                  <TableHead>Value</TableHead>
-                  <TableHead className="max-sm:hidden">Changed</TableHead>
+        <dl className="points points-row">
+          {SECRETS.items.map((x) => (
+            <div key={x.name}>
+              <dt>{x.name}</dt>
+              <dd>{x.text}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="panel sheet" data-ui>
+          <p className="sheet-head">
+            <span>
+              <code>payments-api</code> / <code>production</code>
+            </span>
+            <Pill>{ROWS.length} secrets</Pill>
+          </p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Version</TableHead>
+                <TableHead>Value</TableHead>
+                <TableHead className="max-sm:hidden">Changed</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {ROWS.map(([name, version, changed]) => (
+                <TableRow key={name}>
+                  <TableCell>
+                    <code>{name}</code>
+                  </TableCell>
+                  <TableCell>v{version}</TableCell>
+                  <TableCell>
+                    <span className="sealed">
+                      <Lock />
+                      Sealed
+                    </span>
+                  </TableCell>
+                  <TableCell className="max-sm:hidden">{changed}</TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {ROWS.map(([name, version, changed]) => (
-                  <TableRow key={name}>
-                    <TableCell>
-                      <code>{name}</code>
-                    </TableCell>
-                    <TableCell>v{version}</TableCell>
-                    <TableCell>
-                      <span className="sealed">
-                        <Lock />
-                        Sealed
-                      </span>
-                    </TableCell>
-                    <TableCell className="max-sm:hidden">{changed}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <p className="sheet-foot">{SECRETS.next}</p>
-          </div>
+              ))}
+            </TableBody>
+          </Table>
+          <p className="sheet-foot">{SECRETS.next}</p>
         </div>
       </div>
     </section>
