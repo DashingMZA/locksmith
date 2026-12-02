@@ -1,0 +1,178 @@
+// Every word on the landing page that describes the product, in one place. The page is honest about the stage:
+// a line says "built" only when it is in the open-source repository today. When something ships, change its
+// line; when a section is ready to grow (pricing, docs, customers), add its words here and its file to App.tsx.
+//
+// The names, ids and times inside the product pictures (the hero's pieces, the app window, the secrets table)
+// are made up for the picture. They follow the desktop app's own demo data in apps/desktop/src/mock.ts.
+
+export const REPO = "https://github.com/locksmith-hq/locksmith";
+
+/** The one action of the page, worded the same wherever it shows. */
+export const ACTION = "Join the waiting list";
+
+export const HERO = {
+  status: "In the process of development",
+  title: "Credential gateway for AI agents",
+  // The count is the agent plugins in integrations/.
+  lead: "Agents push to Git, call APIs, query databases and use AWS, and the key never leaves Locksmith. Open source, with plugins for 9 coding agents.",
+  note: "One email when Locksmith opens. Nothing else.",
+} as const;
+
+/** The hero's pieces: one call through each relay, as the agent, the session and the ledger see it. */
+export const CALLS = [
+  {
+    scope: "git",
+    agent: "Claude Code",
+    session: "ls_8f2a1c04",
+    lines: ["$ git push origin main", "To github.com:acme/payments-api.git", "   4e1c2d7..9b03f1a  main -> main"],
+    keyName: "github-deploy",
+    reach: "github.com",
+    minutes: 42,
+    event: "Push signed for acme/payments-api",
+    detail: "Key github-deploy used inside Locksmith. The agent got the result.",
+  },
+  {
+    scope: "http",
+    agent: "Cursor",
+    session: "ls_51d9e7b2",
+    lines: ["$ curl $STRIPE_API/v1/charges", "  -H 'Authorization: Bearer lsk_9c1e…'", "200 OK  3 charges"],
+    keyName: "stripe-live",
+    reach: "api.stripe.com",
+    minutes: 27,
+    event: "GET /v1/charges relayed",
+    detail: "Key stripe-live added on the way out and removed from the answer.",
+  },
+  {
+    scope: "aws",
+    agent: "Codex",
+    session: "ls_c03e44a1",
+    lines: ["$ aws s3 ls s3://acme-builds", "2026-11-30  build-418.tar.gz", "2026-12-01  build-419.tar.gz"],
+    keyName: "aws-deploy-role",
+    reach: "s3:ListBucket",
+    minutes: 9,
+    event: "Scoped AWS credential issued",
+    detail: "Narrowed to one bucket. It expires in 15 minutes.",
+  },
+] as const;
+
+export const FRAME = {
+  title: "Every agent session on one screen",
+  lead: "Open the desktop app between agent runs. It shows what each agent did and with which key, and one press stops it.",
+} as const;
+
+export const WAYS = {
+  title: "How agents act without the key",
+  items: [
+    {
+      name: "Relay through the gateway",
+      text: "The call goes through Locksmith, which adds the credential on the way out and removes it from the answer.",
+      scopes: ["http", "db", "mcp"],
+      service: "Stripe API",
+      request: "GET /charges",
+      holds: "An opaque lsk_ token",
+      key: "Added inside the relay",
+    },
+    {
+      name: "Delegation by Locksmith",
+      text: "Locksmith signs or pushes on the agent's behalf, for a session that a person started.",
+      scopes: ["git"],
+      service: "GitHub",
+      request: "git push",
+      holds: "A session a person started",
+      key: "Signs inside Locksmith",
+    },
+    {
+      name: "Short-lived scoped credentials",
+      text: "A tool that needs a credential of its own, such as the AWS CLI, gets one that is narrow and expires in minutes.",
+      scopes: ["aws"],
+      service: "AWS",
+      request: "s3 ls",
+      holds: "A credential that expires in minutes",
+      key: "The long-lived key stays in the vault",
+    },
+  ],
+} as const;
+
+export const SECRETS = {
+  title: "Secrets that Locksmith cannot read",
+  items: [
+    { name: "Sealed in your browser", text: "A value is encrypted before it leaves your browser or your machine." },
+    { name: "One key for each version", text: "Every version of a secret is encrypted under a key of its own." },
+    { name: "Projects and environments", text: "Secrets are kept per project and environment, with their history." },
+  ],
+  next: "Rotation and sync to where your apps run are planned.",
+} as const;
+
+/** Who can read a stored secret value. */
+export const READERS = {
+  title: "The security model in one table",
+  rows: [
+    { who: "An agent", can: false, text: "Never. It gets the result of using the secret." },
+    { who: "Our API and database", can: false, text: "Never. They hold ciphertext and cannot unwrap the key." },
+    { who: "A Locksmith employee", can: false, text: "Never through the API or database, for the same reason." },
+    { who: "The gateway", can: true, text: "Only in memory, while it relays one request." },
+    { who: "You", can: true, text: "By running an export on your own machine." },
+  ],
+  /** Every protection is named for what it really does. */
+  labels: [
+    { name: "Prevention", text: "The secret never reaches the agent: relays, signing and injection." },
+    { name: "Containment", text: "A token that leaks is scoped and short-lived." },
+    { name: "Detection", text: "Redaction, honey tokens and the audit ledger show what happened." },
+  ],
+} as const;
+
+type PhaseState = "Done" | "In progress" | "Planned";
+
+export const OPEN = {
+  title: "An open-source product, built in the open",
+  items: [
+    {
+      name: "The core is the whole free product",
+      text: "Gateway, API, console, desktop app and CLI. Services are AGPL-3.0; libraries, CLI and integrations are Apache-2.0.",
+    },
+    {
+      name: "Plans add what teams need",
+      text: "Team and Enterprise plans are planned, with approvals, single sign-on and audit streaming. No price yet.",
+    },
+  ],
+  source: "Read the source on GitHub",
+  phases: [
+    { name: "Harness", text: "Local stack, leak scanning, data and cloud foundations.", state: "Done" },
+    { name: "First slice", text: "Control plane, envelope encryption, HTTP gateway, audit ledger.", state: "Done" },
+    { name: "Team product", text: "Sign-in, web console, sessions and revoke, organizations.", state: "In progress" },
+    { name: "Delegation beyond HTTP", text: "Git, AWS, Postgres and workload identity.", state: "In progress" },
+    { name: "Deployable", text: "One-command self-hosting, signed releases and SDKs.", state: "In progress" },
+    { name: "General availability", text: "Rotation, syncs, SAML and SCIM, a penetration test.", state: "Planned" },
+  ] satisfies { name: string; text: string; state: PhaseState }[],
+} as const;
+
+export const QUESTIONS = {
+  title: "Questions about Locksmith",
+  items: [
+    {
+      q: "When can I use Locksmith?",
+      a: "The open-source core is in the repository today and is pre-release. The hosted service is not open yet. The waiting list gets one email when it is.",
+    },
+    {
+      q: "What does the agent hold?",
+      a: "An opaque token that starts with lsk_, a relay address or an MCP tool. It never holds the secret value.",
+    },
+    {
+      q: "Which agents does it work with?",
+      a: "Claude Code, Cursor, Codex, Gemini CLI, GitHub Copilot, Windsurf, Cline, OpenCode and Kiro.",
+    },
+    {
+      q: "Can a billing problem lock me out of Locksmith?",
+      a: "No. Unlocking, reading, writing and exporting your secrets never depends on a subscription.",
+    },
+    {
+      q: "What is the price?",
+      a: "The core is free and open source. Team and Enterprise plans are planned and have no price yet.",
+    },
+  ],
+} as const;
+
+export const CLOSE = {
+  title: "The waiting list is open",
+  lead: "Leave an email and get one message when the hosted service is ready to try.",
+} as const;

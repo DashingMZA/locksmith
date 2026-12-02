@@ -10,6 +10,11 @@
         "src/**/*.{ts,tsx}"
       ]
     },
+    "apps/site": {
+      "project": [
+        "src/**/*.{ts,tsx}"
+      ]
+    },
     "apps/site-v2": {
       "entry": [
         "src/**/*.test.ts"
