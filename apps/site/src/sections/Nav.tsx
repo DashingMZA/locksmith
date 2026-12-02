@@ -7,12 +7,12 @@ import { ACTION } from "../content";
 
 const LINKS = [
   ["Why", "why"],
-  ["Sessions", "product"],
   ["How agents act", "ways"],
   ["Platform", "platform"],
+  ["Products", "products"],
   ["Security", "security"],
-  ["Questions", "questions"],
   ["Open source", "open"],
+  ["Pricing", "pricing"],
 ] as const;
 
 /** The email field of the hero's form: the page's one action leads to it. */

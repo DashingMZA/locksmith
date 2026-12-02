@@ -72,7 +72,7 @@
   .nav-end { display: flex; align-items: center; gap: 12px; margin-left: auto; }
   /* On a phone the bar holds the name and the theme; the action is the hero's own form, on the same screen. */
   @media (max-width: 559px) { .nav-appearance button { min-width: 48px; min-height: 44px; } }
-  @media (min-width: 1180px) { .nav-links { display: flex; } .nav-end { margin-left: 0; } }
+  @media (min-width: 1280px) { .nav-links { display: flex; } .nav-end { margin-left: 0; } }
   /* The arrow of a button steps forward under the pointer. */
   .btn svg { transition: transform var(--duration-fast) var(--ease-out); }
   .btn:hover svg { transform: translateX(3px); }
@@ -336,6 +336,50 @@
     .tiers > li + li { padding-left: 24px; border-left: 1px solid var(--border); }
     .tier-picture { min-height: 260px; padding: 20px; }
     .tier-term { font-size: 14px; line-height: 28px; }
+  }
+
+  /* Products: every product as a tile on the 12-column grid, a fragment of each at its foot. */
+  .prods { display: grid; gap: 12px; }
+  .prods > li { display: grid; grid-template-rows: auto auto 1fr; gap: 6px; padding: 16px 18px; transition: translate var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out); }
+  .prods > li:hover { translate: 0 -2px; border-color: var(--brand-border); }
+  .prod-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .prod-head h3 { font-size: 20px; line-height: 28px; font-weight: 500; letter-spacing: -0.01em; }
+  .prod-head [data-slot="pill"] { flex: none; }
+  .prods .tier-text { font-size: 15px; line-height: 22px; }
+  .prod-picture { align-self: end; margin-top: 6px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--secondary); overflow: hidden; }
+  .prod-picture .tier-term { font-size: 13px; line-height: 20px; }
+  .prod-picture .agents-label { display: none; }
+  .prod-console { display: grid; font-size: 14px; line-height: 20px; }
+  .prod-console > p:first-child { padding-bottom: 6px; }
+  .prod-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 5px; border-top: 1px solid var(--border); }
+  .prod-row code { font-size: 13px; }
+  @media (min-width: 768px) { .prods { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1024px) {
+    .prods { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+    .prods > li { grid-column: span 4; }
+    .prods > li[data-id="console"] { grid-column: span 7; }
+    .prods > li[data-id="desktop"] { grid-column: span 5; }
+    .prods > li[data-id="plugins"] { grid-column: span 6; }
+    .prods > li[data-id="action"], .prods > li[data-id="sdk"] { grid-column: span 3; }
+  }
+  @media (prefers-reduced-motion: reduce) { .prods > li:hover { translate: none; } }
+
+  /* Pricing: Free and the paid plans as cards, and the four operations no plan gates beside them. */
+  .plans { display: grid; gap: 16px; }
+  .plan { display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 8px; padding: 28px; }
+  .plan-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .plan h3 { font-size: 24px; line-height: 30px; font-weight: 500; letter-spacing: -0.01em; }
+  .plan-price { margin-top: 12px; font-size: 48px; line-height: 52px; font-weight: 500; letter-spacing: -0.03em; }
+  .plan[data-paid] .plan-price { font-size: 32px; color: var(--ink-soft); }
+  .plan .tier-items { margin-top: 16px; padding-top: 20px; border-top: 1px solid var(--border); align-content: start; }
+  .plan-action { margin-top: 24px; justify-self: start; }
+  .plan-never { grid-template-rows: auto auto 1fr auto; padding: 28px 4px; }
+  .plan-never-icon { width: 28px; height: 28px; color: var(--live-text); }
+  .plan-ops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+  .plan-ops li { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); font: 500 14px/20px var(--font-mono); }
+  @media (min-width: 1024px) {
+    .plans { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+    .plan-never { padding-inline: 16px 0; }
   }
 
   /* Points in a row across the page, over a rule: what is built, or how a protection is labelled. */

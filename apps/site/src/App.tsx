@@ -6,6 +6,8 @@ import { Leak } from "./sections/Leak";
 import { Nav } from "./sections/Nav";
 import { Open } from "./sections/Open";
 import { Platform } from "./sections/Platform";
+import { Pricing } from "./sections/Pricing";
+import { Products } from "./sections/Products";
 import { Questions } from "./sections/Questions";
 import { Readers } from "./sections/Readers";
 import { Secrets } from "./sections/Secrets";
@@ -28,10 +30,12 @@ export function App() {
         <Frame />
         <Ways />
         <Platform />
+        <Products />
         <Secrets />
         <Readers />
         <Questions />
         <Open />
+        <Pricing />
       </main>
       <Closing joined={joined} onJoined={setJoined} />
     </>

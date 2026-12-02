@@ -5,7 +5,7 @@ import { READERS } from "../content";
 // enough to read from across the room. How each protection is labelled stands in a row under it.
 export function Readers() {
   return (
-    <section id="security" aria-labelledby="security-h">
+    <section id="security" className="ground-surface" aria-labelledby="security-h">
       <div className="wrap">
         <div className="head">
           <h2 id="security-h">{READERS.title}</h2>

@@ -214,6 +214,101 @@ export const PLATFORM = {
   ] satisfies { name: string; text: string; items: { name: string; planned?: boolean }[] }[],
 } as const;
 
+/**
+ * Every product in the repository, with where it lives and how far along it is. "Built" means it is in the
+ * repository and runs today (pre-release); "In progress" matches the phase of OPEN.phases it belongs to.
+ */
+export const PRODUCTS = {
+  title: "Everything that comes with Locksmith",
+  items: [
+    {
+      id: "console",
+      name: "Web console",
+      text: "Workspaces, projects, environments, members and every secret's history, in the browser.",
+      state: "In progress",
+    },
+    {
+      id: "desktop",
+      name: "Desktop app",
+      text: "For macOS and Linux: see what each agent did, with which key, and stop it.",
+      state: "Built",
+    },
+    {
+      id: "cli",
+      name: "smith CLI",
+      text: "Run code with its secrets, scan before a commit, import a .env file.",
+      state: "Built",
+    },
+    {
+      id: "gateway",
+      name: "Gateway",
+      text: "Relays an HTTP call and adds the key on the way out, so the caller never sees it.",
+      state: "Built",
+    },
+    {
+      id: "mcp",
+      name: "MCP server",
+      text: "Tools an agent can call that answer with names and opaque tokens, never a value.",
+      state: "Built",
+    },
+    {
+      id: "plugins",
+      name: "Agent plugins",
+      text: "Hooks and MCP settings for 9 coding agents, set up by smith.",
+      state: "Built",
+    },
+    {
+      id: "action",
+      name: "GitHub Action",
+      text: "Signs a CI job in with its own GitHub identity. No stored secret.",
+      state: "In progress",
+    },
+    {
+      id: "sdk",
+      name: "TypeScript SDK",
+      text: "A typed client for the Locksmith API.",
+      state: "In progress",
+    },
+  ] satisfies { id: string; name: string; text: string; state: "Built" | "In progress" }[],
+} as const;
+
+/**
+ * The plans, from crates/ls-entitlements: Free is the whole open core with no caps; the paid plans add the
+ * features in its `Feature` enum, none shipped yet and no price set. Core operations are never behind a plan.
+ */
+export const PRICING = {
+  title: "Free to run. Plans when your organization needs more",
+  plans: [
+    {
+      name: "Free",
+      price: "$0",
+      note: "Open source, self-hosted",
+      items: [
+        "Every product on this page",
+        "Plugins for 9 coding agents",
+        "Relay and revoke",
+        "The full activity trail",
+      ],
+    },
+    {
+      name: "Team and Enterprise",
+      price: "No price yet",
+      note: "Planned, on top of Free",
+      items: [
+        "SAML single sign-on and SCIM",
+        "Secret rotation and dynamic secrets",
+        "Audit streaming",
+        "Sub-organizations",
+      ],
+    },
+  ],
+  never: {
+    name: "Never behind a plan",
+    text: "Unlock, export, read and write are not features, so no plan, bill or failed update can stop them. Your secrets stay yours.",
+    items: ["Unlock", "Export", "Read", "Write"],
+  },
+} as const;
+
 type PhaseState = "Done" | "In progress" | "Planned";
 
 export const OPEN = {
@@ -224,10 +319,6 @@ export const OPEN = {
     {
       name: "The core is the whole free product",
       text: "Gateway, API, console, desktop app and CLI. Services are AGPL-3.0; libraries, CLI and integrations are Apache-2.0.",
-    },
-    {
-      name: "Plans add what teams need",
-      text: "Team and Enterprise plans are planned, with approvals, single sign-on and audit streaming. No price yet.",
     },
     {
       // The repository is public, with issues open, CONTRIBUTING.md and CODE_OF_CONDUCT.md.
