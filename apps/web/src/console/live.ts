@@ -142,10 +142,16 @@ async function writeSealed(
   return v.version;
 }
 
+const FIRST_ENVS = ["development", "staging", "production"] as const;
+
 /** The changes the console can make through the API, by the names the pages use. */
 export const remote = {
-  async createProject(name: string) {
-    ids.project.set(name, (await api!.createProject({ name })).id);
+  /** A new project starts with the usual three environments, so it can hold a secret right away. */
+  async createProject(name: string): Promise<string[]> {
+    const pid = (await api!.createProject({ name })).id;
+    ids.project.set(name, pid);
+    for (const env of FIRST_ENVS) ids.env.set(`${name}/${env}`, (await api!.createEnvironment(pid, { name: env })).id);
+    return [...FIRST_ENVS];
   },
   async createEnv(project: string, env: string) {
     ids.env.set(`${project}/${env}`, (await api!.createEnvironment(id("project", project), { name: env })).id);

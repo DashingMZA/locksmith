@@ -20,6 +20,8 @@ import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
 import { Bell, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Toaster } from "@locksmith-hq/ui/sonner";
 import { Icon, Logo, SectionHead, TabBusy, TabLoader, type IconName } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
@@ -414,7 +416,10 @@ export function Console() {
   const [secrets, setSecrets] = useSecrets();
   const [agents, setAgents] = useState(seed.agents);
   const [paused, setPaused] = useState(false);
-  const [note, say] = useState("");
+  // A short confirmation after an action ("Saved X"): a toast in the corner, never text in the top bar.
+  const say = (note: string) => {
+    if (note) toast.success(note);
+  };
   const [at, setAt] = useState(startWorkspace);
   const ws = seed.workspaces[at]!;
   const live = sessions.filter((s) => s.state === "active");
@@ -443,13 +448,6 @@ export function Console() {
   // Beyond the page itself (the toggle of environments, a filter), a change of route is not a new page either:
   // a project page is secrets/<project>/<tab>, an Agent Gateway page access/<tab>.
   const whole = TABBED.has(route[0] ?? "") ? route[0]! : route.slice(0, route[0] === "access" ? 2 : 3).join("/");
-  // A note belongs to the moment it was said: it goes after a few seconds, and when the page changes.
-  useEffect(() => say(""), [where]);
-  useEffect(() => {
-    if (!note) return;
-    const t = setTimeout(() => say(""), 4000);
-    return () => clearTimeout(t);
-  }, [note]);
   const [loaded, setLoaded] = useState({ whole: "", where: "" });
   useEffect(() => {
     const t = setTimeout(
@@ -789,11 +787,6 @@ export function Console() {
                   <span>No token is issued until you resume</span>
                 </span>
               )}
-              {note && (
-                <span className="max-w-[40ch] overflow-hidden text-ellipsis whitespace-nowrap text-[13px] font-semibold text-[var(--brand-text)]">
-                  {note}
-                </span>
-              )}
               {viewerAt !== 0 && (
                 <span className="previewing">
                   Previewing as {viewer.name} · {viewer.role}
@@ -922,6 +915,7 @@ export function Console() {
           </TabBusy>
         </div>
       </div>
+      <Toaster theme={appearance} position="bottom-right" />
     </PlanContext>
   );
 }
@@ -2496,8 +2490,8 @@ function Projects({
     if (!id || seed.projects.some((p) => p.id === id)) return;
     write(
       (r) => r.createProject(id),
-      () => {
-        seed.projects.push(seed.newProject(id));
+      (envs) => {
+        seed.projects.push(Object.assign(seed.newProject(id), envs ? { own: envs } : {}));
         setNaming(false);
       },
       db.say,
@@ -2629,6 +2623,20 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       </section>
     );
   if (tab === "settings") return <ProjectSettings p={p} db={db} />;
+  // A secret lives in an environment: a project with none has nowhere to put one yet.
+  if (p.envs.length === 0)
+    return (
+      <EmptyState
+        title={`${id} has no environments yet`}
+        action={
+          <Button asChild>
+            <a href={`#/secrets/${id}/environments`}>Add an environment</a>
+          </Button>
+        }
+      >
+        A secret lives in an environment, such as development or production. Add one to start.
+      </EmptyState>
+    );
   const env = envParam && p.envs.includes(envParam) ? envParam : p.envs[p.envs.length - 1]!;
   const rows = db.secrets.filter(
     (s) => s.project === id && s.env === env && s.name.toLowerCase().includes(q.toLowerCase()),

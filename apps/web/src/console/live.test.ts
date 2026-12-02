@@ -199,6 +199,7 @@ test("write calls the API with the API's ids and changes the page only when the 
     deleteProject: async (...a: unknown[]) => void calls.push(["deleteProject", ...a]),
     listMcpTools: async () => [],
     listMcpClients: async () => [],
+    createProject: async (...a: unknown[]) => (calls.push(["createProject", ...a]), { id: "p9" }),
     createEnvironment: async (...a: unknown[]) => (calls.push(["createEnvironment", ...a]), { id: "e2" }),
     revokeGrant: async (...a: unknown[]) => void calls.push(["revokeGrant", ...a]),
     createGrant: async (...a: unknown[]) => (calls.push(["createGrant", ...a]), { id: "g2" }),
@@ -233,6 +234,23 @@ test("write calls the API with the API's ids and changes the page only when the 
     ["createGrant", "a1", { secret_id: "s1", mode: "relay", expires_at: "2026-11-01T00:00:00.000Z" }],
   ]);
   expect(done).toBe(2);
+
+  // A new project gets the usual three environments, so the secrets page has somewhere to put a secret.
+  calls.length = 0;
+  let made: string[] | undefined;
+  write(
+    (r) => r.createProject("api"),
+    (envs) => (made = envs),
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(calls).toEqual([
+    ["createProject", { name: "api" }],
+    ["createEnvironment", "p9", { name: "development" }],
+    ["createEnvironment", "p9", { name: "staging" }],
+    ["createEnvironment", "p9", { name: "production" }],
+  ]);
+  expect(made).toEqual(["development", "staging", "production"]);
 
   // A refused call and an action with no endpoint leave the page as it was and say why.
   write(
