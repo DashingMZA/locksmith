@@ -1,9 +1,10 @@
+import { useRef } from "react";
 import type { ComponentProps } from "react";
 import { cn } from "cn";
 
 // The Locksmith mark: a round vault dial. Outer ring in six segments, six bolts thrown out through its gaps,
 // a keyhole hub. The bolts are in the brand colour; the ring and hub take the text colour. `open` turns the
-// ring 30 degrees and withdraws the bolts. `small` is the bolder cut for
+// ring 30 degrees clockwise and withdraws the bolts; closing turns it on, never back. `small` is the bolder cut for
 // 16-42px. Geometry matches docs/brand/gen.py.
 const C = 60;
 
@@ -39,6 +40,14 @@ export interface MarkProps extends Omit<ComponentProps<"svg">, "children"> {
 
 export function Mark({ open = false, small = false, mono = false, size = 32, className, ...props }: MarkProps) {
   const [w, rIn, rOut] = small ? [10, 26, 53] : [7, 25, 52];
+  // The ring only ever turns clockwise: every change of `open` adds a twelfth of a turn, and since the ring has
+  // six-fold symmetry, two of them land on the locked picture again.
+  const turns = useRef(open ? 1 : 0);
+  const was = useRef(open);
+  if (was.current !== open) {
+    was.current = open;
+    turns.current += 1;
+  }
   return (
     <svg
       data-slot="mark"
@@ -52,8 +61,6 @@ export function Mark({ open = false, small = false, mono = false, size = 32, cla
       {...props}
     >
       <g fill="none" stroke="currentColor" strokeWidth={w}>
-        <path className="ls-vm-ring" d={small ? OUTER_SMALL : OUTER} />
-        {!small && <path d={INNER} />}
         {[0, 1, 2, 3, 4, 5].map((i) => (
           <g key={i} transform={`rotate(${-90 + i * 60} 60 60)`}>
             <line
@@ -66,6 +73,13 @@ export function Mark({ open = false, small = false, mono = false, size = 32, cla
             />
           </g>
         ))}
+        {/* The rings are painted after the bolts, so a bolt never covers a ring. */}
+        <path
+          className="ls-vm-ring"
+          d={small ? OUTER_SMALL : OUTER}
+          style={{ transform: `rotate(${turns.current * 30}deg)` }}
+        />
+        {!small && <path d={INNER} />}
       </g>
       <g fill="currentColor">
         <circle cx="60" cy="56" r="8.5" />
