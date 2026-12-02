@@ -8,7 +8,7 @@ import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useState } from "react";
 import { agents } from "../data";
-import { Empty, Head, Icon, Switch, ago, plural, type PageProps, TabLoader } from "../kit";
+import { Empty, Head, Icon, Switch, ago, plural, type PageProps, TabLoader, warn } from "../kit";
 import {
   APPS,
   KIND_LABEL,
@@ -202,7 +202,7 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
     write(
       (r) => r.setTool(id, v),
       () => setTools((ts) => ts.map((t) => (t.id === id ? { ...t, on: v } : t))),
-      say,
+      warn,
     );
   const flip = (t: Tool, v: boolean) => {
     if (v && (t.kind === "change" || t.kind === "credential")) setAsk(t.id);
@@ -220,7 +220,7 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
         setOffAsk(false);
         say(`${NAME[layer]} is off`);
       },
-      say,
+      warn,
     );
   return (
     <>
@@ -557,7 +557,7 @@ function Clients({ say }: { say: PageProps["say"] }) {
           `${c.app} on ${c.host} is disconnected. Its next call fails with "session ended" and it has to sign in again.`,
         );
       },
-      say,
+      warn,
     );
   };
   return (

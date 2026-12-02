@@ -3,7 +3,20 @@
 import { Button } from "@locksmith-hq/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { useState } from "react";
-import { Empty, Head, Icon, SectionHead, NOW, DAY, ago, plural, projects, type PageProps, type Pages } from "../kit";
+import {
+  Empty,
+  Head,
+  Icon,
+  SectionHead,
+  NOW,
+  DAY,
+  ago,
+  plural,
+  projects,
+  warn,
+  type PageProps,
+  type Pages,
+} from "../kit";
 import { write } from "../live";
 import { useSecrets, type Secret } from "./gateway-data";
 import "./lobby.css";
@@ -77,7 +90,7 @@ function Overview({ say }: PageProps) {
                 }));
                 say(`Grants on ${s.name} now expire in 7 days`);
               },
-              say,
+              warn,
             )
           }
         >

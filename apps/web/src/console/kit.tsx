@@ -5,6 +5,7 @@ import { Children, createContext, useContext, useSyncExternalStore } from "react
 import { Loader } from "@locksmith-hq/ui/loader";
 import type { ComponentType, ReactNode } from "react";
 import { cn } from "cn";
+import { toast } from "sonner";
 import {
   Activity,
   AppWindow,
@@ -178,6 +179,11 @@ export const Switch = ({
  * Data shared by several pages. Lives outside React, so it survives moving between pages (each page
  * remounts on navigation). `const useCerts = createStore(SEED)`, then `const [certs, setCerts] = useCerts()`.
  */
+/** A change that did not happen: an error toast, never the success one, so a failure cannot read as "saved". */
+export const warn = (message: string) => {
+  if (message) toast.error(message);
+};
+
 export function createStore<T>(initial: T) {
   let state = initial;
   const subs = new Set<() => void>();

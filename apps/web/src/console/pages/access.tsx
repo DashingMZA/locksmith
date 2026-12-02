@@ -9,7 +9,7 @@ import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { useState } from "react";
-import { Empty, Head, Icon, ago, type PageProps, type Pages } from "../kit";
+import { Empty, Head, Icon, ago, warn, type PageProps, type Pages } from "../kit";
 import { live } from "../data";
 import { agentNames, write } from "../live";
 import { toMachine, useAccess, type Kind } from "./access-store";
@@ -69,7 +69,7 @@ function Machines({ project, say }: PageProps) {
     if (!agent) return say("Create an agent first: a machine signs in as one");
     const [namespace, serviceaccount] = d.split("/");
     if (kind === "Kubernetes" && !(namespace && serviceaccount))
-      return say("Write the service account as namespace/name");
+      return warn("Write the service account as namespace/name");
     write(
       (r) =>
         r.addMachine(
@@ -90,7 +90,7 @@ function Machines({ project, say }: PageProps) {
         setAdding(false);
         say(`Added machine ${name}`);
       },
-      say,
+      warn,
     );
   };
   const revoke = (name: string) =>
@@ -101,7 +101,7 @@ function Machines({ project, say }: PageProps) {
         setAsk(null);
         say(`Revoked ${name}`);
       },
-      say,
+      warn,
     );
   return (
     <section>

@@ -4,7 +4,7 @@ import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
 import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
-import { EnvMenu } from "./EnvMenu";
+import { RowMenu } from "./RowMenu";
 
 /** The environments of a project, or the starting set for new ones: add, remove, and the last one is production. */
 export function EnvEditor({
@@ -48,8 +48,8 @@ export function EnvEditor({
               <span className="mono">{e}</span>
             )}
             {i === envs.length - 1 && <Badge className="tag-prod">Production</Badge>}
-            <EnvMenu
-              env={e}
+            <RowMenu
+              name={e}
               actions={[
                 ...(href ? [{ label: "Open page", run: () => (location.hash = href(e)) }] : []),
                 ...(i < envs.length - 1

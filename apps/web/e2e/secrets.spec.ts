@@ -80,11 +80,12 @@ test("a secret's value is sealed in the browser: add, new version, still there a
   await page.getByRole("button", { name: "Save secret" }).click();
   expect((await stored).status()).toBe(201);
   await expect(page.getByRole("button", { name }).first()).toBeVisible();
+  await expect(page.getByText(`Saved ${name}`)).toBeVisible();
   expect(calls.some((c) => /^200 GET \/v1\/projects\/[^/]+\/environments\/[^/]+\/seal-key$/.test(c))).toBe(true);
 
-  // A new version, sealed the same way.
-  await page.getByRole("button", { name }).first().click();
-  await page.getByRole("button", { name: "New version" }).click();
+  // A new version, sealed the same way, started from the row's menu.
+  await page.getByRole("button", { name: `Actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: "New version" }).click();
   await page.getByLabel("New value").fill(`${value}-2`);
   const second = page.waitForResponse((r) => r.url().endsWith("/sealed-versions"));
   await page.getByRole("button", { name: "Save v2" }).click();
