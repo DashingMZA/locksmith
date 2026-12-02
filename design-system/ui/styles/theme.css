@@ -288,7 +288,8 @@
 [data-slot="chart"] .recharts-active-dot circle { stroke: var(--card); stroke-width: 2; }
 [data-slot="chart"] .recharts-tooltip-wrapper > div { gap: 6px; padding: 8px 10px; border: 1px solid var(--input); border-radius: var(--radius-xl); background: var(--card); box-shadow: var(--shadow-md); font: var(--font-size-xs) var(--font-sans); }
 [data-slot="chart"] .recharts-legend-wrapper { font: 500 var(--font-size-xs) var(--font-sans); color: var(--muted-foreground); }
-[data-slot="chart"] :is(.recharts-surface, .recharts-wrapper, .recharts-sector, .recharts-rectangle):focus { outline: none; }
+/* A click on the chart shows no ring; the keyboard keeps the browser's own. */
+[data-slot="chart"] :is(.recharts-surface, .recharts-wrapper, .recharts-sector, .recharts-rectangle):focus:not(:focus-visible) { outline: none; }
 
 /* Code block: a well. With a `language`, Shiki colours the code through these variables: teal for the
    language's own words, violet for what is called, amber for values, green for text. */

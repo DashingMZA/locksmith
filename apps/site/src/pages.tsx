@@ -1,7 +1,7 @@
 import { StrictMode, useState } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { Closing } from "./sections/Closing";
+import { Closing, Join } from "./sections/Closing";
 import { Nav } from "./sections/Nav";
 import "./site.css";
 
@@ -19,8 +19,11 @@ export function Subpage({ children }: { children: ReactNode }) {
         Skip to the content
       </a>
       <Nav />
-      <main id="main">{children}</main>
-      <Closing joined={joined} onJoined={setJoined} />
+      <main id="main">
+        {children}
+        <Join joined={joined} onJoined={setJoined} />
+      </main>
+      <Closing />
     </>
   );
 }

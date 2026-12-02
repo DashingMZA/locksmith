@@ -46,3 +46,6 @@ crash.log
 apps/web/src/console/paid/
 apps/api/src/paid/
 dist_keycloak/
+
+# The taste-skill checker keeps its browser profile, shots and waivers here.
+.taste-skill/

@@ -1,68 +1,87 @@
-import { useState } from "react";
+import { Cloud, Gift, Server } from "lucide-react";
 import { Link } from "@locksmith-hq/ui/link";
-import { Mark } from "@locksmith-hq/ui/mark";
+import { Wordmark } from "@locksmith-hq/ui/wordmark";
 import { CLOSE, REPO } from "../content";
 import { Waitlist } from "../Waitlist";
 import type { WaitlistProps } from "../Waitlist";
 
-const PAGES = [
-  ["Products", "/products/"],
-  ["Pricing", "/pricing/"],
+const STARTS = [Gift, Server, Cloud] as const;
+
+const GROUPS = [
+  [
+    "Product",
+    [
+      ["Products", "/products/"],
+      ["Pricing", "/pricing/"],
+    ],
+  ],
+  [
+    "Open source",
+    [
+      ["GitHub", REPO],
+      ["Licence", `${REPO}/blob/main/LICENSING.md`],
+      ["Security policy", `${REPO}/blob/main/SECURITY.md`],
+    ],
+  ],
 ] as const;
 
-const LINKS = [
-  ["GitHub", REPO],
-  ["Licence", `${REPO}/blob/main/LICENSING.md`],
-  ["Security policy", `${REPO}/blob/main/SECURITY.md`],
-] as const;
-
-// The close and the footer, one screen on the inverse ground: the promise set large beside the vault mark, the
-// action once more, then the links.
-export function Closing(props: Pick<WaitlistProps, "joined" | "onJoined">) {
-  const [held, setHeld] = useState(false);
+// The page's last section, one screen: the promise and the action on the left, and on the right the three ways
+// to start: free, on your own servers, or in the cloud.
+export function Join(props: Pick<WaitlistProps, "joined" | "onJoined">) {
   return (
-    <footer className="closing" id="join" aria-labelledby="join-h">
+    <section id="join" aria-labelledby="join-h">
+      <div className="wrap cols close">
+        <div className="close-words side">
+          <div className="head">
+            <h2 id="join-h">{CLOSE.title}</h2>
+            <p>{CLOSE.lead}</p>
+          </div>
+          <Waitlist {...props} />
+        </div>
+        <ul className="panel starts main" data-ui>
+          {CLOSE.ways.map((x, i) => {
+            const Icon = STARTS[i]!;
+            return (
+              <li key={x.name}>
+                <span className="starts-icon">
+                  <Icon aria-hidden="true" />
+                </span>
+                <strong>{x.name}</strong>
+                <span>{x.text}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+// The footer, on the inverse ground: the logo beside the link groups, then the small print.
+export function Closing() {
+  return (
+    <footer className="closing">
       <div className="wrap">
-        <div className="close">
-          <div className="close-top">
-            <h2 id="join-h" className="close-title">
-              {CLOSE.title}
-            </h2>
-            {/* The vault: it turns and draws its bolts under the pointer, and stays open once the visitor has joined. */}
-            <Mark
-              className="close-mark"
-              open={Boolean(props.joined) || held}
-              onPointerEnter={() => setHeld(true)}
-              onPointerLeave={() => setHeld(false)}
-              aria-hidden="true"
-            />
-          </div>
-          <div className="cols">
-            <p className="close-text">{CLOSE.lead}</p>
-            <div className="close-action">
-              <Waitlist {...props} inverse />
-            </div>
-          </div>
-        </div>
         <div className="foot">
-          <p>© 2026 Locksmith. Pre-release software.</p>
-          <ul>
-            {PAGES.map(([label, href]) => (
-              <li key={label}>
-                <Link href={href} className="text-current">
-                  {label}
-                </Link>
-              </li>
-            ))}
-            {LINKS.map(([label, href]) => (
-              <li key={label}>
-                <Link href={href} external className="text-current">
-                  {label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <a href="/" aria-label="Locksmith, home" className="foot-logo">
+            <Wordmark mark="left" size={16} />
+          </a>
+          {GROUPS.map(([title, links]) => (
+            <nav key={title} aria-label={title}>
+              <h3>{title}</h3>
+              <ul>
+                {links.map(([label, href]) => (
+                  <li key={label}>
+                    <Link href={href} external={href.startsWith("http")} className="text-current">
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
         </div>
+        <p className="foot-legal">© 2026 Locksmith. Pre-release software.</p>
       </div>
     </footer>
   );

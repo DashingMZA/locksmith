@@ -1,6 +1,5 @@
 import { Fragment } from "react";
 import type { CSSProperties } from "react";
-import { Pill } from "@locksmith-hq/ui/pill";
 import { Agents } from "../Agents";
 import { Collage } from "../Collage";
 import { HERO } from "../content";
@@ -18,9 +17,6 @@ export function Hero(props: Pick<WaitlistProps, "joined" | "onJoined">) {
       <div className="wrap">
         <div className="hero-text hero-grid">
           <div className="hero-words">
-            <Pill tone="warning" className="enter">
-              {HERO.status}
-            </Pill>
             <h1 id="hero-h" aria-label={HERO.title}>
               {HERO.title.split(" ").map((word, i) => (
                 <Fragment key={i}>
@@ -41,10 +37,10 @@ export function Hero(props: Pick<WaitlistProps, "joined" | "onJoined">) {
             <Agents />
             {/* Ferris, the Rust crab (CC0, rustacean.net): everything that touches a plaintext secret is Rust. */}
             <p className="rust">
-              <img src="/rust/ferris.svg" alt="" width={48} height={32} />
               <span>
                 <strong>{HERO.rust.name}</strong> {HERO.rust.text}
               </span>
+              <img src="/rust/ferris.svg" alt="" width={48} height={32} />
             </p>
           </div>
           <Collage unlocked={Boolean(props.joined)} />

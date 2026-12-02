@@ -8,7 +8,17 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     outDir: "dist",
-    rollupOptions: { input: ["index.html", "products/index.html", "pricing/index.html"] },
+    rollupOptions: {
+      input: [
+        "index.html",
+        "products/index.html",
+        // One page for each product in content.ts.
+        ...["console", "desktop", "cli", "gateway", "mcp", "plugins", "action", "sdk"].map(
+          (id) => `products/${id}/index.html`,
+        ),
+        "pricing/index.html",
+      ],
+    },
   },
   server: { port: 5174, strictPort: true },
   test: { environment: "jsdom", setupFiles: ["./src/setup.ts"], globals: true },

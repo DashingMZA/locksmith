@@ -17,11 +17,9 @@ export interface WaitlistProps {
   field?: string;
   /** `stack` puts the button under the field (the hero's narrow column); `row` puts them side by side. */
   layout?: "stack" | "row";
-  /** The close stands on the inverse ground, where the filled button would vanish. */
-  inverse?: boolean;
 }
 
-export function Waitlist({ joined, onJoined, field, layout = "row", inverse }: WaitlistProps) {
+export function Waitlist({ joined, onJoined, field, layout = "row" }: WaitlistProps) {
   const own = useId();
   const id = field ?? `${own}-email`;
   const [email, setEmail] = useState("");
@@ -72,7 +70,7 @@ export function Waitlist({ joined, onJoined, field, layout = "row", inverse }: W
           required
           className="h-12 min-w-0 grow text-base"
         />
-        <Button type="submit" size="lg" variant={inverse ? "secondary" : "default"} disabled={busy} className="btn">
+        <Button type="submit" size="lg" disabled={busy} className="btn">
           {ACTION}
           {busy ? <Spinner /> : <ArrowRight />}
         </Button>

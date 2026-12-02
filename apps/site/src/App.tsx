@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Closing } from "./sections/Closing";
+import { Closing, Join } from "./sections/Closing";
 import { Frame } from "./sections/Frame";
 import { Hero } from "./sections/Hero";
 import { Leak } from "./sections/Leak";
@@ -36,8 +36,9 @@ export function App() {
         <Readers />
         <Questions />
         <Open />
+        <Join joined={joined} onJoined={setJoined} />
       </main>
-      <Closing joined={joined} onJoined={setJoined} />
+      <Closing />
     </>
   );
 }
