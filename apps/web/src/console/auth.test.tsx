@@ -118,6 +118,56 @@ test("start without a callback is signed out", async () => {
   expect(auth.getState()).toEqual({ status: "signed-out" });
 });
 
+test("a reload goes back through the provider last used, keeps the page, and stores no token", async () => {
+  const auth = mk();
+  await roundTrip(auth, "google");
+  await auth.start();
+  expect(auth.getState().status).toBe("signed-in");
+  expect(JSON.stringify(Object.entries(localStorage))).not.toContain(TOKEN);
+
+  // The reload: a fresh page with no token in memory goes straight to the issuer, not the sign-in page.
+  window.history.replaceState(null, "", "/#/secrets/shop");
+  nav = [];
+  const again = mk();
+  await again.start();
+  expect(again.getState().status).toBe("loading");
+  const url = new URL(nav.at(-1)!);
+  expect(url.searchParams.get("kc_idp_hint")).toBe("google");
+
+  // The issuer comes back with a code: signed in again, on the same page.
+  window.history.replaceState(null, "", `/?code=abc&state=${url.searchParams.get("state")}`);
+  await again.start();
+  expect(again.getState().status).toBe("signed-in");
+  expect(window.location.hash).toBe("#/secrets/shop");
+});
+
+test("a reload that does not come back signed in shows the sign-in page instead of looping", async () => {
+  const auth = mk();
+  await roundTrip(auth, "github");
+  await auth.start();
+  nav = [];
+  window.history.replaceState(null, "", "/");
+  await mk().start(); // off to the issuer
+  expect(nav).toHaveLength(1);
+  const back = mk(); // the person came back without a code (closed the issuer's page, pressed Back)
+  await back.start();
+  expect(back.getState()).toEqual({ status: "signed-out" });
+  expect(nav).toHaveLength(1);
+});
+
+test("after sign-out a reload shows the sign-in page", async () => {
+  const auth = mk();
+  await roundTrip(auth, "github");
+  await auth.start();
+  await auth.signOut();
+  nav = [];
+  window.history.replaceState(null, "", "/");
+  const again = mk();
+  await again.start();
+  expect(again.getState()).toEqual({ status: "signed-out" });
+  expect(nav).toHaveLength(0);
+});
+
 test("return-to only accepts same-origin paths", () => {
   expect(safeReturnTo("/audit?a=1#h")).toBe("/audit?a=1#h");
   for (const bad of ["https://evil.test/", "//evil.test", "/\\evil.test", "javascript:alert(1)", "", undefined, 5]) {
