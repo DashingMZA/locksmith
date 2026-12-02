@@ -12,9 +12,9 @@ export const ACTION = "Join the waiting list";
 
 export const HERO = {
   status: "In the process of development",
-  title: "Credential gateway for AI agents",
+  title: "Secrets management, built for AI agents",
   // The count is the agent plugins in integrations/.
-  lead: "Agents push to Git, call APIs, query databases and use AWS, and the key never leaves Locksmith. Open source, with plugins for 9 coding agents.",
+  lead: "One console for every secret, from one developer to a whole organization. Agents push to Git, call APIs and use AWS, and the key never leaves Locksmith. Open source, with plugins for 9 coding agents.",
   note: "One email when Locksmith opens. Nothing else.",
 } as const;
 
@@ -177,10 +177,49 @@ export const READERS = {
   ],
 } as const;
 
+/**
+ * The platform beyond agents, at three sizes. Every line is in the repository today (apps/web's console,
+ * apps/api, crates/smith-cli) unless its item says `planned`. Names, emails and times in the pictures are made up.
+ */
+export const PLATFORM = {
+  title: "One console for every secret, at every size",
+  tiers: [
+    {
+      name: "For you",
+      text: "A personal workspace for your own projects, and a CLI that runs your code with its secrets.",
+      items: [
+        { name: "smith run hands secrets to one process, never to disk" },
+        { name: "smith scan finds keys in your files before a commit" },
+        { name: "Import an existing .env in one step" },
+      ],
+    },
+    {
+      name: "For your team",
+      text: "Invite people, give each a role, and keep every project's environments in one place.",
+      items: [
+        { name: "Owners, admins and members" },
+        { name: "Projects with their own environments" },
+        { name: "Every version of every secret, with its history" },
+      ],
+    },
+    {
+      name: "For your organization",
+      text: "An organization workspace with an activity trail of who did what, with which secret.",
+      items: [
+        { name: "An activity trail for people and agents" },
+        { name: "Single sign-on, SCIM and approvals", planned: true },
+        { name: "Audit streaming to your own tools", planned: true },
+      ],
+    },
+  ] satisfies { name: string; text: string; items: { name: string; planned?: boolean }[] }[],
+} as const;
+
 type PhaseState = "Done" | "In progress" | "Planned";
 
 export const OPEN = {
-  title: "An open-source product, built in the open",
+  title: "Built with AI, for AI, in the open",
+  // How the repository is built: coding agents write much of it, in the open (see its pull requests).
+  lead: "Coding agents help write Locksmith every day, in this open repository, so we meet the problem it solves first.",
   items: [
     {
       name: "The core is the whole free product",
@@ -205,6 +244,10 @@ export const OPEN = {
 export const QUESTIONS = {
   title: "Questions about Locksmith",
   items: [
+    {
+      q: "Is Locksmith only for AI agents?",
+      a: "No. It is a secrets manager for one developer, a team or an organization: projects and environments, members and roles, version history, an activity trail and a CLI that runs your code with its secrets. Keeping keys away from agents is what sets it apart.",
+    },
     {
       q: "When can I use Locksmith?",
       a: "The open-source core is in the repository today and is pre-release. The hosted service is not open yet. The waiting list gets one email when it is.",

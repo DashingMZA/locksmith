@@ -9,7 +9,7 @@ const LINKS = [
   ["Why", "why"],
   ["Sessions", "product"],
   ["How agents act", "ways"],
-  ["Secrets", "secrets"],
+  ["Platform", "platform"],
   ["Security", "security"],
   ["Questions", "questions"],
   ["Open source", "open"],

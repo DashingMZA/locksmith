@@ -312,6 +312,32 @@
     .sheet-head, .sheet-foot { padding-inline: 14px; }
   }
 
+  /* Platform: one developer, a team and an organization, side by side */
+  .tiers { display: grid; gap: 40px; }
+  .tiers > li { display: grid; grid-template-rows: auto auto 1fr auto; gap: 12px; align-content: start; }
+  .tiers h3 { font-size: 24px; line-height: 30px; font-weight: 500; letter-spacing: -0.01em; }
+  .tier-text { color: var(--ink-soft); text-wrap: pretty; }
+  .tier-picture { margin-top: 8px; padding: 16px; min-height: 196px; background: var(--background); overflow: hidden; }
+  .tier-term { margin: 0; display: grid; font: 13px/24px var(--font-mono); color: var(--foreground); white-space: pre; }
+  .tier-dim { color: var(--ink-soft); }
+  .tier-hit { color: var(--warning-text); }
+  .tier-members { display: grid; }
+  .tier-members li { display: flex; align-items: center; gap: 12px; padding-block: 10px; }
+  .tier-members li + li { border-top: 1px solid var(--border); }
+  .tier-members p { display: grid; flex: 1; min-width: 0; font-size: 14px; line-height: 20px; }
+  .tier-members p span { color: var(--ink-soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  .tier-trail { font-size: 14px; }
+  .tier-items { display: grid; gap: 10px; margin-top: 8px; }
+  .tier-items li { display: flex; align-items: center; gap: 10px; }
+  .tier-items svg { flex: none; width: 18px; height: 18px; color: var(--live-text); }
+  .tier-items li[data-planned] span { color: var(--ink-soft); }
+  @media (min-width: 1024px) {
+    .tiers { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; }
+    .tiers > li + li { padding-left: 24px; border-left: 1px solid var(--border); }
+    .tier-picture { min-height: 260px; padding: 20px; }
+    .tier-term { font-size: 14px; line-height: 28px; }
+  }
+
   /* Points in a row across the page, over a rule: what is built, or how a protection is labelled. */
   .points-row { margin-bottom: 32px; }
   @media (min-width: 768px) {
@@ -368,9 +394,9 @@
     .questions { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; align-items: start; }
     .questions .head { grid-column: 1 / span 4; position: sticky; top: calc(var(--nav) + 48px); }
     .faq { grid-column: 5 / -1; }
-    .faq > div { grid-template-columns: 5fr 7fr; column-gap: 32px; padding-block: 28px; }
+    .faq > div { grid-template-columns: 5fr 7fr; column-gap: 32px; padding-block: 20px; }
     .faq dt { font-size: 24px; line-height: 30px; }
-    .faq dd { font-size: 18px; line-height: 28px; }
+    .faq dd { font-size: 17px; line-height: 26px; }
   }
 
   /* The close and the footer, one screen on the inverse ground */
