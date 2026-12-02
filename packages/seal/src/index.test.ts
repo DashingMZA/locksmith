@@ -22,7 +22,7 @@ const key: SealKey = {
 };
 const input = {
   value: "canary-seal-7c1e",
-  verifyingKey: b64(hex(v.verifying_key!)),
+  verifyingKey: b64(hex(v.vk_g!)),
   key,
   environmentId: key.environment_id,
   secretId: SECRET,

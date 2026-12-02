@@ -74,7 +74,8 @@ mod tests {
     #[derive(serde::Deserialize)]
     struct Vector {
         name: String,
-        verifying_key: String,
+        /// The gateway's Ed25519 verifying key (`vk_g` in the file).
+        vk_g: String,
         org_id: String,
         environment_id: String,
         key_id: String,
@@ -124,7 +125,7 @@ mod tests {
     fn seal_key_sig_vectors_verify() {
         for v in vectors() {
             let (o, e, k, p) = v.parts();
-            verify_seal_key(&arr(&v.verifying_key), &o, &e, &k, &p, &arr(&v.signature))
+            verify_seal_key(&arr(&v.vk_g), &o, &e, &k, &p, &arr(&v.signature))
                 .unwrap_or_else(|_| panic!("{} did not verify", v.name));
         }
     }
@@ -133,7 +134,7 @@ mod tests {
     fn seal_key_sig_refuses_substituted_inputs() {
         let v = &vectors()[0];
         let (o, e, k, p) = v.parts();
-        let vk = arr(&v.verifying_key);
+        let vk = arr(&v.vk_g);
         let sig = arr(&v.signature);
         // A substituted public key (the control plane's own).
         let other_pk = SealPublicKey::from_bytes([7u8; 32]);
@@ -150,7 +151,7 @@ mod tests {
         assert!(verify_seal_key(&vk, &o, &e2, &k, &p, &sig).is_err());
         assert!(verify_seal_key(&vk, &o, &e, &KeyId([9u8; 16]), &p, &sig).is_err());
         // A different (unpinned) verifying key, and a flipped signature bit.
-        let other_vk = arr(&vectors()[2].verifying_key);
+        let other_vk = arr(&vectors()[2].vk_g);
         assert!(verify_seal_key(&other_vk, &o, &e, &k, &p, &sig).is_err());
         let mut bad = sig;
         bad[10] ^= 1;

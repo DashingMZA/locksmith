@@ -65,3 +65,12 @@ crates/ls-envelope/vectors/hpke-v1.json:generic-api-key:54
 9b326952d700a3331c31da7abe3de60420ffa1be:infra/compose/.env.example:generic-api-key:31
 # t6 invite-token fixture: the SHA-256 of a fake token ("A" x 43), not a credential (owner, 2026-11-30).
 143240a9a53a5087a46d4ca91539a822522af704:packages/core-client/src/fixtures.ts:generic-api-key:54
+# t7 (PR #835): public test vectors and dev-only keys in branch commits (later commits use non-matching names or derive them).
+a4907bcc648aebaffe9fc098b27789f89930f8b6:crates/ls-envelope/vectors/seal-key-sig-v1.json:generic-api-key:7
+a4907bcc648aebaffe9fc098b27789f89930f8b6:crates/ls-envelope/vectors/seal-key-sig-v1.json:generic-api-key:18
+a4907bcc648aebaffe9fc098b27789f89930f8b6:crates/ls-envelope/vectors/seal-key-sig-v1.json:generic-api-key:29
+a4907bcc648aebaffe9fc098b27789f89930f8b6:crates/ls-envelope/vectors/hpke-v1.json:generic-api-key:54
+3ed9f0539c12b64273fc5b6ad1900648eba137ca:infra/compose/.env.example:generic-api-key:33
+3ed9f0539c12b64273fc5b6ad1900648eba137ca:infra/compose/.env.example:generic-api-key:34
+3ed9f0539c12b64273fc5b6ad1900648eba137ca:apps/web/playwright.config.ts:generic-api-key:33
+31842d5aca8e91d4abdca64f630e9281ae30cb32:packages/core-client/src/fixtures.ts:generic-api-key:45

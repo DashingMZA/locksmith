@@ -28,7 +28,7 @@ def vec(name, seed, org, env, key_id, pk):
     return {
         "name": name,
         "signing_seed": seed.hex(),
-        "verifying_key": sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex(),
+        "vk_g": sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex(),
         "org_id": org.hex(),
         "environment_id": env.hex(),
         "key_id": key_id.hex(),

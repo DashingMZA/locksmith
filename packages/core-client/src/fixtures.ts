@@ -42,7 +42,7 @@ export const wrapDek: WrapDekResponse = { wrapped_dek: "Zml4dHVyZS13cmFwcGVkLWRl
 export const provisionSealKey: ProvisionSealKeyResponse = {
   key_id: "00000000-0000-4000-8000-0000000000aa",
   public_key: "A".repeat(43) + "=",
-  wrapped_private_key: "Zml4dHVyZS13cmFwcGVkLXByaXZhdGUta2V5",
+  wrapped_private_key: "A".repeat(132),
   wrap_key_id: "gateway:v1",
   signature: "A".repeat(86) + "==",
   signing_key_id: "seal-sign:0000000000000000",
