@@ -26,7 +26,7 @@ const toEnvironment = (r: Row & { project_id: string }): Environment => ({
 });
 
 /** The environments a new project starts with (migration 0031 gave them to the projects made before). */
-export const FIRST_ENVIRONMENTS = ["development", "staging", "production"] as const;
+const FIRST_ENVIRONMENTS = ["development", "staging", "production"] as const;
 
 const PROJECT_COLS = ["id", "name", "description", "created_at", "updated_at"] as const;
 const ENV_COLS = ["id", "project_id", "name", "description", "created_at", "updated_at"] as const;
