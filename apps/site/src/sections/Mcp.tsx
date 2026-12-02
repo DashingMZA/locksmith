@@ -55,8 +55,9 @@ function Fan(props: { pick: Tool; shut: readonly string[]; onPick: (t: Tool) => 
           <AgentLogo key={n} name={n} />
         ))}
       </span>
-      <span className="fan-vault" data-open={open || undefined} aria-hidden="true">
+      <span className="fan-vault" data-open={open || undefined}>
         <Mark size={40} open={open} />
+        <strong>{MCP.hub}</strong>
       </span>
       <ul className="fan-tools" aria-label={MCP.tools}>
         {TOOLS.map((x) => (

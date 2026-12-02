@@ -74,6 +74,8 @@
   .fan-agent, .fan-vault { position: relative; display: grid; place-items: center; border: 1.5px solid var(--input); background: var(--card); }
   .fan-agent { gap: 8px; padding: 10px; border-color: color-mix(in oklab, var(--agent) 55%, var(--input)); border-radius: var(--radius-lg); }
   .fan-vault { width: 68px; height: 68px; border: 2px solid var(--brand); border-radius: 50%; transition: background-color var(--duration-slow, 0.4s) var(--ease-out); }
+  /* The name hangs under the vault, so the vault stays on the line. */
+  .fan-vault strong { position: absolute; top: calc(100% + 8px); left: 50%; translate: -50% 0; font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap; color: var(--foreground); }
   .fan-vault[data-open] { background: color-mix(in oklab, var(--brand) 14%, var(--card)); }
   .fan .panel-pause { right: auto; left: 12px; }
   .fan-tools { position: relative; justify-self: stretch; padding-left: 6px; }
