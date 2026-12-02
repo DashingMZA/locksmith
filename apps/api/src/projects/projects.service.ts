@@ -4,7 +4,7 @@ import { ProblemException } from "../platform/problem.js";
 import { type Page, paged } from "../platform/paging.js";
 import { validateName } from "../orgs/orgs.service.js";
 import { TenantService, type Tx } from "../tenant/tenant.service.js";
-import type { Environment, Patch, Project } from "./projects.schemas.js";
+import type { DefaultEnvironment, Environment, EnvironmentPatch, Patch, Project } from "./projects.schemas.js";
 import { validateDescription, validatePatch } from "./validate.js";
 
 type Row = { id: string; name: string; description: string; created_at: Date; updated_at: Date };
@@ -16,20 +16,29 @@ const toProject = (r: Row): Project => ({
   created_at: iso(r.created_at),
   updated_at: iso(r.updated_at),
 });
-const toEnvironment = (r: Row & { project_id: string }): Environment => ({
+const toEnvironment = (r: Row & { project_id: string; production: boolean }): Environment => ({
   id: r.id,
   project_id: r.project_id,
   name: r.name,
   description: r.description,
+  production: r.production,
   created_at: iso(r.created_at),
   updated_at: iso(r.updated_at),
 });
 
-/** The environments a new project starts with (migration 0031 gave them to the projects made before). */
-const FIRST_ENVIRONMENTS = ["development", "staging", "production"] as const;
+/**
+ * The environments a new project starts with when the workspace has not set its own list (migration 0031 gave them
+ * to the projects made before). Doppler's model: the list is copied into a project when it is created.
+ */
+const FIRST_ENVIRONMENTS: DefaultEnvironment[] = [
+  { name: "development", production: false },
+  { name: "staging", production: false },
+  { name: "production", production: true },
+];
+const MAX_DEFAULT_ENVIRONMENTS = 20;
 
 const PROJECT_COLS = ["id", "name", "description", "created_at", "updated_at"] as const;
-const ENV_COLS = ["id", "project_id", "name", "description", "created_at", "updated_at"] as const;
+const ENV_COLS = ["id", "project_id", "name", "description", "production", "created_at", "updated_at"] as const;
 
 /** Projects and their environments, in the request's tenant transaction (row-level security scopes every query). */
 @Injectable()
@@ -48,10 +57,12 @@ export class ProjectsService {
       .values({ org_id: this.tenant.orgId()!, name, description })
       .returning([...PROJECT_COLS, "org_id"])
       .executeTakeFirstOrThrow();
-    // Every project starts with the usual environments, in the same transaction, so it can hold a secret at once.
+    // Every project starts with the workspace's environments, in the same transaction, so it can hold a secret at
+    // once. One insert, in list order: uuidv7 ids keep that order, which is the order the console shows them in.
+    const envs = await this.defaultEnvironments();
     await this.tx
       .insertInto("environments")
-      .values(FIRST_ENVIRONMENTS.map((env) => ({ org_id: row.org_id, project_id: row.id, name: env })))
+      .values(envs.map((e) => ({ org_id: row.org_id, project_id: row.id, name: e.name, production: e.production })))
       .execute();
     return toProject(row);
   }
@@ -103,13 +114,54 @@ export class ProjectsService {
     if (!row) throw new ProblemException("not-found");
   }
 
-  async createEnvironment(projectId: string, name: string, description: string): Promise<Environment> {
+  /** The workspace's list for new projects, or the built-in one when it has not set its own. */
+  async defaultEnvironments(): Promise<DefaultEnvironment[]> {
+    const rows = await this.tx
+      .selectFrom("default_environments")
+      .select(["name", "production"])
+      .orderBy("position")
+      .execute();
+    return rows.length ? rows : FIRST_ENVIRONMENTS;
+  }
+
+  /**
+   * Replaces the workspace's list. Owners and admins only (with the dev org header there is no person, and so no
+   * role, as for every dev-auth write). Existing projects keep the environments they have.
+   */
+  async setDefaultEnvironments(
+    items: { name: string; production?: boolean | undefined }[],
+  ): Promise<DefaultEnvironment[]> {
+    const role = this.tenant.role();
+    if (this.tenant.userId() && role !== "owner" && role !== "admin") throw new ProblemException("forbidden");
+    if (items.length === 0) throw new ProblemException("validation", "`items` must hold at least one environment");
+    if (items.length > MAX_DEFAULT_ENVIRONMENTS)
+      throw new ProblemException("validation", `\`items\` must hold at most ${MAX_DEFAULT_ENVIRONMENTS} environments`);
+    const list = items.map((i) => ({ name: i.name.trim(), production: i.production ?? false }));
+    for (const i of list) validateName(i.name);
+    if (new Set(list.map((i) => i.name)).size !== list.length)
+      throw new ProblemException("validation", "each environment name must appear once");
+    const orgId = this.tenant.orgId()!;
+    // Deleted rows are kept in deleted_rows by the trigger (migration 0032), as for every product table.
+    await this.tx.deleteFrom("default_environments").execute();
+    await this.tx
+      .insertInto("default_environments")
+      .values(list.map((i, position) => ({ org_id: orgId, name: i.name, production: i.production, position })))
+      .execute();
+    return list;
+  }
+
+  async createEnvironment(
+    projectId: string,
+    name: string,
+    description: string,
+    production: boolean | undefined = false,
+  ): Promise<Environment> {
     validateName(name);
     validateDescription(description);
     await this.requireProject(projectId);
     const row = await this.tx
       .insertInto("environments")
-      .values({ org_id: this.tenant.orgId()!, project_id: projectId, name, description })
+      .values({ org_id: this.tenant.orgId()!, project_id: projectId, name, description, production })
       .returning(ENV_COLS)
       .executeTakeFirstOrThrow();
     return toEnvironment(row);
@@ -137,13 +189,18 @@ export class ProjectsService {
     return paged(rows.map(toEnvironment), page);
   }
 
-  async patchEnvironment(projectId: string, id: string, patch: Patch): Promise<Environment> {
-    validatePatch(patch);
+  async patchEnvironment(projectId: string, id: string, patch: EnvironmentPatch): Promise<Environment> {
+    if (patch.production == null) validatePatch(patch);
+    else {
+      if (patch.name != null) validateName(patch.name);
+      if (patch.description != null) validateDescription(patch.description);
+    }
     const row = await this.tx
       .updateTable("environments")
       .set({
         ...(patch.name != null ? { name: patch.name } : {}),
         ...(patch.description != null ? { description: patch.description } : {}),
+        ...(patch.production != null ? { production: patch.production } : {}),
         updated_at: sql<Date>`now()`,
       })
       .where("id", "=", id)

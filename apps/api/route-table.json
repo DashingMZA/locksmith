@@ -178,6 +178,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/orgs/current/default-environments",
+      "owner": "nest"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/orgs/current/default-environments",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
       "path": "/v1/orgs/current/invites",
       "owner": "nest"
     },

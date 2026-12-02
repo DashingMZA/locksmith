@@ -136,6 +136,15 @@ export interface AuditVerifyRuns {
   truncated_at: Int8 | null;
 }
 
+export interface DefaultEnvironments {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  org_id: string;
+  position: number;
+  production: Generated<boolean>;
+}
+
 export interface DeletedRows {
   deleted_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -150,6 +159,7 @@ export interface Environments {
   id: Generated<string>;
   name: string;
   org_id: string;
+  production: Generated<boolean>;
   project_id: string;
   updated_at: Generated<Timestamp>;
 }
@@ -405,6 +415,7 @@ export interface DB {
   audit_stream_cursor: AuditStreamCursor;
   audit_stream_destinations: AuditStreamDestinations;
   audit_verify_runs: AuditVerifyRuns;
+  default_environments: DefaultEnvironments;
   deleted_rows: DeletedRows;
   environment_seal_keys: EnvironmentSealKeys;
   environments: Environments;

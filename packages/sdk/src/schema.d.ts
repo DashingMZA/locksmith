@@ -1011,6 +1011,119 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orgs/current/default-environments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                name: string;
+                                production: boolean;
+                            }[];
+                        };
+                    };
+                };
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        items: {
+                            name: string;
+                            production?: boolean;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                name: string;
+                                production: boolean;
+                            }[];
+                        };
+                    };
+                };
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orgs/current/invites": {
         parameters: {
             query?: never;
@@ -1840,10 +1953,18 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description Tagged production: guarded in the console. Not tied to the environment's name or place. */
+            production: boolean;
             /** Format: uuid */
             project_id: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description `PATCH` body of an environment: name, description and the production tag. */
+        EnvironmentPatch: {
+            description?: string | null;
+            name?: string | null;
+            production?: boolean | null;
         };
         /**
          * @description How a grant lets the agent use the secret.
@@ -1998,6 +2119,7 @@ export interface components {
         NewEnvironment: {
             description?: string;
             name: string;
+            production?: boolean;
         };
         /**
          * @description One human audit event. A kind, the user and the issuer host only: no subject, email, token
@@ -2232,6 +2354,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+                /** @description Tagged production: guarded in the console. Not tied to the environment's name or place. */
+                production: boolean;
                 /** Format: uuid */
                 project_id: string;
                 /** Format: date-time */
@@ -5399,7 +5523,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Patch"];
+                "application/json": components["schemas"]["EnvironmentPatch"];
             };
         };
         responses: {

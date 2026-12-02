@@ -200,7 +200,7 @@ pub(crate) fn validate_description(description: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// `PATCH` body for projects, environments and secrets: name and description only.
+/// `PATCH` body for projects and secrets: name and description only (environments take `EnvironmentPatch`).
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Patch {

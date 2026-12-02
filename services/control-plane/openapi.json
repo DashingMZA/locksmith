@@ -721,6 +721,10 @@
           "name": {
             "type": "string"
           },
+          "production": {
+            "description": "Tagged production: guarded in the console. Not tied to the environment's name or place.",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "type": "string"
@@ -735,9 +739,35 @@
           "project_id",
           "name",
           "description",
+          "production",
           "created_at",
           "updated_at"
         ],
+        "type": "object"
+      },
+      "EnvironmentPatch": {
+        "additionalProperties": false,
+        "description": "`PATCH` body of an environment: name, description and the production tag.",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "production": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "GrantMode": {
@@ -1112,6 +1142,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "production": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1663,6 +1696,10 @@
                 "name": {
                   "type": "string"
                 },
+                "production": {
+                  "description": "Tagged production: guarded in the console. Not tied to the environment's name or place.",
+                  "type": "boolean"
+                },
                 "project_id": {
                   "format": "uuid",
                   "type": "string"
@@ -1677,6 +1714,7 @@
                 "project_id",
                 "name",
                 "description",
+                "production",
                 "created_at",
                 "updated_at"
               ],
@@ -6328,7 +6366,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Patch"
+                "$ref": "#/components/schemas/EnvironmentPatch"
               }
             }
           },

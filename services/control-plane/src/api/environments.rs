@@ -12,8 +12,8 @@ use uuid::Uuid;
 use super::extract::{ApiJson, ApiPath, ApiQuery};
 use super::responses::{DeleteErrors, ListErrors, ReadErrors, WriteErrors};
 use super::{
-    Page, PageParams, Paged, Patch, all, common_cols, created, deleted_or_404, exists_or_404, one,
-    utc, validate_description, validate_name,
+    Page, PageParams, Paged, all, common_cols, created, deleted_or_404, exists_or_404, one, utc,
+    validate_description, validate_name,
 };
 use crate::app::AppState;
 use crate::auth::OrgBinding;
@@ -26,6 +26,8 @@ pub struct Environment {
     pub project_id: Uuid,
     pub name: String,
     pub description: String,
+    /// Tagged production: guarded in the console. Not tied to the environment's name or place.
+    pub production: bool,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
@@ -40,6 +42,34 @@ pub struct NewEnvironment {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub production: bool,
+}
+
+/// `PATCH` body of an environment: name, description and the production tag.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EnvironmentPatch {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub production: Option<bool>,
+}
+
+impl EnvironmentPatch {
+    fn validate(&self) -> Result<(), ApiError> {
+        if self.name.is_none() && self.description.is_none() && self.production.is_none() {
+            return Err(ApiError::validation(
+                "provide `name` and/or `description` to change",
+            ));
+        }
+        if let Some(n) = &self.name {
+            validate_name(n)?;
+        }
+        if let Some(d) = &self.description {
+            validate_description(d)?;
+        }
+        Ok(())
+    }
 }
 
 fn from_row(r: &sql::PgRow) -> sql::Result<Environment> {
@@ -48,6 +78,7 @@ fn from_row(r: &sql::PgRow) -> sql::Result<Environment> {
         project_id: r.try_get("project_id")?,
         name: r.try_get("name")?,
         description: r.try_get("description")?,
+        production: r.try_get("production")?,
         created_at: utc(r, "created_at")?,
         updated_at: utc(r, "updated_at")?,
     })
@@ -85,14 +116,15 @@ pub async fn create(
                 )
                 .await?;
                 let row = sql::query(concat!(
-                    "INSERT INTO environments (org_id, project_id, name, description) \
-                     VALUES ($1, $2, $3, $4) RETURNING project_id, ",
+                    "INSERT INTO environments (org_id, project_id, name, description, production) \
+                     VALUES ($1, $2, $3, $4, $5) RETURNING project_id, production, ",
                     common_cols!()
                 ))
                 .bind(org.org_id)
                 .bind(project_id)
                 .bind(input.name)
                 .bind(input.description)
+                .bind(input.production)
                 .fetch_one(c)
                 .await?;
                 Ok::<_, ApiError>(from_row(&row)?)
@@ -128,7 +160,7 @@ pub async fn get_one(
         .with_org(org, move |c| {
             Box::pin(async move {
                 let row = sql::query(concat!(
-                    "SELECT project_id, ",
+                    "SELECT project_id, production, ",
                     common_cols!(),
                     " FROM environments WHERE id = $1 AND project_id = $2"
                 ))
@@ -173,7 +205,7 @@ pub async fn list(
                 )
                 .await?;
                 let rows = sql::query(concat!(
-                    "SELECT project_id, ",
+                    "SELECT project_id, production, ",
                     common_cols!(),
                     " FROM environments WHERE project_id = $1 AND ($2::uuid IS NULL OR id > $2) \
                      ORDER BY id LIMIT $3"
@@ -197,7 +229,7 @@ pub async fn list(
     tag = "environments",
     summary = "Update an environment",
     params(("project_id" = Uuid, Path, description = "Project id"), ("environment_id" = Uuid, Path, description = "Environment id")),
-    request_body = Patch,
+    request_body = EnvironmentPatch,
     responses(
         (status = 200, description = "OK", body = Environment),
         WriteErrors,
@@ -208,7 +240,7 @@ pub async fn patch(
     State(state): State<AppState>,
     org: OrgBinding,
     ApiPath((project_id, environment_id)): ApiPath<(Uuid, Uuid)>,
-    ApiJson(input): ApiJson<Patch>,
+    ApiJson(input): ApiJson<EnvironmentPatch>,
 ) -> Result<Json<Environment>, ApiError> {
     input.validate()?;
     let row = state
@@ -217,14 +249,15 @@ pub async fn patch(
             Box::pin(async move {
                 let row = sql::query(concat!(
                     "UPDATE environments SET name = COALESCE($3, name), \
-                     description = COALESCE($4, description), updated_at = now() \
-                     WHERE id = $1 AND project_id = $2 RETURNING project_id, ",
+                     description = COALESCE($4, description), production = COALESCE($5, production), \
+                     updated_at = now() WHERE id = $1 AND project_id = $2 RETURNING project_id, production, ",
                     common_cols!()
                 ))
                 .bind(environment_id)
                 .bind(project_id)
                 .bind(input.name)
                 .bind(input.description)
+                .bind(input.production)
                 .fetch_optional(c)
                 .await?;
                 one(row, from_row)

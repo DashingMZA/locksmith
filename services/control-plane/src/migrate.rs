@@ -155,6 +155,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "default environments",
         include_str!("../migrations/0031_default_environments.sql"),
     ),
+    (
+        32,
+        "production tag and default environments",
+        include_str!("../migrations/0032_production_and_default_environments.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

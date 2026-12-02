@@ -32,6 +32,11 @@ export type Project = components["schemas"]["Project"];
 export type NewProject = components["schemas"]["NewProject"];
 export type Environment = components["schemas"]["Environment"];
 export type NewEnvironment = components["schemas"]["NewEnvironment"];
+export type EnvironmentPatch = components["schemas"]["EnvironmentPatch"];
+/** One environment a new project starts with (the workspace's "Default environments"). */
+export type DefaultEnvironment = Json<
+  paths["/v1/orgs/current/default-environments"]["get"]["responses"][200]
+>["items"][number];
 export type Secret = components["schemas"]["Secret"];
 export type SecretVersion = components["schemas"]["SecretVersion"];
 /** An environment's seal key: public half and the core's signature. Check it before sealing to it. */
@@ -200,8 +205,12 @@ export interface Client {
   deleteProject(id: string): Promise<void>;
   listEnvironments(projectId: string): Promise<Environment[]>;
   createEnvironment(projectId: string, body: NewEnvironment): Promise<Environment>;
-  updateEnvironment(projectId: string, envId: string, body: Patch): Promise<Environment>;
+  updateEnvironment(projectId: string, envId: string, body: EnvironmentPatch): Promise<Environment>;
   deleteEnvironment(projectId: string, envId: string): Promise<void>;
+  /** The environments a new project starts with, in order. Existing projects keep theirs when it changes. */
+  listDefaultEnvironments(): Promise<DefaultEnvironment[]>;
+  /** Replaces that list (owners and admins). */
+  setDefaultEnvironments(items: { name: string; production?: boolean }[]): Promise<DefaultEnvironment[]>;
   /**
    * Secret metadata, plus browser-sealed writes. The client has no method that sends or reads a plaintext value: a
    * new version is sealed before it reaches here ([`createSealedVersion`]).
@@ -343,6 +352,9 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
           params: { path: { project_id, environment_id } },
         }),
       ),
+    listDefaultEnvironments: async () => (await run(c.GET("/v1/orgs/current/default-environments"))).items,
+    setDefaultEnvironments: async (items) =>
+      (await run(c.PUT("/v1/orgs/current/default-environments", { body: { items } }))).items,
     listSecrets: (project_id, environment_id) =>
       all((cursor) =>
         run(
