@@ -74,6 +74,7 @@ export const WHY = {
 
 export const LEAK = {
   title: "The same call, without the key",
+  lead: "Developers stop keeping secrets in .env. The agent's machine holds a session token; the real key stays in Locksmith, where the agent can never read it.",
   without: {
     name: "Without Locksmith",
     lines: [
@@ -87,7 +88,7 @@ export const LEAK = {
       "14",
     ],
     marks: [1, 7],
-    facts: ["In the agent's context", "In shell history and logs", "In every transcript"],
+    facts: ["The live key sits in .env", "In the agent's context and logs", "In every transcript"],
   },
   with: {
     name: "With Locksmith",
@@ -102,7 +103,7 @@ export const LEAK = {
       "0",
     ],
     marks: [1, 7],
-    facts: ["An opaque token for one session", "Useless outside Locksmith", "Revoked with one press"],
+    facts: ["Only a session token in .env", "The real key never reaches the machine", "Revoked with one press"],
   },
 } as const;
 
@@ -150,6 +151,8 @@ export const FRAME = {
 
 export const WAYS = {
   title: "How agents act without the key",
+  // crates/locksmith-mcp: every agent's tools come from one Locksmith MCP server, checked against its grants.
+  lead: "One Locksmith MCP server gives every agent its tools, and each call is checked against what that agent was granted.",
   items: [
     {
       name: "Relay through the gateway",

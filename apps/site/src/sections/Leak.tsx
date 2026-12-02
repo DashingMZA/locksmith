@@ -45,6 +45,7 @@ export function Leak() {
       <div className="wrap">
         <div className="head">
           <h2 id="proof-h">{LEAK.title}</h2>
+          <p>{LEAK.lead}</p>
         </div>
         <div className="leak" ref={root}>
           {SIDES.map((side, i) => {
