@@ -36,7 +36,7 @@ export function Hero(props: Pick<WaitlistProps, "joined" | "onJoined">) {
           <div className="hero-action enter" style={at(2)}>
             <Waitlist {...props} field={FIELD} layout="stack" />
           </div>
-          <Collage />
+          <Collage unlocked={Boolean(props.joined)} />
         </div>
       </div>
     </section>

@@ -1,6 +1,8 @@
-// The hero's picture: one call through Locksmith as three pieces of the product (the agent's terminal, the
-// session it runs under and the ledger entry it leaves). The set changes every 2.8 s (Git, an HTTP API, AWS)
-// and nothing moves inside a set. It rests on a phone, under reduced motion, off screen and when paused.
+// The hero's picture: the Locksmith vault mark, large, with one call through it shown as three pieces of the
+// product around it (the agent's terminal, the session it runs under and the ledger entry it leaves). The set
+// changes every 2.8 s (Git, an HTTP API, AWS); with each change the vault draws its bolts back and throws them
+// home again, and nothing else moves inside a set. Joining the waiting list leaves the vault open. The loop
+// rests on a phone, under reduced motion, off screen and when paused.
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Pause, Play } from "lucide-react";
@@ -9,6 +11,7 @@ import { Button } from "@locksmith-hq/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@locksmith-hq/ui/card";
 import { Facts } from "@locksmith-hq/ui/facts";
 import { LeaseTimer } from "@locksmith-hq/ui/lease-timer";
+import { Mark } from "@locksmith-hq/ui/mark";
 import { Pill } from "@locksmith-hq/ui/pill";
 import { ScopeChip } from "@locksmith-hq/ui/scope-chip";
 import { Timeline } from "@locksmith-hq/ui/timeline";
@@ -16,13 +19,14 @@ import { CALLS } from "./content";
 
 const HOUR = 60 * 60 * 1000;
 
-export function Collage() {
+export function Collage({ unlocked = false }: { unlocked?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const seen = useInView(root, { amount: 0.3 });
   const still = useReducedMotion();
   const [paused, setPaused] = useState(false);
   const [wide, setWide] = useState(false);
   const [at, setAt] = useState(0);
+  const [used, setUsed] = useState(false);
   // The leases count down from the moment the page opened.
   const [start] = useState(() => Date.now());
 
@@ -42,15 +46,26 @@ export function Collage() {
     return () => clearInterval(t);
   }, [run]);
 
+  // Each call uses a key inside the vault: the bolts draw back, then throw home. The first is the page opening.
+  useEffect(() => {
+    if (still) return;
+    setUsed(true);
+    const t = setTimeout(() => setUsed(false), 1100);
+    return () => clearTimeout(t);
+  }, [at, still]);
+
   return (
     <div className="collage ly-collage" ref={root} data-paused={paused || undefined}>
-      {/* The vault dial, turning slowly behind the pieces: a hundred ticks, as on the mark's ring. */}
-      <svg className="collage-dial" viewBox="-200 -200 400 400" aria-hidden="true">
-        {Array.from({ length: 100 }, (_, i) => (
-          <path key={i} d={i % 10 ? "M0 -188V-180" : "M0 -192V-174"} transform={`rotate(${i * 3.6})`} />
-        ))}
-        <circle r="150" />
-      </svg>
+      {/* The vault: the mark inside a combination dial of a hundred ticks that turns slowly around it. */}
+      <div className="collage-vault" aria-hidden="true">
+        <svg className="collage-dial" viewBox="-200 -200 400 400">
+          {Array.from({ length: 100 }, (_, i) => (
+            <path key={i} d={i % 10 ? "M0 -188V-180" : "M0 -192V-174"} transform={`rotate(${i * 3.6})`} />
+          ))}
+          <circle r="150" />
+        </svg>
+        <Mark size={300} open={used || unlocked} className="collage-mark" />
+      </div>
       {CALLS.map((c, i) => (
         <div key={c.scope} className="collage-set" data-on={i === at || undefined} inert={i !== at}>
           <div className="piece piece-term" data-ui>

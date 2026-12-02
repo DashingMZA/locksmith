@@ -12,6 +12,7 @@ npm test --workspace apps/site
 
 - **A list of screens.** The hero is the first screen alone, and every section after it is one screen tall at a desktop size, so a screen never shows the next section's heading. `Ways` is two screens tall on a desktop: it holds the screen while its three steps open with the scroll.
 - **One pair of edges.** The header, every section and the footer stand on `.wrap` and its twelve columns. A split puts the words on five columns and the picture on seven.
+- **The vault mark, large.** The hero's stage holds the Locksmith mark inside its dial. It draws its bolts back with each call in the pictures and stays open once a visitor has joined.
 - **Pictures of the product.** The hero's pieces, the app window and the tables are made from the product's own parts. Their names, ids and times are made up for the picture and follow `apps/desktop/src/mock.ts`.
 - **Motion in three places.** The hero arrives once on load, `Ways` follows the scroll inside its own section, and buttons and links answer the pointer. Anything that loops has a pause button and rests under reduced motion.
 
