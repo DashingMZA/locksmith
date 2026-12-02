@@ -201,8 +201,8 @@
   .leak-side[data-safe] .leak-count { color: var(--live-text); }
   /* The two terminals stand in the middle of the screen under the heading. */
   @media (min-width: 1200px) {
-    #why > .wrap { display: flex; flex-direction: column; min-height: calc(100svh - var(--padt) - var(--padb)); }
-    #why .leak { margin-block: auto; }
+    #proof > .wrap { display: flex; flex-direction: column; min-height: calc(100svh - var(--padt) - var(--padb)); }
+    #proof .leak { margin-block: auto; }
   }
   .leak-replay svg { transition: rotate var(--duration-normal, 0.3s) var(--ease-out); }
   .leak-replay:hover svg { rotate: -180deg; }
@@ -347,6 +347,7 @@
   .tier-items li { display: flex; align-items: center; gap: 10px; }
   .tier-items svg { flex: none; width: 18px; height: 18px; color: var(--live-text); }
   .tier-items li[data-planned] span { color: var(--ink-soft); }
+  .tier-items [data-slot="pill"] { flex: none; white-space: nowrap; }
   @media (min-width: 1024px) {
     .tiers { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; }
     .tiers > li + li { padding-left: 24px; border-left: 1px solid var(--border); }

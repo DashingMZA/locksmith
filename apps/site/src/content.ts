@@ -45,6 +45,33 @@ export const AGENTS = [
  * counting the live key in the agent's saved logs and transcripts. Lines in `marks` are lit: the key, and that count. The
  * count of 14 is made up for the picture, like the other names and numbers in it.
  */
+/**
+ * Why Locksmith exists, in three reasons. Each `answer` is what Locksmith does about it; the third is in progress
+ * (workload identity, OPEN.phases "Delegation beyond HTTP"). Names and keys in the pictures are made up.
+ */
+export const WHY = {
+  title: "Agents hold more of your keys every day",
+  lead: "People trust agents with work that needs secrets: pushing code, calling APIs, touching production. Today nothing shows what an agent did with a key, or proves it never read it.",
+  reasons: [
+    {
+      name: "No proof an agent left the key alone",
+      text: "A key in an agent's environment can be read, logged or sent on, and nothing records whether it was.",
+      answer: "The agent never holds the key, and every use is on the record.",
+    },
+    {
+      name: "Which people, which agents, which resources",
+      text: "An organization needs to decide who may reach what through an agent, whichever agent they run.",
+      answer: "Each person's agent sessions get scopes and a time limit.",
+    },
+    {
+      name: "Agents that run part of your business",
+      text: "Agents inside your product refund payments, deploy and answer customers, with real credentials, all day.",
+      answer: "Short-lived credentials from workload identity.",
+      planned: true,
+    },
+  ],
+} as const;
+
 export const LEAK = {
   title: "The same call, without the key",
   without: {

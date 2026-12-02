@@ -50,7 +50,7 @@ export function Frame() {
   };
   const open = SESSIONS[0];
   return (
-    <section id="product" aria-labelledby="product-h">
+    <section id="product" className="ground-surface" aria-labelledby="product-h">
       <div className="wrap">
         <div className="head">
           <h2 id="product-h">{FRAME.title}</h2>

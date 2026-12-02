@@ -9,7 +9,7 @@ const TONE = { Done: "live", "In progress": "warning", Planned: undefined } as c
 // first phase on the left to general availability on the right.
 export function Open() {
   return (
-    <section id="open" aria-labelledby="open-h">
+    <section id="open" className="ground-surface" aria-labelledby="open-h">
       <div className="wrap">
         <div className="head">
           <h2 id="open-h">{OPEN.title}</h2>

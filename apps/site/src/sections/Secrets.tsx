@@ -16,7 +16,7 @@ const ROWS = [
 // above it. The list shows names and versions; the values are sealed, here as in the product.
 export function Secrets() {
   return (
-    <section id="secrets" className="ground-surface" aria-labelledby="secrets-h">
+    <section id="secrets" aria-labelledby="secrets-h">
       <div className="wrap">
         <div className="head">
           <h2 id="secrets-h">{SECRETS.title}</h2>

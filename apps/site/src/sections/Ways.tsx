@@ -66,7 +66,7 @@ export function Ways() {
 
   const way = WAYS.items[at]!;
   return (
-    <section id="ways" className="ground-surface" ref={root} data-pinned={pinned || undefined} aria-labelledby="ways-h">
+    <section id="ways" ref={root} data-pinned={pinned || undefined} aria-labelledby="ways-h">
       <div className="wrap pin">
         <div className="head">
           <h2 id="ways-h">{WAYS.title}</h2>

@@ -73,7 +73,7 @@ function Picture({ at }: { at: number }) {
 // column says what it is, shows it, and lists what is built; a planned line says so.
 export function Platform() {
   return (
-    <section id="platform" aria-labelledby="platform-h">
+    <section id="platform" className="ground-surface" aria-labelledby="platform-h">
       <div className="wrap">
         <div className="head">
           <h2 id="platform-h">{PLATFORM.title}</h2>

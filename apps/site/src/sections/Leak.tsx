@@ -41,10 +41,10 @@ export function Leak() {
   // Before the section is seen the lines wait hidden; they never hide when the moment cannot play.
   const waiting = !still && !seen;
   return (
-    <section id="why" className="ground-surface" aria-labelledby="why-h">
+    <section id="proof" aria-labelledby="proof-h">
       <div className="wrap">
         <div className="head">
-          <h2 id="why-h">{LEAK.title}</h2>
+          <h2 id="proof-h">{LEAK.title}</h2>
         </div>
         <div className="leak" ref={root}>
           {SIDES.map((side, i) => {
