@@ -174,9 +174,20 @@
   .leak-term-head span:first-child { color: var(--foreground); font-weight: 600; }
   .leak-term pre { margin: 0; padding: 20px; overflow-x: auto; font: inherit; color: var(--ink-soft); }
   .leak-line { display: block; min-height: 1lh; white-space: pre; }
-  .leak-line[data-hidden] { visibility: hidden; }
-  .leak-caret { display: inline-block; width: 0.6em; height: 1.1em; margin-left: 2px; vertical-align: text-bottom; background: var(--brand); animation: leak-blink 1s steps(1) infinite; }
-  @keyframes leak-blink { 50% { opacity: 0; } }
+  /* Each line wipes in from the left as the terminals run; a replay hides them again at once. */
+  @media (prefers-reduced-motion: no-preference) {
+    .leak-line { clip-path: inset(0 100% 0 0); opacity: 0; translate: -6px 0; }
+    .leak-line[data-on] { clip-path: inset(0 -2em 0 0); opacity: 1; translate: 0 0; transition: clip-path 0.5s var(--ease-out), opacity 0.3s var(--ease-out), translate 0.5s var(--ease-out); }
+  }
+  /* The count: one large figure, red where the key leaked and green where it did not. */
+  .leak-count { display: inline-flex; align-items: baseline; gap: 10px; padding-top: 6px; font: 600 40px/1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--destructive-text); }
+  .leak-count span { font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--ink-soft); }
+  .leak-side[data-safe] .leak-count { color: var(--live-text); }
+  /* The two terminals stand in the middle of the screen under the heading. */
+  @media (min-width: 1200px) {
+    #why > .wrap { display: flex; flex-direction: column; min-height: calc(100svh - var(--padt) - var(--padb)); }
+    #why .leak { margin-block: auto; }
+  }
   .leak-replay svg { transition: rotate var(--duration-normal, 0.3s) var(--ease-out); }
   .leak-replay:hover svg { rotate: -180deg; }
   .leak-term pre [data-key] { display: inline-block; margin-inline: -8px; padding-inline: 8px; border-radius: 4px; color: var(--foreground); }
@@ -247,13 +258,39 @@
     #ways[data-pinned] { --h: 2; padding-block: 0; }
     #ways[data-pinned] .pin { position: sticky; top: 0; height: 100svh; padding-block: var(--padt) var(--padb); }
   }
-  .ways [data-slot="accordion-content"] p { font-size: 16px; line-height: 26px; color: var(--ink-soft); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
-  .ways-frame { display: grid; gap: 24px; padding: 20px; }
-  .ways-frame [data-slot="relay-path"] { margin-inline: auto; }
-  .ways-frame figcaption { display: none; }
-  .ways-frame [data-slot="facts"] { padding-top: 20px; border-top: 1px solid var(--border); font-size: 14px; }
-  @media (min-width: 1024px) { .ways-frame { gap: 28px; padding: 28px 28px 24px; } }
+  /* The three ways, in a row: each a press target with a bar that fills as the page moves through it. */
+  .ways-pick { display: grid; gap: 8px; margin-bottom: 24px; }
+  .ways-pick button { display: grid; gap: 8px; width: 100%; padding: 18px 0 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .ways-bar { position: relative; display: block; height: 2px; margin-bottom: 10px; border-radius: 1px; background: var(--border); overflow: hidden; }
+  .ways-bar::after { content: ""; position: absolute; inset: 0; background: var(--brand); transform-origin: left; transform: scaleX(var(--fill, 0)); }
+  .ways-pick strong { font-size: 20px; line-height: 26px; font-weight: 500; transition: color var(--duration-fast) var(--ease-out); }
+  .ways-text { font-size: 15px; line-height: 23px; color: var(--ink-soft); text-wrap: pretty; }
+  .ways-pick li:not([data-on]) strong { color: var(--ink-soft); }
+  .ways-pick li:not([data-on]) .ways-text, .ways-pick li:not([data-on]) .chips { opacity: 0.55; transition: opacity var(--duration-base, 0.2s) var(--ease-out); }
+  .ways-pick li:not([data-on]) button:hover strong { color: var(--foreground); }
+  .ways-pick button:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: var(--radius-sm); }
+  /* On a phone and a tablet only the chosen way shows its words; the others are their names. */
+  @media (max-width: 1023px) {
+    .ways-pick { gap: 0; }
+    .ways-pick button { padding-block: 12px; }
+    .ways-pick li:not([data-on]) .ways-text, .ways-pick li:not([data-on]) .chips { display: none; }
+  }
+  /* The stage: the relay as large as the screen leaves room for, the facts along its foot. */
+  .ways-stage { display: grid; gap: 20px; padding: 20px; }
+  .ways-stage .ways-path { max-width: none; margin-inline: auto; }
+  .ways-stage figcaption { display: none; }
+  .ways-foot { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 14px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .ways-stage .ways-path { animation: site-fade 0.5s var(--ease-out); }
+  }
+  @media (min-width: 1024px) {
+    .ways-pick { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; }
+    #ways .pin { display: flex; flex-direction: column; }
+    .ways-stage { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; padding: 24px 28px 20px; }
+    .ways-stage .ways-path { display: flex; justify-content: center; height: 100%; min-height: 0; width: 100%; }
+    .ways-stage .ways-path svg { width: auto; max-width: 100%; height: 100%; }
+  }
 
   /* Secrets and readers: the tables */
   .sealed, .reads { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); }
