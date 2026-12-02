@@ -8,7 +8,7 @@ import { Label } from "@locksmith-hq/ui/label";
 import { Mark } from "@locksmith-hq/ui/mark";
 import { Spinner } from "@locksmith-hq/ui/spinner";
 import { ACTION, HERO } from "./content";
-import { join, MESSAGES } from "./waitlist";
+import { join, MESSAGES } from "./join";
 
 export interface WaitlistProps {
   joined: string | null;
