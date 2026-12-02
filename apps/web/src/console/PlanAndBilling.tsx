@@ -23,7 +23,7 @@ export function PlanAndBilling({
   return (
     <section>
       <Head title="Plan and billing" sub={`The plan ${name} is on, and how it pays.`} />
-      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+      <Card variant="panel" className="panel block">
         <h2>
           Current plan <Badge>{plan}</Badge>
         </h2>
@@ -50,7 +50,7 @@ export function PlanAndBilling({
           </Button>
         )}
       </Card>
-      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+      <Card variant="panel" className="panel block">
         <h2>Payment method</h2>
         {paying ? (
           <ul className="m-0 mb-2.5 p-0 list-none">

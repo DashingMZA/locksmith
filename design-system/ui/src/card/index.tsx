@@ -1,13 +1,24 @@
 import * as React from "react";
 import { cn } from "cn";
 
-function Card({ className, size = "default", ...props }: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
+/**
+ * `variant="panel"`: a padded panel whose content goes straight in (a heading, a line, a form), not through
+ * CardHeader and CardContent. The default card pads only its parts, so loose content would touch its edges.
+ */
+function Card({
+  className,
+  size = "default",
+  variant = "default",
+  ...props
+}: React.ComponentProps<"div"> & { size?: "default" | "sm"; variant?: "default" | "panel" }) {
   return (
     <div
       data-slot="card"
       data-size={size}
+      data-variant={variant}
       className={cn(
         "group/card flex flex-col gap-(--card-spacing) overflow-hidden py-(--card-spacing) text-sm text-card-foreground ring-foreground/10 [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
+        variant === "panel" && "gap-0 overflow-visible p-5 text-[length:inherit]",
         className,
       )}
       {...props}

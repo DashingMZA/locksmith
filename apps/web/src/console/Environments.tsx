@@ -60,7 +60,7 @@ function EnvironmentPage({ env, secrets }: { env: string; secrets: seed.Secret[]
       >
         {isProd && <Badge className="tag-prod">Production</Badge>}
       </Head>
-      <Card className="panel">
+      <Card variant="panel" className="panel">
         <h2>Projects</h2>
         <ul className="plain">
           {using.map((p) => (

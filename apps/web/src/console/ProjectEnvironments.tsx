@@ -73,13 +73,13 @@ export function ProjectEnvironments({ p, say }: { p: seed.Project; say: (note: s
         title="Environments"
         sub={`What ${p.id} can keep secrets in. It inherits the organization's environments; stop inheriting one to get a copy you can change or remove.`}
       />
-      <Card className="panel form">
+      <Card variant="panel" className="panel form">
         <h2>Environments</h2>
         <p className="muted">
           Each environment holds its own set of secrets. The last one is treated as production: access to it can be made
           to need a second person.
         </p>
-        <ul className="plain" style={{ margin: "12px 0" }}>
+        <ul className="plain my-4 flex flex-col gap-2.5 [&>li]:flex [&>li]:items-center [&>li]:gap-2.5">
           {p.envs.map((e) => {
             const status = seed.envStatus(p, e);
             return (
@@ -162,7 +162,7 @@ export function ProjectEnvironments({ p, say }: { p: seed.Project; say: (note: s
             </AlertDescription>
           </Alert>
         )}
-        <div className="inline-form">
+        <div className="flex flex-wrap items-center gap-2 [&_[data-slot=input]]:max-w-xs">
           <Input
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

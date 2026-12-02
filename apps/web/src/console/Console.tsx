@@ -256,7 +256,7 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
   return (
     <section>
       <Head title="User settings" sub="These follow you across every workspace you belong to." />
-      <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+      <Card variant="panel" className="panel form mb-4">
         <form className="contents" onSubmit={(e) => e.preventDefault()}>
           <h2>Profile</h2>
           <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
@@ -275,14 +275,14 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
           </div>
         </form>
       </Card>
-      <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+      <Card variant="panel" className="panel form mb-4">
         <h2>Appearance</h2>
         <p className="text-muted-foreground">System follows your computer's light or dark setting.</p>
         <div style={{ maxWidth: 280, marginTop: 12 }}>
           <AppearanceSeg value={appearance} set={setAppearance} />
         </div>
       </Card>
-      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+      <Card variant="panel" className="panel block">
         <h2>Sign out</h2>
         <p className="text-muted-foreground">Ends this browser's session. Agents and their grants are not affected.</p>
         <Button variant="outline" type="button" style={{ marginTop: 12 }} onClick={signOut}>
@@ -1081,7 +1081,7 @@ function Integrations({ say }: { say: (note: string) => void }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={add} aria-label="Add connection">
             <h2>Add a connection</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
@@ -1247,7 +1247,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={create} aria-label="Share a secret">
             <h2>Share a secret</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
@@ -1294,10 +1294,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
         </Card>
       )}
       {once && (
-        <Card
-          className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-          role="status"
-        >
+        <Card variant="panel" className="panel once block" role="status">
           <h2>Copy the link now</h2>
           <p>It is shown once. Anyone with the link can open the secret until it expires or runs out of views.</p>
           <code className="block">https://share.locksmith.example/s/{once}#sample-key-not-real</code>
@@ -1449,10 +1446,7 @@ function Members({ acl, tab, say }: { acl: Acl; tab?: string; say: (note: string
       {at === "users" && (
         <>
           {link && (
-            <Card
-              className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5"
-              role="status"
-            >
+            <Card variant="panel" className="panel once" role="status">
               <h2>Send this link to {link.email}</h2>
               <p>
                 It is shown once and works for 7 days. Locksmith does not email it: whoever opens it and signs in with
@@ -1465,7 +1459,7 @@ function Members({ acl, tab, say }: { acl: Acl; tab?: string; say: (note: string
             </Card>
           )}
           {inviting && (
-            <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+            <Card variant="panel" className="panel form mb-4">
               <form className="contents" onSubmit={invite} aria-label="Invite user">
                 <h2>Invite a user</h2>
                 <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
@@ -2420,7 +2414,7 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
   return (
     <section>
       <Head title="Settings" sub={`The description of ${p.id}, and deleting it.`} />
-      <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+      <Card variant="panel" className="panel form mb-4">
         <form className="contents" onSubmit={save}>
           <h2>Description</h2>
           <div
@@ -2437,7 +2431,7 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
           </div>
         </form>
       </Card>
-      <Card className="panel p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block">
+      <Card variant="panel" className="panel block">
         <h2>Delete project</h2>
         <p className="text-muted-foreground">
           Deletes every secret and grant in {p.id}. Agents lose access at once. This cannot be undone.
@@ -2715,7 +2709,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       </div>
 
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={add} aria-label="Add secret">
             <h2>Add a secret to {env}</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
@@ -3055,7 +3049,7 @@ function Agents({ db }: { db: Db }) {
         </Button>
       </Head>
       {adding && (
-        <Card className="panel form p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 mb-4">
+        <Card variant="panel" className="panel form mb-4">
           <form className="contents" onSubmit={create} aria-label="New agent">
             <h2>New agent</h2>
             <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
@@ -3083,10 +3077,7 @@ function Agents({ db }: { db: Db }) {
         </Card>
       )}
       {once && (
-        <Card
-          className="panel once p-5 gap-0 overflow-visible rounded-[14px] text-[length:inherit] shadow-sm [&_h2]:m-0 [&_h2]:text-base/[22px] [&_h2]:font-semibold [&_p]:mx-0 [&_p]:mb-0 [&_p]:mt-0.5 block"
-          role="status"
-        >
+        <Card variant="panel" className="panel once block" role="status">
           <h2>Enroll {once} now</h2>
           <p>Run this on the agent's machine. The enrollment secret is shown once and cannot be retrieved again.</p>
           <code className="block">
