@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { Pill } from "@locksmith-hq/ui/pill";
-import { Agents } from "../Agents";
+import { AgentLogo, Agents } from "../Agents";
 import { PRODUCTS } from "../content";
 
 type Id = (typeof PRODUCTS.items)[number]["id"];
@@ -33,7 +33,11 @@ const PICTURES: Record<Id, ReactNode> = {
       ].map(([agent, key, tone]) => (
         <p key={agent} className="prod-row">
           <span>
-            <strong>{agent}</strong> <span className="tier-dim">{key}</span>
+            <strong className="agent-name">
+              <AgentLogo name={agent as "Claude Code" | "Codex"} />
+              {agent}
+            </strong>{" "}
+            <span className="tier-dim">{key}</span>
           </span>
           <Pill tone={tone as "live" | undefined}>{tone ? "Active" : "Ended"}</Pill>
         </p>

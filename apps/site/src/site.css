@@ -121,7 +121,10 @@
   .agents ul { display: flex; flex-wrap: wrap; gap: 8px; }
   .agents li { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); transition: border-color var(--duration-fast) var(--ease-out), translate var(--duration-fast) var(--ease-out); }
   .agents li:hover { border-color: var(--brand-border); translate: 0 -2px; }
-  .agents img, .agent-ink { width: 22px; height: 22px; object-fit: contain; }
+  .agent-img, .agent-ink { width: 22px; height: 22px; object-fit: contain; }
+  /* An agent's name with its mark in front, in the product pictures. */
+  .agent-name { display: inline-flex; align-items: center; gap: 8px; }
+  .agent-name > .agent-img, .agent-name > .agent-ink { flex: none; width: 16px; height: 16px; }
   .agent-ink { display: block; background: var(--foreground); mask: var(--src) center / contain no-repeat; }
 
   /* The waiting list form */
