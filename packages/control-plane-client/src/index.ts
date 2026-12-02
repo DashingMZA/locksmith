@@ -34,6 +34,12 @@ export type Environment = components["schemas"]["Environment"];
 export type NewEnvironment = components["schemas"]["NewEnvironment"];
 export type Secret = components["schemas"]["Secret"];
 export type SecretVersion = components["schemas"]["SecretVersion"];
+/** An environment's seal key: public half and the core's signature. Check it before sealing to it. */
+export type SealKey = Json<paths["/v1/projects/{project_id}/environments/{environment_id}/seal-key"]["get"]["responses"][200]>;
+/** A version the browser sealed: ciphertext and an HPKE-sealed data key only, never the value. */
+export type NewSealedVersion = NonNullable<
+  paths["/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions"]["post"]["requestBody"]
+>["content"]["application/json"];
 export type NewSecret = components["schemas"]["NewSecret"];
 export type Patch = components["schemas"]["Patch"];
 export type WorkloadIdentity = components["schemas"]["WorkloadIdentity"];
@@ -194,12 +200,17 @@ export interface Client {
   createEnvironment(projectId: string, body: NewEnvironment): Promise<Environment>;
   updateEnvironment(projectId: string, envId: string, body: Patch): Promise<Environment>;
   deleteEnvironment(projectId: string, envId: string): Promise<void>;
-  /** Secret metadata only. The client has no method that reads, writes or fetches a secret value or its material. */
+  /**
+   * Secret metadata, plus browser-sealed writes. The client has no method that sends or reads a plaintext value: a
+   * new version is sealed before it reaches here ([`createSealedVersion`]).
+   */
   listSecrets(projectId: string, envId: string): Promise<Secret[]>;
   getSecret(projectId: string, envId: string, secretId: string): Promise<Secret>;
   listSecretVersions(projectId: string, envId: string, secretId: string): Promise<SecretVersion[]>;
   createSecret(projectId: string, envId: string, body: NewSecret): Promise<Secret>;
   deleteSecret(projectId: string, envId: string, secretId: string): Promise<void>;
+  getSealKey(projectId: string, envId: string): Promise<SealKey>;
+  createSealedVersion(projectId: string, envId: string, secretId: string, body: NewSealedVersion): Promise<SecretVersion>;
   listWorkloadIdentities(): Promise<WorkloadIdentity[]>;
   createWorkloadIdentity(body: NewWorkloadIdentity): Promise<WorkloadIdentity>;
   deleteWorkloadIdentity(id: string): Promise<void>;
@@ -358,6 +369,19 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
       run(
         c.DELETE("/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}", {
           params: { path: { project_id, environment_id, secret_id } },
+        }),
+      ),
+    getSealKey: (project_id, environment_id) =>
+      run(
+        c.GET("/v1/projects/{project_id}/environments/{environment_id}/seal-key", {
+          params: { path: { project_id, environment_id } },
+        }),
+      ),
+    createSealedVersion: (project_id, environment_id, secret_id, body) =>
+      run(
+        c.POST("/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions", {
+          params: { path: { project_id, environment_id, secret_id } },
+          body,
         }),
       ),
     listMcpTools: async () => (await run(c.GET("/v1/mcp/tools"))).items,
