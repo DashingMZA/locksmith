@@ -23,6 +23,8 @@ export const scenarios: Scenario[] = [
   {
     id: "internal",
     covers: [
+      "GET /internal/v1/agent-access",
+      "POST /internal/v1/agent-sessions",
       "GET /internal/v1/agents/{agent_id}/grants",
       "POST /internal/v1/audit/events",
       "POST /internal/v1/audit/human-events",
@@ -196,6 +198,24 @@ export const scenarios: Scenario[] = [
 
       await both(ctx, "tool settings", 200, { method: "GET", path: "/internal/v1/mcp/agent-tool-settings" });
       await both(ctx, "revoked clients", 200, { method: "GET", path: "/internal/v1/mcp/revoked-agent-clients" });
+
+      const session = { agent_id: agentId, token_jti: crypto.randomUUID(), kind: "http", slug: "stripe" };
+      await both(
+        ctx,
+        "session report",
+        204,
+        { method: "POST", path: "/internal/v1/agent-sessions" },
+        {
+          items: [session],
+        },
+      );
+      await ctx.expect("session report: kind is not a label", 400, {
+        method: "POST",
+        path: "/internal/v1/agent-sessions",
+        headers: internalAuth(org),
+        body: { items: [{ ...session, kind: "HTTP" }] },
+      });
+      await both(ctx, "agent access", 200, { method: "GET", path: "/internal/v1/agent-access" });
     },
   },
 ];
