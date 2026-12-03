@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import type { StatusView } from "@locksmith/api-types";
 import * as api from "./api";
 import {
+  Activity,
   Bot,
   FileText,
   Fingerprint,
@@ -43,6 +44,7 @@ import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Wordmark } from "@locksmith-hq/ui/wordmark";
 import { InlineCode } from "./ui";
 import {
+  AgentSessions,
   Agents,
   Audit,
   Bindings,
@@ -70,6 +72,7 @@ const TABS = {
   Keys,
   Tokens,
   Agents,
+  "Agent sessions": AgentSessions,
   "Workload identities": WorkloadIdentities,
   Bindings,
   Projects,
@@ -87,6 +90,7 @@ const TAB_ICON: Record<Tab, LucideIcon> = {
   Keys: KeyRound,
   Tokens: Ticket,
   Agents: Bot,
+  "Agent sessions": Activity,
   "Workload identities": Fingerprint,
   Bindings: Plug,
   Projects: FolderClosed,
