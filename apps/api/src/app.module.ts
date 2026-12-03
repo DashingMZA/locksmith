@@ -8,6 +8,7 @@ import { UsersModule } from "./users/users.module.js";
 import { OrgsModule } from "./orgs/orgs.module.js";
 import { MembersModule } from "./orgs/members.module.js";
 import { AgentsModule } from "./agents/agents.module.js";
+import { SessionsModule } from "./sessions/sessions.module.js";
 import { ProjectsModule } from "./projects/projects.module.js";
 import { SecretsModule } from "./secrets/secrets.module.js";
 import { WorkloadIdentitiesModule } from "./workload-identities/workload-identities.module.js";
@@ -41,6 +42,7 @@ import { REDACT_PATHS, loggerFormatters, loggerSerializers } from "./logging.js"
     OrgsModule,
     MembersModule,
     AgentsModule,
+    SessionsModule,
     ProjectsModule,
     SecretsModule,
     WorkloadIdentitiesModule,

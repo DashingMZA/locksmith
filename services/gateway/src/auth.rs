@@ -30,6 +30,7 @@ use serde::Deserialize;
 use url::Url;
 use uuid::Uuid;
 
+use crate::agent_access::{AccessCheck, Refusal, SessionReporter};
 use crate::decrypt::BoxFuture;
 use crate::http_client;
 
@@ -48,6 +49,9 @@ const MAX_KEYS: usize = 32;
 pub struct AgentIdentity {
     pub agent_id: Uuid,
     pub org_id: Uuid,
+    /// The token's id (T8): the session a revoke-one names. `None` for a token signed before T8
+    /// and for a short-lived credential, which only a pause stops.
+    pub jti: Option<Uuid>,
 }
 
 /// Why a caller was refused. Every variant is a `401`; none carries token text.
@@ -64,6 +68,12 @@ pub enum AuthError {
     WrongAudience,
     /// A valid token for an org this gateway does not serve.
     WrongOrg,
+    /// The org's agents are paused (T8).
+    Paused,
+    /// This token's session was revoked (T8).
+    Revoked,
+    /// The pause and revoke state could not be read: refused (fail closed, T8).
+    AccessUnavailable,
 }
 
 impl AuthError {
@@ -76,6 +86,9 @@ impl AuthError {
             Self::Expired => "expired",
             Self::WrongAudience => "wrong_audience",
             Self::WrongOrg => "wrong_org",
+            Self::Paused => "agents_paused",
+            Self::Revoked => "session_revoked",
+            Self::AccessUnavailable => "access_unavailable",
         }
     }
 }
@@ -248,6 +261,10 @@ pub struct AgentAuth {
     state: Mutex<KeyState>,
     /// Serialises fetches so concurrent misses share one.
     fetching: tokio::sync::Mutex<()>,
+    /// The org's pause and revoked sessions (T8); without one, nobody is paused or revoked.
+    access: Option<AccessCheck>,
+    /// The sessions seen since the last heartbeat (T8).
+    sessions: Arc<SessionReporter>,
 }
 
 impl AgentAuth {
@@ -258,7 +275,40 @@ impl AgentAuth {
             settings,
             state: Mutex::new(KeyState::default()),
             fetching: tokio::sync::Mutex::new(()),
+            access: None,
+            sessions: Arc::new(SessionReporter::default()),
         }
+    }
+
+    /// Refuse every token while the org's agents are paused, and each token whose session was
+    /// revoked, right after verification (T8 design decision 2).
+    pub fn with_access(mut self, access: AccessCheck) -> Self {
+        self.access = Some(access);
+        self
+    }
+
+    /// The sessions seen, for the heartbeat task.
+    pub fn sessions(&self) -> Arc<SessionReporter> {
+        self.sessions.clone()
+    }
+
+    /// Note a session for the console's Sessions page: `kind` is `http`, `git`, `aws`, `pg` or
+    /// `mcp`; `slug` the secret id it uses, or `agent` for the agent MCP endpoint.
+    pub fn touch(&self, agent: &AgentIdentity, kind: &'static str, slug: impl Into<String>) {
+        self.sessions.touch(agent, kind, slug);
+    }
+
+    /// The T8 check alone, for a caller that already holds an identity: a short-lived
+    /// credential (no `jti`, so only a pause stops it) or a long-lived Postgres session.
+    pub async fn check_access(&self, jti: Option<Uuid>) -> Result<(), AuthError> {
+        let Some(access) = &self.access else {
+            return Ok(());
+        };
+        access.check(jti).await.map_err(|r| match r {
+            Refusal::Paused => AuthError::Paused,
+            Refusal::Revoked => AuthError::Revoked,
+            Refusal::Unavailable => AuthError::AccessUnavailable,
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, KeyState> {
@@ -305,10 +355,13 @@ impl AgentAuth {
         if claims.org != self.org_id {
             return Err(AuthError::WrongOrg);
         }
+        // Paused and revoked are checked before anything else is done for the agent.
+        self.check_access(claims.jti).await?;
         Ok((
             AgentIdentity {
                 agent_id: claims.sub,
                 org_id: claims.org,
+                jti: claims.jti,
             },
             claims.exp,
         ))
@@ -421,6 +474,7 @@ mod tests {
             aud: aud.to_owned(),
             iat: now,
             exp: now + exp_in,
+            jti: None,
         }
     }
 
@@ -451,13 +505,8 @@ mod tests {
                 .authenticate(&bearer(&format!("{scheme} {t}")))
                 .await
                 .unwrap();
-            assert_eq!(
-                id,
-                AgentIdentity {
-                    agent_id: AGENT,
-                    org_id: ORG
-                }
-            );
+            assert_eq!((id.agent_id, id.org_id), (AGENT, ORG));
+            assert!(id.jti.is_some(), "a minted token carries its jti");
         }
         assert_eq!(
             a.authenticate(&HeaderMap::new()).await,
@@ -709,5 +758,49 @@ mod tests {
                 .lookup(&newest, now, Duration::from_secs(60))
                 .is_some()
         );
+    }
+
+    /// T8: a verified token is still refused while the org is paused or its session revoked,
+    /// and while that state cannot be read.
+    #[tokio::test]
+    async fn paused_or_revoked_tokens_are_refused_after_verification() {
+        use crate::agent_access::testkit::StubAccess;
+        use crate::agent_access::{AccessCheck, AccessState};
+        use std::sync::atomic::Ordering;
+
+        let s = signer(1);
+        let src = Arc::new(StubAccess::default());
+        let a = auth(
+            Arc::new(StubJwks::with(vec![s.jwk().clone()])),
+            JwksSettings::default(),
+        )
+        .with_access(AccessCheck::new(src.clone(), Duration::ZERO));
+        let t = token(&s);
+        let id = a.verify(&t).await.unwrap();
+        let jti = id.jti.unwrap();
+
+        src.set(AccessState {
+            paused: false,
+            revoked: [jti].into(),
+        });
+        assert_eq!(a.verify(&t).await, Err(AuthError::Revoked));
+        assert!(
+            a.verify(&token(&s)).await.is_ok(),
+            "a new token still works"
+        );
+
+        src.set(AccessState {
+            paused: true,
+            revoked: Default::default(),
+        });
+        assert_eq!(a.verify(&token(&s)).await, Err(AuthError::Paused));
+        assert_eq!(a.check_access(None).await, Err(AuthError::Paused));
+
+        src.fail.store(true, Ordering::SeqCst);
+        assert_eq!(a.verify(&t).await, Err(AuthError::AccessUnavailable));
+
+        src.fail.store(false, Ordering::SeqCst);
+        src.set(AccessState::default());
+        assert!(a.verify(&t).await.is_ok(), "resume restores the same token");
     }
 }

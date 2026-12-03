@@ -143,6 +143,38 @@ describe("console client", () => {
     ]);
   });
 
+  it("lists live agent sessions, revokes one or all, and pauses and resumes agents (T8)", async () => {
+    const live = {
+      id: "s1",
+      agent_id: "a1",
+      agent_name: "bot",
+      kind: "mcp",
+      slug: "agent",
+      started_at: "t",
+      last_seen_at: "t",
+    };
+    const f = stub(
+      json({ items: [live] }),
+      new Response(null, { status: 204 }),
+      json({ revoked: 3 }),
+      json({ paused: false }),
+      json({ paused: true }),
+    );
+    const c = createClient("org");
+    expect(await c.listAgentSessions()).toEqual([live]);
+    expect(await c.revokeAgentSession("s/1")).toBeUndefined();
+    expect(await c.revokeAllAgentSessions()).toBe(3);
+    expect(await c.getAgentPause()).toBe(false);
+    expect(await c.setAgentPause(true)).toBe(true);
+    expect(f.mock.calls.map((a) => `${(a[1] as RequestInit).method} ${a[0]}`)).toEqual([
+      "GET /v1/agent-sessions",
+      "POST /v1/agent-sessions/s%2F1/revoke",
+      "POST /v1/agent-sessions/revoke-all",
+      "GET /v1/orgs/current/agent-pause",
+      "PUT /v1/orgs/current/agent-pause",
+    ]);
+  });
+
   it("reads secret metadata and versions only", async () => {
     const f = stub(json({ items: [{ id: "s1" }] }), json({ id: "s1" }), json({ items: [{ version: 1 }] }));
     const c = createClient("org");

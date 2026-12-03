@@ -52,7 +52,6 @@ use crate::decrypt::DecryptError;
 use crate::egress::{self, EgressError};
 use crate::grants::allows_relay;
 use crate::relay::Relay;
-use crate::ttl::MAX_CACHE_TTL;
 
 /// Largest pre-authentication packet (startup, password), as Postgres's own limit.
 const MAX_STARTUP_PACKET: usize = 10_000;
@@ -82,8 +81,9 @@ pub mod sqlstate {
 pub struct PgListenerOptions {
     /// From accept until the session is handed upstream (TLS, startup, token, checks, decrypt).
     pub handshake_timeout: Duration,
-    /// How often an open session re-checks its grant and token expiry (at most the grant cache
-    /// TTL, so a revocation closes the session within it).
+    /// How often an open session re-checks its grant, the org's pause and its own revocation,
+    /// and token expiry, and is reported live (T8: the heartbeat, so a pause or revoke read
+    /// through the 5-second access cache closes it within 10 seconds).
     pub watch_interval: Duration,
 }
 
@@ -91,7 +91,7 @@ impl Default for PgListenerOptions {
     fn default() -> Self {
         Self {
             handshake_timeout: Duration::from_secs(10),
-            watch_interval: MAX_CACHE_TTL,
+            watch_interval: crate::agent_access::HEARTBEAT,
         }
     }
 }
@@ -271,8 +271,9 @@ impl PgListener {
     /// One authorized session: `db.session.opened` before any upstream connect (no event, no
     /// session), the relay raced against the revocation watcher, then `db.session.closed`.
     async fn run_session(&self, session: PgSession, mut client: Box<dyn super::ClientIo>) {
+        let agent = session.agent;
         let (agent_id, secret_id, version) = (
-            session.agent.agent_id,
+            agent.agent_id,
             session.binding.secret_id,
             session.binding.version,
         );
@@ -312,7 +313,7 @@ impl PgListener {
         let started = tokio::time::Instant::now();
         let reason = tokio::select! {
             () = self.upstream.serve(session, client) => stats.own_reason(),
-            r = self.watch(agent_id, secret_id, expires_at) => r,
+            r = self.watch(agent, secret_id, expires_at) => r,
         };
         let closed = SessionClose {
             reason,
@@ -341,15 +342,27 @@ impl PgListener {
         tracing::warn!(agent.id = %agent_id, "pg: db.session.closed event not recorded");
     }
 
-    /// Returns when the session must end: the token expired, or the grant is gone (or could not
-    /// be read for three checks in a row). Dropping the relay future closes both legs.
-    async fn watch(&self, agent_id: Uuid, secret_id: Uuid, expires_at: i64) -> CloseReason {
+    /// Returns when the session must end: the token expired, the org's agents were paused or
+    /// this session revoked (T8), or the grant is gone (or could not be read for three checks in
+    /// a row). Dropping the relay future closes both legs. Each check also reports the session
+    /// live for the console.
+    async fn watch(&self, agent: AgentIdentity, secret_id: Uuid, expires_at: i64) -> CloseReason {
+        let agent_id = agent.agent_id;
         let mut failures = 0u8;
         loop {
+            self.relay.auth().touch(&agent, "pg", secret_id.to_string());
             tokio::time::sleep(self.options.watch_interval).await;
             let now = time::OffsetDateTime::now_utc();
             if now.unix_timestamp() >= expires_at {
                 return CloseReason::Expired;
+            }
+            match self.relay.auth().check_access(agent.jti).await {
+                Ok(()) => {}
+                // Paused, revoked, or the state is unreadable: fail closed at once.
+                Err(e) => {
+                    tracing::info!(agent.id = %agent_id, reason = e.as_str(), "pg: session stopped");
+                    return CloseReason::Revoked;
+                }
             }
             match self.relay.grants().grants_uncached(agent_id).await {
                 Ok(g) => {

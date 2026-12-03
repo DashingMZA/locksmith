@@ -355,6 +355,9 @@ pub async fn handle(relay: Arc<Relay>, headers: HeaderMap, body: Bytes) -> Respo
             return error(f.status, f.slug, &request_id);
         }
     };
+    relay
+        .auth()
+        .touch(&agent, "aws", binding.secret_id.to_string());
     let mut call = Call {
         relay: &relay,
         agent_id: agent.agent_id,

@@ -57,6 +57,16 @@
       "owner": "rust"
     },
     {
+      "method": "POST",
+      "path": "/internal/v1/agent-sessions",
+      "owner": "rust"
+    },
+    {
+      "method": "GET",
+      "path": "/internal/v1/agent-access",
+      "owner": "rust"
+    },
+    {
       "method": "GET",
       "path": "/internal/v1/secrets/{secret_id}/versions/{version}/material",
       "owner": "rust"
@@ -349,6 +359,31 @@
     {
       "method": "POST",
       "path": "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/agent-sessions",
+      "owner": "nest"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/agent-sessions/{session_id}/revoke",
+      "owner": "nest"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/agent-sessions/revoke-all",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/orgs/current/agent-pause",
+      "owner": "nest"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/orgs/current/agent-pause",
       "owner": "nest"
     }
   ]

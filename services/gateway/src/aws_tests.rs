@@ -137,6 +137,7 @@ impl Harness {
                 aud: AUDIENCE.to_owned(),
                 iat: now,
                 exp: now + 600,
+                jti: None,
             })
             .unwrap();
         let stub = Arc::new(StubGrants::default());

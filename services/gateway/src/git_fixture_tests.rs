@@ -394,6 +394,7 @@ async fn start_gateway_with(
             aud: AUDIENCE.to_owned(),
             iat: now,
             exp: now + 600,
+            jti: None,
         })
         .unwrap();
     let grants = Arc::new(StubGrants::default());

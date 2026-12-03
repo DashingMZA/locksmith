@@ -16,6 +16,16 @@ import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
 import { Input } from "@locksmith-hq/ui/input";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@locksmith-hq/ui/alert-dialog";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
@@ -417,7 +427,7 @@ export function Console() {
   // One copy of secrets and grants for the whole console, shared with the Grants, Policies and Overview pages.
   const [secrets, setSecrets] = useSecrets();
   const [agents, setAgents] = useState(seed.agents);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(seed.agentPause.on);
   // A short confirmation after an action ("Saved X"): a toast in the corner, never text in the top bar.
   const say = (note: string) => {
     if (note) toast.success(note);
@@ -572,19 +582,66 @@ export function Console() {
     </SidebarMenuItem>
   );
 
+  // The page's copy marks the sessions revoked; connected, the API revokes their tokens first and the rows still live
+  // are read back (with "Revoke all" it revokes every live session, also ones reported since the page loaded).
+  const ended = (ids: string[]) => (s: Session) =>
+    ids.includes(s.id) ? { ...s, state: "revoked" as const, endedAt: NOW } : s;
   const revoke = (ids: string[]) => {
-    setSessions((ss) => ss.map((s) => (ids.includes(s.id) ? { ...s, state: "revoked", endedAt: NOW } : s)));
-    say(`Revoked ${plural(ids.length, "session")}`);
+    const all = live.length > 0 && live.every((s) => ids.includes(s.id));
+    write(
+      (r) => r.revokeSessions(ids, all),
+      (now) => {
+        setSessions((ss) => {
+          const marked = ss.map(ended(ids));
+          if (!now) return marked;
+          const fresh = new Set(now.map((s) => s.id));
+          // Keep the ended rows shown under "Recently ended", replace the live ones with what the API lists.
+          return [...now, ...marked.filter((s) => s.state !== "active" && !fresh.has(s.id))];
+        });
+        say(`Revoked ${plural(ids.length, "session")}. Agents are refused within 10 seconds.`);
+      },
+      warn,
+    );
   };
-  const pause = () => {
-    revoke(live.map((s) => s.id));
-    setPaused(true);
-    say("");
-  };
-  const resume = () => {
-    setPaused(false);
-    say("Agents resumed");
-  };
+  const pause = () =>
+    write(
+      (r) => r.pauseAgents(true),
+      () => {
+        setSessions((ss) => ss.map(ended(live.map((s) => s.id))));
+        setPaused(true);
+        say("Agents paused. Every agent is refused within 10 seconds.");
+      },
+      warn,
+    );
+  const resume = () =>
+    write(
+      (r) => r.pauseAgents(false),
+      () => {
+        setPaused(false);
+        say("Agents resumed");
+      },
+      warn,
+    );
+  // Connected, the Sessions page reads the live sessions again every 15 seconds while it is open.
+  const onSessions = product === "access" && tab === "sessions";
+  useEffect(() => {
+    if (!seed.live.on || !onSessions) return;
+    const t = setInterval(
+      () =>
+        write(
+          (r) => r.sessions(),
+          (now) =>
+            now &&
+            setSessions((ss) => {
+              const fresh = new Set(now.map((s) => s.id));
+              return [...now, ...ss.filter((s) => s.state !== "active" && !fresh.has(s.id))];
+            }),
+          () => {}, // a missed refresh keeps what is shown; the next one tries again
+        ),
+      15_000,
+    );
+    return () => clearInterval(t);
+  }, [onSessions]);
   const db: Db = { sessions, secrets, agents, paused, revoke, pause, resume, setSecrets, setAgents, say };
 
   return (
@@ -1815,8 +1872,49 @@ const AgentIcon = ({ a }: { a?: Agent }) =>
     <Icon name={a?.icon ?? "s_unknown"} />
   );
 
+/**
+ * A yes-or-no question before a destructive action, composed from the kit's AlertDialog.
+ * shortcut: the kit's ConfirmDialog sets its own `data-slot`, so the theme's alert-dialog styles (background, padding)
+ * do not reach it and it renders unstyled. Use ConfirmDialog here once the kit fixes that.
+ */
+function Confirm(p: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: string;
+  confirmLabel: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <AlertDialog open={p.open} onOpenChange={(open) => !open && p.onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{p.title}</AlertDialogTitle>
+          <AlertDialogDescription>{p.children}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={p.onConfirm}>
+            {p.confirmLabel}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** What a session reported by the gateway is for, when it names no secret the console can place. */
+const KIND: Record<string, string> = {
+  http: "HTTP relay",
+  git: "Git",
+  aws: "AWS credentials",
+  pg: "Postgres relay",
+  mcp: "Agent MCP",
+};
+
 function Overview({ db }: { db: Db }) {
   const [striking, setStriking] = useState<string | null>(null);
+  const [asking, setAsking] = useState<"revoke" | "pause" | null>(null);
   const live = db.sessions.filter((s) => s.state === "active").sort((a, b) => a.expires - b.expires);
   const ended = db.sessions.filter((s) => s.state !== "active");
   const span = 900 * 1.06;
@@ -1843,9 +1941,15 @@ function Overview({ db }: { db: Db }) {
         <span className="mono min-w-0 truncate text-[11px] text-muted-foreground">{s.id}</span>
       </span>
       <span className="truncate text-[12.5px] leading-[17px] text-muted-foreground">
-        {s.project} /{" "}
-        <span className={seed.isProd(s.project, s.env) ? "text-(--warning-text)" : undefined}>{s.env}</span> ·{" "}
-        {agentOf(s.agent)?.machine ?? "removed agent"}
+        {s.project ? (
+          <>
+            {s.project} /{" "}
+            <span className={seed.isProd(s.project, s.env) ? "text-(--warning-text)" : undefined}>{s.env}</span>
+          </>
+        ) : (
+          (KIND[s.kind ?? ""] ?? s.kind ?? "")
+        )}
+        {agentOf(s.agent)?.machine ? ` · ${agentOf(s.agent)!.machine}` : agentOf(s.agent) ? "" : " · removed agent"}
       </span>
     </span>
   );
@@ -1867,14 +1971,14 @@ function Overview({ db }: { db: Db }) {
     <section className="max-w-[1120px]">
       <Head
         title="Sessions"
-        sub="What agents hold right now, and until when. A session is a 15-minute token; revoking it stops the agent at once."
+        sub="What agents hold right now, and until when. A session is a 15-minute token; revoking it stops the agent within 10 seconds."
       >
         <Button
           variant="ghost"
           className="text-(--destructive-text)"
           type="button"
           disabled={!live.length}
-          onClick={() => db.revoke(live.map((s) => s.id))}
+          onClick={() => setAsking("revoke")}
         >
           Revoke all
         </Button>
@@ -1887,14 +1991,34 @@ function Overview({ db }: { db: Db }) {
           <Button
             variant="destructive"
             type="button"
-            title="Revokes every session and stops new tokens until you resume"
-            onClick={db.pause}
+            title="Refuses every agent, live sessions included, until you resume"
+            onClick={() => setAsking("pause")}
           >
             <Icon name="lock" />
             Pause agents
           </Button>
         )}
       </Head>
+      <Confirm
+        open={asking === "revoke"}
+        onClose={() => setAsking(null)}
+        onConfirm={() => db.revoke(live.map((s) => s.id))}
+        title={`Revoke ${plural(live.length, "live session")}?`}
+        confirmLabel="Revoke all"
+      >
+        Each agent loses its current token within 10 seconds. Agents keep their grants, so one that signs in again opens
+        a new session.
+      </Confirm>
+      <Confirm
+        open={asking === "pause"}
+        onClose={() => setAsking(null)}
+        onConfirm={db.pause}
+        title="Pause every agent?"
+        confirmLabel="Pause agents"
+      >
+        Within 10 seconds every agent in this workspace is refused, including new ones and live database sessions, until
+        you resume. Unlocking and exporting your own secrets is not affected.
+      </Confirm>
       <SectionHead inset>
         <h2>Sessions</h2>
         <span className="n">
@@ -1936,8 +2060,8 @@ function Overview({ db }: { db: Db }) {
           <div className="block border-t border-border px-2.5 py-3.5 text-muted-foreground" role="listitem">
             {db.paused ? (
               <p>
-                <b className="font-semibold text-(--foreground)">Agents are paused.</b> Every session was revoked and no
-                agent can get a token until you resume.
+                <b className="font-semibold text-(--foreground)">Agents are paused.</b> Every agent is refused until you
+                resume.
               </p>
             ) : (
               <p>

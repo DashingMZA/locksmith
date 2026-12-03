@@ -268,6 +268,7 @@ impl Harness {
                 aud: AUDIENCE.to_owned(),
                 iat: now - 1,
                 exp: now + 600,
+                jti: None,
             })
             .unwrap()
     }

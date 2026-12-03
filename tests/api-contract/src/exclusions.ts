@@ -10,7 +10,14 @@ const NEST_ONLY_SEAL =
   "Nest-only (T7): the Rust service has no such route to compare; covered by apps/api sealed.test.ts";
 const NEST_ONLY_DEFAULTS =
   "Nest-only: the Rust service has no default-environments route to compare; covered by apps/api projects.test.ts";
+const NEST_ONLY_SESSIONS =
+  "Nest-only (T8): the Rust service has no sessions or pause route to compare; covered by apps/api sessions.test.ts";
 export const EXCLUDED: Record<string, string> = {
+  "GET /v1/agent-sessions": NEST_ONLY_SESSIONS,
+  "POST /v1/agent-sessions/{session_id}/revoke": NEST_ONLY_SESSIONS,
+  "POST /v1/agent-sessions/revoke-all": NEST_ONLY_SESSIONS,
+  "GET /v1/orgs/current/agent-pause": NEST_ONLY_SESSIONS,
+  "PUT /v1/orgs/current/agent-pause": NEST_ONLY_SESSIONS,
   "GET /v1/orgs/current/default-environments": NEST_ONLY_DEFAULTS,
   "PUT /v1/orgs/current/default-environments": NEST_ONLY_DEFAULTS,
   "GET /v1/orgs": NEST_ONLY,

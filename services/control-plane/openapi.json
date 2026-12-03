@@ -77,6 +77,28 @@
         ],
         "type": "object"
       },
+      "AgentAccess": {
+        "description": "What the gateway enforces right after token verification.",
+        "properties": {
+          "agents_paused": {
+            "description": "Every agent of the org is refused while this is set.",
+            "type": "boolean"
+          },
+          "revoked_jtis": {
+            "description": "Token ids whose sessions were revoked within the last hour; the gateway refuses them.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agents_paused",
+          "revoked_jtis"
+        ],
+        "type": "object"
+      },
       "AgentEnrollment": {
         "description": "The response that shows an enrollment secret, once. No `Debug`.",
         "properties": {
@@ -2259,6 +2281,39 @@
         ],
         "type": "string"
       },
+      "ReportedSession": {
+        "additionalProperties": false,
+        "description": "One session the gateway saw since its last report.",
+        "properties": {
+          "agent_id": {
+            "description": "The verified token's `sub`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What the session is for: `http`, `git`, `aws`, `pg` or `mcp`.",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "slug": {
+            "description": "The binding's name, or `mcp` for the agent MCP endpoint. Never a host or URL.",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "token_jti": {
+            "description": "The verified token's `jti`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "token_jti",
+          "kind",
+          "slug"
+        ],
+        "type": "object"
+      },
       "RevokedAgentClient": {
         "description": "One agent whose MCP access was revoked.",
         "properties": {
@@ -2462,6 +2517,23 @@
         ],
         "type": "string"
       },
+      "SessionReport": {
+        "additionalProperties": false,
+        "description": "A gateway heartbeat.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportedSession"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ToolDecision": {
         "description": "What the gateway's tool policy does with an MCP tool (`mcp` bindings).",
         "enum": [
@@ -2638,6 +2710,187 @@
         "summary": "Liveness probe",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/internal/v1/agent-access": {
+      "get": {
+        "description": "The gateway reads this (cached for at most its grant TTL, failing closed when unreadable) and refuses every agent while `agents_paused` is set, and every token whose `jti` is listed, before any grant lookup or decrypt. Ids only.",
+        "operationId": "get_internal_agent_access",
+        "parameters": [
+          {
+            "description": "The org the gateway acts for",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAccess"
+                }
+              }
+            },
+            "description": "Pause flag and revoked token ids"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid service token or org header"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (including another org's secret)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "Read the org's agent pause flag and revoked token ids (gateway only)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/agent-sessions": {
+      "post": {
+        "description": "Opens a session the first time a (`token_jti`, `kind`, `slug`) is reported and moves its `last_seen_at` on afterwards. A revoked session stays revoked. A session of an agent that does not exist in the org is skipped. At most 200 items (a full report stays well under the 64 KiB body limit); a kind or slug that is not a lowercase label is a `400`. Ids, labels and times only; never a token.",
+        "operationId": "report_agent_sessions",
+        "parameters": [
+          {
+            "description": "The agents' org (the tokens' `org`)",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid service token or org header"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request body too large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported media type"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "Report the agent sessions the gateway saw (gateway only)",
+        "tags": [
+          "internal"
         ]
       }
     },
