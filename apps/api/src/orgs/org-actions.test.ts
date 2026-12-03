@@ -70,7 +70,7 @@ const fakeAuth = {
   },
 };
 
-type Verb = "get" | "post" | "patch" | "delete";
+type Verb = "get" | "post" | "put" | "patch" | "delete";
 /** A request as `who`; `org` selects an org with `X-Locksmith-Org` (none: the personal org). */
 const call = (verb: Verb, path: string, who: string, opts: { org?: string; body?: object } = {}) => {
   let r = request(app.getHttpServer())[verb](path).set("authorization", `Bearer ${who}`);
@@ -265,6 +265,45 @@ describe("rename", () => {
     sink.fail = true;
     await rename("alice", "Unaudited").expect(503);
     expect(await nameOf(team)).toBe(before);
+  });
+});
+
+describe("icon", () => {
+  let team: string;
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAE=";
+  const put = (who: string, icon: string | null) =>
+    call("put", "/v1/orgs/current/icon", who, { org: team, body: { icon } });
+  const get = (who: string) => call("get", "/v1/orgs/current/icon", who, { org: team });
+  beforeAll(async () => {
+    sink.fail = false; // the rename tests leave the ledger failing
+    team = await create("alice", "Icons");
+    await plant(team, bob.id, "admin");
+    await plant(team, carol.id, "member");
+  });
+
+  it("an owner or admin sets and clears it, everyone in the org reads it, and it is not a ledger event", async () => {
+    expect((await get("carol").expect(200)).body).toEqual({ icon: null });
+    expect((await put("alice", png).expect(200)).body).toEqual({ icon: png });
+    expect((await get("carol").expect(200)).body).toEqual({ icon: png });
+    expect((await one("select icon from orgs where id = $1", [team])).icon).toBe(png);
+    expect((await put("bob", null).expect(200)).body).toEqual({ icon: null });
+    expect((await get("alice").expect(200)).body).toEqual({ icon: null });
+    expect(sink.events).toEqual([]);
+  });
+
+  it("a member is 403, a non-member 404, and anything but a small image data URL is 400", async () => {
+    await put("carol", png).expect(403);
+    await put("dave", png).expect(404);
+    await get("dave").expect(404);
+    for (const bad of [
+      "https://example.com/logo.png",
+      "data:text/html;base64,PHNjcmlwdD4=",
+      "data:image/png;base64,not base64!",
+      `data:image/png;base64,${"A".repeat(90_000)}`,
+    ])
+      await put("alice", bad).expect(400);
+    await call("put", "/v1/orgs/current/icon", "alice", { org: team, body: { icon: png, extra: 1 } }).expect(400);
+    expect((await one("select icon from orgs where id = $1", [team])).icon).toBeNull();
   });
 });
 

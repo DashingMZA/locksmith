@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
   UseGuards,
@@ -19,7 +20,7 @@ import { PersonGuard } from "../auth/person.guard.js";
 import { resolvePage } from "../platform/paging.js";
 import { ProblemException } from "../platform/problem.js";
 import { TenantService } from "../tenant/tenant.service.js";
-import { NewOrg, type Org } from "./orgs.schemas.js";
+import { NewOrg, NewOrgIcon, type Org, type OrgIcon } from "./orgs.schemas.js";
 import { OrgsService } from "./orgs.service.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,5 +99,22 @@ export class OrgsController {
 
   private mustBeBound(orgId: string): void {
     if (!UUID.test(orgId) || orgId.toLowerCase() !== this.tenant.orgId()) throw new ProblemException("not-found");
+  }
+}
+
+/** The bound org's icon (its logo), shown in the console's workspace selector: Nest-only (NC-1). */
+@Controller("v1/orgs/current/icon")
+@UseGuards(OrgBindingGuard)
+export class OrgIconController {
+  constructor(@Inject(OrgsService) private readonly orgs: OrgsService) {}
+
+  @Get()
+  async get(): Promise<OrgIcon> {
+    return { icon: await this.orgs.icon() };
+  }
+
+  @Put()
+  async set(@Body() body: unknown): Promise<OrgIcon> {
+    return { icon: await this.orgs.setIcon(NewOrgIcon.parse(body).icon) };
   }
 }

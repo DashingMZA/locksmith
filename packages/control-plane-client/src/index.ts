@@ -252,6 +252,10 @@ export interface Client {
   getAgentPause(): Promise<boolean>;
   /** Pause or resume every agent of the org. */
   setAgentPause(paused: boolean): Promise<boolean>;
+  /** The organization's icon as an image data URL, or null when it has none. */
+  getOrgIcon(): Promise<string | null>;
+  /** Set the icon (owners and admins), or clear it with null. */
+  setOrgIcon(icon: string | null): Promise<string | null>;
 }
 
 /**
@@ -433,5 +437,7 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     revokeAllAgentSessions: async () => (await run(c.POST("/v1/agent-sessions/revoke-all"))).revoked,
     getAgentPause: async () => (await run(c.GET("/v1/orgs/current/agent-pause"))).paused,
     setAgentPause: async (paused) => (await run(c.PUT("/v1/orgs/current/agent-pause", { body: { paused } }))).paused,
+    getOrgIcon: async () => (await run(c.GET("/v1/orgs/current/icon"))).icon,
+    setOrgIcon: async (icon) => (await run(c.PUT("/v1/orgs/current/icon", { body: { icon } }))).icon,
   };
 }

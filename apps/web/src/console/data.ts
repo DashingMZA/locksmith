@@ -380,6 +380,8 @@ export interface Workspace {
   sub: string;
   /** An image as a data URL, once one is uploaded. */
   icon?: string;
+  /** Where its data is stored (an AWS region code), as the control plane reports it; unset on sample data. */
+  region?: string;
 }
 export const workspaces: Workspace[] = [
   { name: "Tomer", org: false, sub: "Personal" },

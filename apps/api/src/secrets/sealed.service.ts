@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { CoreClient } from "@locksmith/core-client";
+import { AUDIT_SINK, type AuditSink, DEV_AUTH_ACTOR } from "../audit/audit-sink.js";
 import { CORE_CLIENT } from "../core/core.tokens.js";
 import { ProblemException } from "../platform/problem.js";
 import { TenantService, type Tx } from "../tenant/tenant.service.js";
@@ -61,6 +62,7 @@ export class SealedService {
   constructor(
     @Inject(TenantService) private readonly tenant: TenantService,
     @Inject(CORE_CLIENT) private readonly core: Pick<CoreClient, "provisionSealKey">,
+    @Inject(AUDIT_SINK) private readonly audit: AuditSink,
   ) {}
 
   private get tx(): Tx {
@@ -180,7 +182,16 @@ export class SealedService {
       })
       .returning(["version", "key_id", "created_at"])
       .executeTakeFirstOrThrow();
-    // Ids only: never the material.
+    // The ledger records who saved which version, inside the request's transaction: a failed append rolls the
+    // version back, so a value is never saved unrecorded. Ids and the version number only, never the material.
+    const me = this.tenant.userId();
+    await this.audit.appendAdmin({
+      kind: "secret.version_created",
+      orgId: this.tenant.orgId()!,
+      actor: me ? { type: "user", id: me } : DEV_AUTH_ACTOR,
+      target: { type: "secret", id: secretId },
+      attrs: { version: row.version },
+    });
     this.log.log({ secret_id: secretId, version: row.version }, "sealed secret version stored");
     return {
       secret_id: secretId,

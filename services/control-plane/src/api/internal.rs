@@ -782,6 +782,84 @@ pub async fn append_human_event(
     ))
 }
 
+/// Why the gateway refused an agent's request after its token verified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentRefusalReason {
+    /// The org's agents are paused (T8).
+    AgentsPaused,
+}
+
+impl AgentRefusalReason {
+    fn code(self) -> Code {
+        match self {
+            Self::AgentsPaused => Code::new("agents_paused"),
+        }
+    }
+}
+
+/// One refused agent request. The agent and a reason code only: nothing of the request (no
+/// token, secret, host or path) can reach the ledger.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewAgentRefusal {
+    /// The agent whose verified token made the request (the event's actor and target).
+    pub agent_id: Uuid,
+    pub reason: AgentRefusalReason,
+}
+
+impl NewAgentRefusal {
+    fn into_event(self) -> Event {
+        Event {
+            kind: kind::AGENT_REFUSED,
+            actor: Actor::Agent(self.agent_id),
+            target: Some(Target::Agent(self.agent_id)),
+            outcome: outcome::DENIED,
+            attrs: Attrs::new().code(attr::REASON, self.reason.code()),
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/internal/v1/audit/agent-refusals",
+    operation_id = "append_agent_refusal",
+    tag = "internal",
+    summary = "Record a request the gateway refused because the org's agents are paused (gateway only)",
+    description = "Appends `agent.refused` (outcome `denied`, `reason` `agents_paused`) with the agent as actor and target. The gateway sends it for each request it refuses while the org is paused, off the request path: the request is refused whether or not this succeeds. Unknown fields and reasons are a `400`.",
+    params(
+        ("X-Locksmith-Org" = Uuid, Header, description = "The org the agent belongs to (the agent token's `org`)"),
+    ),
+    request_body = NewAgentRefusal,
+    responses(
+        (status = 201, description = "Appended", body = AppendedEvent),
+        InternalWriteErrors,
+    ),
+    security(("service_token" = []))
+)]
+pub async fn append_agent_refusal(
+    State(state): State<AppState>,
+    org: ServiceOrgBinding,
+    ApiJson(input): ApiJson<NewAgentRefusal>,
+) -> Result<(StatusCode, Json<AppendedEvent>), ApiError> {
+    let org_id = org.org_id;
+    let event = input.into_event();
+    let a = state
+        .db()
+        .with_org(org_id, move |c| {
+            Box::pin(async move { crate::audit::append(c, org_id, &event).await })
+        })
+        .await
+        .map_err(ApiError::from)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(AppendedEvent {
+            id: a.id,
+            seq: a.seq,
+        }),
+    ))
+}
+
 /// One per-org override of an agent-layer MCP tool's default (an `mcp_tool_settings` row).
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AgentToolSetting {

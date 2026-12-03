@@ -27,6 +27,11 @@
       "owner": "rust"
     },
     {
+      "method": "POST",
+      "path": "/internal/v1/audit/agent-refusals",
+      "owner": "rust"
+    },
+    {
       "method": "PUT",
       "path": "/internal/v1/gateway/bindings",
       "owner": "rust"
@@ -194,6 +199,16 @@
     {
       "method": "PUT",
       "path": "/v1/orgs/current/default-environments",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/orgs/current/icon",
+      "owner": "nest"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/orgs/current/icon",
       "owner": "nest"
     },
     {

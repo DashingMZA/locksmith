@@ -495,7 +495,7 @@ pub async fn handle(relay: Arc<Relay>, headers: HeaderMap, body: Bytes) -> Respo
             }
             Some(s) => {
                 // A short-lived credential has no token id: only a pause stops it (T8).
-                if let Err(e) = relay.auth.check_access(None).await {
+                if let Err(e) = relay.auth.check_request(s.agent_id, None).await {
                     tracing::info!(reason = e.as_str(), "relay credential refused");
                     return auth_refused(e, &request_id);
                 }
