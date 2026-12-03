@@ -88,7 +88,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
             .fetch_all(&mut admin)
             .await
             .unwrap();
-    assert_eq!(applied, (1..=35).collect::<Vec<i64>>());
+    assert_eq!(applied, (1..=36).collect::<Vec<i64>>());
 
     // Restart: once the roles exist, locksmith_owner itself can run the (no-op) migrations.
     migrate::run(pg.options("locksmith_owner", OWNER_PASSWORD))
@@ -98,7 +98,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
         .fetch_one(&mut admin)
         .await
         .unwrap();
-    assert_eq!(count, 35);
+    assert_eq!(count, 36);
 
     let tables: Vec<(String, String, bool, bool)> = sql::query_as(
         "SELECT c.relname::text, pg_get_userbyid(c.relowner)::text, c.relrowsecurity, c.relforcerowsecurity
@@ -217,6 +217,21 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
         "expected Postgres 18, got {server}"
     );
     admin.close().await.unwrap();
+}
+
+/// Architecture review B3 (AR-3): the gateway has no database role. 0019 created
+/// `locksmith_gateway`; 0036 takes its privileges back and drops it, so no login but the app and
+/// owner roles can reach the OAuth token tables.
+#[tokio::test]
+async fn the_gateway_has_no_database_role() {
+    let pg = Pg::migrated().await;
+    let mut admin = pg.admin().await;
+    let roles: i64 =
+        sql::query_scalar("SELECT count(*) FROM pg_roles WHERE rolname = 'locksmith_gateway'")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(roles, 0, "locksmith_gateway must not exist");
 }
 
 /// Scenario: the app role cannot bypass isolation.

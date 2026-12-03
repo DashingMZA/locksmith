@@ -283,7 +283,7 @@ mcp-e2e:
 
 # Run locksmith-gateway against `just up` and `just api`. Needs LOCKSMITH_GATEWAY_BINDINGS (a TOML
 # file naming the org and bindings; see tests/e2e/tests/relay.rs for the shape). The gateway connects
-# as locksmith_app until the locksmith_gateway role lands (S3 progress notes).
+# as locksmith_app only for its readiness probe; it has no database role of its own (AR-3).
 gateway:
     #!/usr/bin/env bash
     set -euo pipefail

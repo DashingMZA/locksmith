@@ -15,12 +15,12 @@ pub const ENV_SEAL_SIGNING_KEY: &str = "LOCKSMITH_CORE_SEAL_SIGNING_KEY";
 /// Local development only: `1` lets workload issuers live on loopback or private addresses.
 pub const ENV_WORKLOAD_ALLOW_PRIVATE_ISSUERS: &str =
     "LOCKSMITH_CORE_WORKLOAD_ALLOW_PRIVATE_ISSUERS";
-/// Token for DEK wrap and unwrap (a policy allowing `transit/encrypt` and `transit/decrypt` on the DEK key only).
+/// Token for wrapping seal private keys (a policy allowing `transit/encrypt` on the DEK key only).
 pub const ENV_DEK_TOKEN: &str = "LOCKSMITH_CORE_OPENBAO_DEK_TOKEN";
 pub const ENV_DEK_KEY: &str = "LOCKSMITH_CORE_DEK_KEY";
 pub const ENV_DEK_KEY_VERSION: &str = "LOCKSMITH_CORE_DEK_KEY_VERSION";
 pub const DEFAULT_DEK_KEY: &str = "gateway";
-/// The AWS KMS key (ARN) for DEK wrap and unwrap instead of OpenBao (cloud deployments).
+/// The AWS KMS key (ARN) seal private keys are wrapped with instead of OpenBao (cloud deployments; `kms:Encrypt` only).
 pub const ENV_AWS_KMS_KEY_ARN: &str = "LOCKSMITH_CORE_AWS_KMS_KEY_ARN";
 /// Name and version recorded in each AWS KMS wrap (default `aws`, version 1); must match the
 /// control plane's.

@@ -104,46 +104,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/deks/unwrap": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Unwrap a DEK
-         * @description Unwraps through KMS under the given binding and returns an opaque handle, never key bytes. A wrong binding is a 400.
-         */
-        post: operations["unwrapDek"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/deks/wrap": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Generate and wrap a DEK
-         * @description The core generates a data key, wraps it through KMS (OpenBao transit locally) and returns the wrapped blob and an opaque handle. No key bytes cross this API.
-         */
-        post: operations["wrapDek"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/enrollment-secrets/generate": {
         parameters: {
             query?: never;
@@ -370,18 +330,6 @@ export interface components {
             /** @description Allow-listed target type code. */
             type: string;
         };
-        /** @description What a wrapped DEK is bound to. Ids only. */
-        DekBinding: {
-            /** Format: uuid */
-            org_id: string;
-            purpose: components["schemas"]["DekPurpose"];
-            /** Format: uuid */
-            secret_id: string;
-            /** Format: int32 */
-            version: number;
-        };
-        /** @enum {string} */
-        DekPurpose: "secret_payload" | "dek_wrap";
         /**
          * @description Why a presented enrollment secret was refused.
          * @enum {string}
@@ -505,20 +453,6 @@ export interface components {
             /** @description Ed25519 signature, standard base64 (64 bytes). */
             signature: string;
         };
-        UnwrapDekRequest: {
-            binding: components["schemas"]["DekBinding"];
-            /**
-             * Format: byte
-             * @description Wrapped DEK blob from `wrapDek`, standard base64.
-             */
-            wrapped_dek: string;
-        };
-        UnwrapDekResponse: {
-            /** @description Opaque short-lived handle to the unwrapped DEK, held inside the core. The same value space as `WrapDekResponse.dek_handle`; never key bytes. */
-            dek_handle: string;
-            /** @description KMS key id, `name:vN`. */
-            key_id: string;
-        };
         /** @description A presented enrollment secret and the hash the caller stored for the agent its routing ids name. `enrollment_hash` is required: `null` means no such agent, and the core then spends the same Argon2id work against a dummy hash. */
         VerifyEnrollmentSecretRequest: {
             enrollment_hash: string | null;
@@ -552,21 +486,6 @@ export interface components {
             policy_id?: string | null;
             reason?: components["schemas"]["VerifyReason"] | null;
             valid: boolean;
-        };
-        /** @description The core generates the DEK inside itself; the request carries no key bytes. */
-        WrapDekRequest: {
-            binding: components["schemas"]["DekBinding"];
-        };
-        WrapDekResponse: {
-            /** @description Opaque short-lived handle to the DEK held inside the core. Not key bytes. */
-            dek_handle: string;
-            /** @description KMS key id, `name:vN`. */
-            key_id: string;
-            /**
-             * Format: byte
-             * @description Wrapped DEK blob (ciphertext), standard base64.
-             */
-            wrapped_dek: string;
         };
         ProvisionSealKeyRequest: {
             /** Format: uuid */
@@ -835,112 +754,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppendAuditEventResponse"];
-                };
-            };
-            /** @description Malformed or out-of-range input. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Missing or invalid caller credentials; nothing was done. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description A dependency (database or KMS) is unavailable; retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    unwrapDek: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UnwrapDekRequest"];
-            };
-        };
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    /** @description `no-store` */
-                    "Cache-Control"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UnwrapDekResponse"];
-                };
-            };
-            /** @description Malformed or out-of-range input. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Missing or invalid caller credentials; nothing was done. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description A dependency (database or KMS) is unavailable; retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    wrapDek: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WrapDekRequest"];
-            };
-        };
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    /** @description `no-store` */
-                    "Cache-Control"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WrapDekResponse"];
                 };
             };
             /** @description Malformed or out-of-range input. */

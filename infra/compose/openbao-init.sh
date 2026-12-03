@@ -47,8 +47,9 @@ printf 'path "transit/decrypt/gateway" {\n  capabilities = ["update"]\n}\n' \
   | bao policy write gateway - >/dev/null
 printf 'path "transit/sign/audit-checkpoint" {\n  capabilities = ["update"]\n}\n' \
   | bao policy write audit-checkpoint - >/dev/null
-# B2 core service: wraps and unwraps data keys itself, so it holds both capabilities on the gateway key.
-printf 'path "transit/encrypt/gateway" {\n  capabilities = ["update"]\n}\npath "transit/decrypt/gateway" {\n  capabilities = ["update"]\n}\n' \
+# B2 core service: wraps seal private keys (t7) and never unwraps, so encrypt only on the gateway key
+# (architecture review B4, AR-4). Only the gateway decrypts.
+printf 'path "transit/encrypt/gateway" {\n  capabilities = ["update"]\n}\n' \
   | bao policy write core - >/dev/null
 echo "policies: control-plane, gateway, audit-checkpoint, core written"
 

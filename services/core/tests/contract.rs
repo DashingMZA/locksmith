@@ -93,10 +93,6 @@ async fn post(path: &str, auth: Option<&str>, body: Value) -> (StatusCode, Value
     )
 }
 
-fn binding() -> Value {
-    json!({"org_id": ORG, "secret_id": AGENT, "version": 1, "purpose": "dek_wrap"})
-}
-
 /// A valid body for each operation that needs no database; `None` for the two that do.
 fn good_body(path: &str) -> Option<Value> {
     Some(match path {
@@ -107,7 +103,6 @@ fn good_body(path: &str) -> Option<Value> {
         "/v1/audit/checkpoints" => {
             json!({"org_id": ORG, "seq": 7, "hash": "ab".repeat(32), "at": "2025-11-17T12:00:00Z"})
         }
-        "/v1/deks/wrap" => json!({"binding": binding()}),
         "/v1/seal-keys/provision" => json!({"org_id": ORG, "environment_id": AGENT}),
         "/v1/enrollment-secrets/generate" => json!({"org_id": ORG, "agent_id": AGENT}),
         // Malformed and unknown-agent verdicts need no prior response.
@@ -116,14 +111,14 @@ fn good_body(path: &str) -> Option<Value> {
         }
         "/v1/invite-tokens/mint" => json!({}),
         "/v1/invite-tokens/hash" => json!({"token": "A".repeat(43)}),
-        // verify and unwrap need a prior response; see `chained_operations_match_the_contract`.
+        // verify needs a prior response; see `chained_operations_match_the_contract`.
         _ => return None,
     })
 }
 
 #[test]
-fn the_contract_has_the_thirteen_operations() {
-    assert_eq!(operations().len(), 13);
+fn the_contract_has_the_eleven_operations() {
+    assert_eq!(operations().len(), 11);
 }
 
 #[tokio::test]
@@ -197,16 +192,6 @@ async fn chained_operations_match_the_contract() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(v["valid"], false);
     assert_matches_contract("/v1/agent-tokens/verify", 200, &v);
-
-    let (st, wrapped) = call("/v1/deks/wrap", json!({"binding": binding()})).await;
-    assert_eq!(st, StatusCode::OK);
-    let (st, v) = call(
-        "/v1/deks/unwrap",
-        json!({"binding": binding(), "wrapped_dek": wrapped["wrapped_dek"]}),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK, "{v}");
-    assert_matches_contract("/v1/deks/unwrap", 200, &v);
 
     let (st, generated) = call(
         "/v1/enrollment-secrets/generate",
