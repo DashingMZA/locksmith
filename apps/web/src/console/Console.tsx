@@ -2135,7 +2135,10 @@ function Activity() {
   const [, redraw] = useState(0);
   return (
     <section>
-      <Head title="Activity" sub="Every request the gateway relayed or blocked for this workspace's agents." />
+      <Head
+        title="Activity"
+        sub="What agents and people did in this workspace: gateway requests, sign-ins and changes."
+      />
       <Log events={seed.events} />
       {hasOlderEvents() && (
         <Button

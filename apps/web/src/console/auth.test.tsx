@@ -13,6 +13,8 @@ const json = (b: unknown, status = 200) =>
 let nav: string[];
 let fetchMock: ReturnType<typeof vi.fn>;
 let signInStatus: number;
+/** The ID token's `auth_time` (seconds), or undefined to leave it out. */
+let authTime: number | undefined;
 
 const mk = () =>
   createAuth({
@@ -25,6 +27,7 @@ const mk = () =>
 beforeEach(() => {
   nav = [];
   signInStatus = 204;
+  authTime = undefined;
   sessionStorage.clear();
   localStorage.clear();
   window.history.replaceState(null, "", "/");
@@ -43,6 +46,7 @@ beforeEach(() => {
           exp: now + 300,
           iat: now,
           email: "ada@example.com",
+          ...(authTime === undefined ? {} : { auth_time: authTime }),
         }),
       });
     }
@@ -139,6 +143,48 @@ test("a reload goes back through the provider last used, keeps the page, and sto
   await again.start();
   expect(again.getState().status).toBe("signed-in");
   expect(window.location.hash).toBe("#/secrets/shop");
+});
+
+const signIns = () => fetchMock.mock.calls.filter((c) => c[0] === "/v1/auth/sign-in").length;
+
+/** Signs in, then reloads: the issuer answers the reload with `auth_time` set to `at` (seconds). */
+async function reloadWithAuthTime(at: (now: number) => number | undefined) {
+  const auth = mk();
+  await roundTrip(auth, "google");
+  await auth.start();
+  expect(signIns()).toBe(1);
+  nav = [];
+  window.history.replaceState(null, "", "/");
+  const again = mk();
+  await again.start();
+  const url = new URL(nav.at(-1)!);
+  authTime = at(Math.floor(Date.now() / 1000));
+  window.history.replaceState(null, "", `/?code=abc&state=${url.searchParams.get("state")}`);
+  await again.start();
+  expect(again.getState().status).toBe("signed-in");
+}
+
+test("a reload that reuses the issuer's session records no second sign-in", async () => {
+  await reloadWithAuthTime((now) => now - 3600); // the person signed in an hour ago
+  expect(signIns()).toBe(1);
+});
+
+test("a reload where the person signs in again at the issuer records the sign-in", async () => {
+  await reloadWithAuthTime((now) => now);
+  expect(signIns()).toBe(2);
+});
+
+test("a reload without auth_time records the sign-in, as before", async () => {
+  await reloadWithAuthTime(() => undefined);
+  expect(signIns()).toBe(2);
+});
+
+test("an explicit sign-in is recorded even when the issuer's session is old", async () => {
+  authTime = Math.floor(Date.now() / 1000) - 3600;
+  const auth = mk();
+  await roundTrip(auth, "github");
+  await auth.start();
+  expect(signIns()).toBe(1);
 });
 
 test("a reload that does not come back signed in shows the sign-in page instead of looping", async () => {
