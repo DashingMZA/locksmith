@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use ls_control_plane::auth::ServiceToken;
 use ls_control_plane::db::{Database, PoolSettings, sql};
-use ls_control_plane::readiness::ReadyFlag;
 use ls_mcp_server::upstream::ToolDecision::{Allow, Deny, Hide, Hold};
+use ls_service::readiness::ReadyFlag;
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use url::Url;

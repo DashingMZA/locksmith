@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::{Buf, BytesMut};
-use ls_control_plane::agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
+use ls_agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
 use pgwire::messages::Message;
 use pgwire::messages::startup::{GssEncRequest, Password, SslRequest, Startup};
 use rustls::pki_types::{CertificateDer, ServerName};

@@ -1,9 +1,10 @@
-//! Readiness reporting. The service uses [`crate::db::DbReadiness`] (migrations applied and
-//! Postgres reachable); [`ReadyFlag`] is a fixed gate for tests.
+//! Readiness reporting. The control plane uses its `db::DbReadiness` (migrations applied and
+//! Postgres reachable); [`ReadyFlag`] is a fixed gate (tests, and the gateway, which has no
+//! database).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Reports whether the service can serve traffic (database reachable and migrated).
+/// Reports whether the service can serve traffic.
 pub trait Readiness: Send + Sync + 'static {
     fn is_ready(&self) -> bool;
 }

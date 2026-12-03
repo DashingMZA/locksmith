@@ -16,7 +16,8 @@ pub mod mcp_store;
 pub mod mcp_tools;
 pub mod migrate;
 pub mod problem;
-pub mod readiness;
-pub mod telemetry;
 pub mod users;
+
+// Moved to `ls-service` (shared with the gateway); re-exported so paths stay the same.
 pub use ls_oidc_verify::workload;
+pub use ls_service::{readiness, telemetry};

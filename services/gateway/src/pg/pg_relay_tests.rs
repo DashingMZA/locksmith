@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
 use bytes::{BufMut, Bytes, BytesMut};
-use ls_control_plane::agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
+use ls_agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
 use pgwire::messages::Message;
 use pgwire::messages::cancel::CancelRequest;
 use pgwire::messages::startup::{Password, SecretKey, SslRequest, Startup};

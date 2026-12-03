@@ -1,7 +1,7 @@
 //! The gateway `/mcp` route (change m1-remote-mcp, task 3.1): the agent MCP server.
 //!
 //! The protocol and the Streamable HTTP transport are `rmcp`, mounted with `nest_service` as on
-//! the hub (`ls_control_plane::mcp_endpoint`). What is Locksmith's here is the auth in front of
+//! the hub (the control plane's `mcp_endpoint`). What is Locksmith's here is the auth in front of
 //! it: the bearer token is an agent token (EdDSA, audience `gateway`, 15 minutes), verified by
 //! the same [`AgentAuth`] that guards `/v1`, so an expired, forged, wrong-audience or
 //! wrong-org token gets the one `401` with a `WWW-Authenticate: Bearer` challenge and nothing
@@ -315,7 +315,7 @@ pub(crate) fn unauthorized(token_presented: bool) -> Response {
     );
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
-        ls_control_plane::auth::bearer_challenge(token_presented, None),
+        ls_service::auth::bearer_challenge(token_presented, None),
     );
     response
 }
@@ -432,8 +432,8 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use http_body_util::BodyExt as _;
-    use ls_control_plane::agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
-    use ls_control_plane::readiness::ReadyFlag;
+    use ls_agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
+    use ls_service::readiness::ReadyFlag;
     use time::OffsetDateTime;
     use tower::ServiceExt;
     use zeroize::Zeroizing;

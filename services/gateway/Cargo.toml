@@ -18,9 +18,11 @@ name = "locksmith-gateway"
 path = "src/main.rs"
 
 [dependencies]
-# Reused as a library (S3 design decision 1): telemetry setup, the tenant-scoped database
-# handle and readiness. The gateway has no copy of them.
-ls-control-plane = { path = "../control-plane" }
+# Telemetry, readiness and bearer helpers (architecture change list, item 9). The gateway links
+# no control-plane or database code: it reaches the control plane only over HTTP.
+ls-service = { path = "../../crates/ls-service" }
+# Agent-token claims and verification, shared with the issuer.
+ls-agent-token = { path = "../../crates/ls-agent-token" }
 axum = "0.8.9"
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
 tracing = { workspace = true }
@@ -60,6 +62,8 @@ getrandom = "0.2"
 sha2 = "0.10"
 
 [dev-dependencies]
+# Tests only: the relay ledger tests run a real control plane in-process.
+ls-control-plane = { path = "../control-plane" }
 proptest = { workspace = true }
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }

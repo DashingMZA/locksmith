@@ -1,9 +1,9 @@
 //! Agent authentication (S4 task 2.1): every `/v1` call carries an agent token, an EdDSA JWT the
 //! control plane mints (S4 design decision 1), verified here through the control plane's JWKS.
 //!
-//! - The bearer credential is parsed by [`ls_control_plane::auth::bearer`], the one bearer parser
+//! - The bearer credential is parsed by [`ls_service::auth::bearer`], the one bearer parser
 //!   (scheme case-insensitive).
-//! - Claims and validation come from [`ls_control_plane::agent_token`]: EdDSA only, audience
+//! - Claims and validation come from [`ls_agent_token`]: EdDSA only, audience
 //!   `gateway`, `exp` enforced with its leeway. The token's `org` must be the org this gateway
 //!   serves.
 //! - Keys come from `GET /.well-known/jwks.json` and are cached by `kid`. The set is refetched
@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, header};
 use jsonwebtoken::{Algorithm, DecodingKey};
-use ls_control_plane::agent_token::{self, Jwk, VerifyError};
+use ls_agent_token::{self as agent_token, Jwk, VerifyError};
 use serde::Deserialize;
 use url::Url;
 use uuid::Uuid;
@@ -114,6 +114,7 @@ pub trait JwksSource: Send + Sync {
 pub struct HttpJwks {
     client: reqwest::Client,
     url: Url,
+    sigv4: Option<std::sync::Arc<crate::aws_sign::AwsSigner>>,
 }
 
 impl HttpJwks {
@@ -123,16 +124,28 @@ impl HttpJwks {
             .join(JWKS_PATH)
             .map_err(|_| http_client::ClientBuildError)?;
         let client = http_client::build(Duration::from_secs(2), Duration::from_secs(5), None)?;
-        Ok(Self { client, url })
+        Ok(Self {
+            client,
+            url,
+            sigv4: None,
+        })
+    }
+
+    /// Sign the fetch with SigV4 (a control plane behind an `AWS_IAM` endpoint).
+    pub fn with_sigv4(mut self, signer: std::sync::Arc<crate::aws_sign::AwsSigner>) -> Self {
+        self.sigv4 = Some(signer);
+        self
     }
 
     async fn get(&self) -> Result<Vec<Jwk>, JwksError> {
-        let resp = self
-            .client
-            .get(self.url.clone())
-            .send()
-            .await
-            .map_err(|_| JwksError)?;
+        let mut req = self.client.get(self.url.clone());
+        if let Some(signer) = &self.sigv4 {
+            let now = std::time::SystemTime::now();
+            for (k, v) in signer.sign(&reqwest::Method::GET, &self.url, &[], &[], now) {
+                req = req.header(k, v);
+            }
+        }
+        let resp = req.send().await.map_err(|_| JwksError)?;
         if !resp.status().is_success() {
             return Err(JwksError);
         }
@@ -332,7 +345,7 @@ impl AgentAuth {
     pub async fn authenticate(&self, headers: &HeaderMap) -> Result<AgentIdentity, AuthError> {
         let token = headers
             .get(header::AUTHORIZATION)
-            .and_then(|v| ls_control_plane::auth::bearer(v.as_bytes()))
+            .and_then(|v| ls_service::auth::bearer(v.as_bytes()))
             .ok_or(AuthError::Missing)?;
         let token = std::str::from_utf8(token).map_err(|_| AuthError::Malformed)?;
         self.verify(token).await
@@ -468,7 +481,7 @@ mod tests {
     use super::*;
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use ls_control_plane::agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
+    use ls_agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
     use time::OffsetDateTime;
     use zeroize::Zeroizing;
 

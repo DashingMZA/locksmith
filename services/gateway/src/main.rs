@@ -3,14 +3,12 @@ use std::sync::Arc;
 
 use std::time::Duration;
 
-use ls_control_plane::db::{self, Database, DbReadiness, PROBE_INTERVAL, PoolSettings};
-use ls_control_plane::readiness::{Readiness, ReadyFlag};
-use ls_control_plane::telemetry;
 use ls_envelope::{AwsCredentials, AwsKms, BaoToken, OpenBaoTransit, WrapKeyId};
 use ls_gateway::agent_access::{AccessCheck, HEARTBEAT};
 use ls_gateway::app::{self, AppState};
 use ls_gateway::audit::HttpAudit;
 use ls_gateway::auth::{AgentAuth, HttpJwks, JwksSettings};
+use ls_gateway::aws_sign::AwsSigner;
 use ls_gateway::bindings_publish;
 use ls_gateway::config::{self, Config, UnwrapConfig};
 use ls_gateway::decrypt::{CacheSettings, ControlPlane, Decryptor, DekCache, Unwrapper};
@@ -21,8 +19,11 @@ use ls_gateway::mcp_endpoint::McpEndpoint;
 use ls_gateway::mcp_settings::SettingsCache;
 use ls_gateway::pg::{Connector, PgListener, PgListenerOptions, PgRelayUpstream, tls_acceptor};
 use ls_gateway::relay::{Relay, RelayOptions};
+use ls_gateway::ssm_env::SsmEnv;
 use ls_gateway::ttl::MAX_CACHE_TTL;
 use ls_gateway::upkeep::Upkeep;
+use ls_service::readiness::{Readiness, ReadyFlag};
+use ls_service::telemetry;
 use secrecy::ExposeSecret;
 use tracing_subscriber::EnvFilter;
 
@@ -41,7 +42,21 @@ fn env_filter() -> EnvFilter {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let config = match Config::from_env() {
+    // Settings that live in SSM (Lambda): read once, before the configuration loads.
+    let ssm = match SsmEnv::load_from_env().await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing_subscriber::fmt()
+                .with_env_filter(env_filter())
+                .init();
+            tracing::error!(error = %e, "settings could not be read from SSM");
+            return ExitCode::FAILURE;
+        }
+    };
+    let config = match Config::from_lookup(
+        |k| ssm.get(k).or_else(|| std::env::var(k).ok()),
+        |path| std::fs::read_to_string(path).ok(),
+    ) {
         Ok(c) => c,
         Err(e) => {
             tracing_subscriber::fmt()
@@ -65,27 +80,9 @@ async fn main() -> ExitCode {
         Err(_) => return ExitCode::FAILURE,
     };
 
-    // The gateway never migrates and reads nothing from the database: the control plane owns
-    // the schema, and material, grants and audit all go through its internal API. With
-    // `DATABASE_URL` set the gateway is ready while Postgres answers; without it (Lambda) it is
-    // ready while it serves.
-    let (readiness, database): (Arc<dyn Readiness>, _) = match &config.database_url {
-        Some(url) => {
-            let Ok(options) = db::connect_options(url) else {
-                tracing::error!(
-                    "environment variable {} has an invalid value",
-                    config::ENV_DATABASE_URL
-                );
-                return ExitCode::FAILURE;
-            };
-            let database = Database::connect_lazy(options, PoolSettings::default());
-            let readiness = Arc::new(DbReadiness::new());
-            readiness.set_migrated();
-            let probe = database.spawn_readiness_probe(readiness.clone(), PROBE_INTERVAL);
-            (readiness, Some((database, probe)))
-        }
-        None => (Arc::new(ReadyFlag::new(true)), None),
-    };
+    // The gateway has no database (AR-3): material, grants, audit and sessions all go through the
+    // control plane's internal API. It is ready while it serves.
+    let readiness: Arc<dyn Readiness> = Arc::new(ReadyFlag::new(true));
 
     // Decrypt path (S3 design decision 3): only the gateway's KMS credentials may decrypt.
     // Unwrap accepts any version of the configured key name, so the version here is only nominal.
@@ -131,11 +128,11 @@ async fn main() -> ExitCode {
         }
     };
     // Agent tokens (S4 task 2.1): verified through the control plane's JWKS, cached by kid.
-    let Ok(jwks) = HttpJwks::new(&config.control_plane_url) else {
+    let Ok(mut jwks) = HttpJwks::new(&config.control_plane_url) else {
         tracing::error!("JWKS client could not be configured");
         return ExitCode::FAILURE;
     };
-    let Ok(control_plane) = ControlPlane::new(
+    let Ok(mut control_plane) = ControlPlane::new(
         config.control_plane_url.clone(),
         config.bindings.org_id,
         config.service_token,
@@ -143,6 +140,18 @@ async fn main() -> ExitCode {
         tracing::error!("control-plane client could not be configured");
         return ExitCode::FAILURE;
     };
+    // Behind an AWS_IAM endpoint (a Lambda function URL), every control-plane call is signed.
+    if let Some(service) = &config.control_plane_sigv4 {
+        let signer = match AwsSigner::from_env(service) {
+            Ok(s) => Arc::new(s),
+            Err(e) => {
+                tracing::error!(error = %e, "control-plane SigV4 could not be configured ({})", config::ENV_CONTROL_PLANE_SIGV4);
+                return ExitCode::FAILURE;
+            }
+        };
+        jwks = jwks.with_sigv4(signer.clone());
+        control_plane = control_plane.with_sigv4(signer);
+    }
     let control_plane = Arc::new(control_plane);
     // T8: every verified token is refused while the org's agents are paused or its session is
     // revoked. The state is cached for one heartbeat (5 s) and refuses everyone when unreadable.
@@ -329,10 +338,6 @@ async fn main() -> ExitCode {
     }
     if let Some(t) = pg_task {
         t.abort();
-    }
-    if let Some((database, probe)) = database {
-        probe.abort();
-        database.close().await;
     }
     let _ = tokio::task::spawn_blocking(move || telemetry.shutdown()).await;
     match served {
