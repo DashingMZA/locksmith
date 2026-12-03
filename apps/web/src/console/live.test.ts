@@ -43,6 +43,18 @@ test("load replaces the sample rows with the control plane's and drops what it c
           prev_digest: "",
           attrs: {},
         },
+        {
+          id: "2",
+          seq: 6,
+          at,
+          kind: "relay.outcome",
+          actor: "agent:a1",
+          target: "secret:s1",
+          outcome: "ok",
+          digest: "0123456789abcdef",
+          prev_digest: "",
+          attrs: { host: { host: "api.example.com" }, status: { int: 200 } },
+        },
       ],
     }),
     listMcpTools: async () => [
@@ -74,6 +86,11 @@ test("load replaces the sample rows with the control plane's and drops what it c
       { id: "ss2", agent_id: "a1", agent_name: "ci", kind: "mcp", slug: "agent", started_at: at, last_seen_at: at },
     ],
     getAgentPause: async () => true,
+    getOrgIcon: async () => "data:image/png;base64,iVBORw0KGgo=",
+    listBindings: async () => [
+      { kind: "http", name: "https://api.example.com", origin: "https://api.example.com", header: "Authorization" },
+      { kind: "aws", name: "arn:aws:iam::1:role/r", role: "arn:aws:iam::1:role/r" },
+    ],
     listInvites: async () => [],
     listMcpClients: async () => [
       {
@@ -100,7 +117,9 @@ test("load replaces the sample rows with the control plane's and drops what it c
 
   await load(api, "o1", { name: "Ada Lovelace", email: "ada@real.example" });
 
-  expect(seed.workspaces).toEqual([{ name: "Real Org", org: true, sub: "eu" }]);
+  expect(seed.workspaces).toEqual([
+    { name: "Real Org", org: true, sub: "eu", region: "eu", icon: "data:image/png;base64,iVBORw0KGgo=" },
+  ]);
   expect(seed.projects.map((p) => [p.id, p.description, p.envs])).toEqual([["shop", "The shop", ["prod"]]]);
   // The workspace's list for new projects, and each environment's production tag, come from the API.
   expect(seed.defaults.envs).toEqual([{ name: "prod", production: true }]);
@@ -119,7 +138,10 @@ test("load replaces the sample rows with the control plane's and drops what it c
   ]);
   expect(seed.agents.map((a) => a.name)).toEqual(["ci"]);
   // An outcome the console does not know is shown as a denial, never as a success.
-  expect(seed.events).toMatchObject([{ seq: 7, label: "relay.denied", outcome: "denied", digest: "abcdef01" }]);
+  expect(seed.events).toMatchObject([
+    { seq: 7, label: "relay.denied", outcome: "denied", digest: "abcdef01" },
+    { seq: 6, label: "relay.outcome", outcome: "ok" },
+  ]);
   // Live sessions (T8): one names a secret, so it is placed in its project and environment; the MCP one names none.
   // The expiry is the first sighting plus a token's 15 minutes.
   expect(seed.sessions).toEqual([
@@ -157,7 +179,15 @@ test("load replaces the sample rows with the control plane's and drops what it c
   expect(toolList.some((t) => t.layer === "local")).toBe(true);
   // A revoked client is not listed; an app the console does not know reads "Other".
   expect(clientList).toMatchObject([{ id: "c1", app: "Cursor", as: "dana" }]);
-  expect([notices, hosts]).toEqual([[], []]);
+  expect(notices).toEqual([]);
+  // Allowed hosts are the bindings that name a host; the request log says which secret went there.
+  expect(hosts).toEqual([{ host: "api.example.com", names: ["DB_URL"], week: expect.any(Number) }]);
+  const { useReqs } = await import("./pages/gateway-data");
+  const reqs = renderHook(() => useReqs()[0]).result.current;
+  expect(reqs.map((r) => [r.host, r.agent, r.name, r.result])).toEqual([
+    ["", "ci", "shop/prod/DB_URL", "Blocked"],
+    ["api.example.com", "ci", "DB_URL", "Allowed"],
+  ]);
 });
 
 test("write calls the API with the API's ids and changes the page only when the call succeeded", async () => {
@@ -193,6 +223,8 @@ test("write calls the API with the API's ids and changes the page only when the 
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
+    getOrgIcon: async () => null,
+    listBindings: async () => [],
     listInvites: async () => [
       {
         id: "i1",
@@ -446,6 +478,8 @@ test("the console opens the organization this browser last chose, if the person 
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
+    getOrgIcon: async () => null,
+    listBindings: async () => [],
     listInvites: async () => [],
   } as unknown as Client;
   const renamed: unknown[][] = [];
@@ -454,7 +488,7 @@ test("the console opens the organization this browser last chose, if the person 
   // The switcher offers every organization, and the console starts on the chosen one.
   expect(seed.workspaces).toEqual([
     { name: "Ada", org: false, sub: "Personal" },
-    { name: "Acme", org: true, sub: "Admin" },
+    { name: "Acme", org: true, sub: "Admin", region: "eu" },
   ]);
   expect(startWorkspace()).toBe(1);
 
@@ -518,6 +552,8 @@ test("machines are the organization's workload identities, reading what their ag
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
+    getOrgIcon: async () => null,
+    listBindings: async () => [],
     createWorkloadIdentity: async (body: Record<string, unknown>) => (
       calls.push(["createWorkloadIdentity", body]),
       { ...gh, ...body, id: "w2", issuer: String(body.issuer ?? ""), last_used_at: null }
@@ -605,6 +641,8 @@ test("a member's console opens without the invite list, which only owners and ad
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
+    getOrgIcon: async () => null,
+    listBindings: async () => [],
     listInvites: async () => {
       asked = true;
       throw new Error("Forbidden");
@@ -642,6 +680,8 @@ test("adding a secret seals the value in the browser; a failed seal leaves no em
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
+    getOrgIcon: async () => null,
+    listBindings: async () => [],
     listInvites: async () => [],
     listMcpTools: async () => [],
     listMcpClients: async () => [],

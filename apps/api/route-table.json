@@ -198,6 +198,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/orgs/current/icon",
+      "owner": "nest"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/orgs/current/icon",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
       "path": "/v1/orgs/current/invites",
       "owner": "nest"
     },

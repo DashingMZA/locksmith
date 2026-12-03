@@ -9,7 +9,7 @@ import {
   NewInvite,
   PatchMember,
 } from "../orgs/members.schemas.js";
-import { NewOrg, Org, OrgListItem, OrgParams } from "../orgs/orgs.schemas.js";
+import { NewOrg, NewOrgIcon, Org, OrgIcon, OrgListItem, OrgParams } from "../orgs/orgs.schemas.js";
 import {
   DefaultEnvironments,
   Environment,
@@ -149,6 +149,21 @@ routes.push(
     path: "/v1/orgs/current/default-environments",
     body: NewDefaultEnvironments,
     responses: { 200: DefaultEnvironments, ...E(400, 401, 403, 503) },
+  }),
+);
+
+// The workspace's icon: Nest-only (NC-1).
+routes.push(
+  defineRoute({
+    method: "GET",
+    path: "/v1/orgs/current/icon",
+    responses: { 200: OrgIcon, ...E(401, 403, 503) },
+  }),
+  defineRoute({
+    method: "PUT",
+    path: "/v1/orgs/current/icon",
+    body: NewOrgIcon,
+    responses: { 200: OrgIcon, ...E(400, 401, 403, 503) },
   }),
 );
 

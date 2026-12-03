@@ -25,3 +25,12 @@ export const OrgListItem = z.object({ id: z.string(), name: z.string(), personal
 export type OrgListItem = z.infer<typeof OrgListItem>;
 
 export const OrgParams = z.object({ org_id: z.string() });
+
+/** The longest icon data URL: 64 KB of image, base64, inside the API's 100 KB body limit (migration 0033). */
+export const MAX_ICON_CHARS = 90_000;
+/** An image data URL the console shows as an `<img>`: PNG, JPEG, WebP or SVG, base64. */
+export const ICON_DATA_URL = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
+/** The workspace's icon (its logo), or null when it has none. */
+export const OrgIcon = z.object({ icon: z.string().nullable() });
+export type OrgIcon = z.infer<typeof OrgIcon>;
+export const NewOrgIcon = z.strictObject({ icon: z.string().nullable() });
