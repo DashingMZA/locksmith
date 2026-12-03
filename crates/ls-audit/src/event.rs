@@ -161,6 +161,12 @@ pub mod kind {
     pub const AGENTS_PAUSED: Code = Code::new("agents.paused");
     /// A member resumed the org's agents (T8).
     pub const AGENTS_RESUMED: Code = Code::new("agents.resumed");
+    /// A person saved a secret's value from the console: a new version sealed in their browser (T7). Targets the
+    /// secret and records the version number; never the value or its ciphertext.
+    pub const SECRET_VERSION_CREATED: Code = Code::new("secret.version_created");
+    /// The gateway refused an agent's request because the org's agents are paused (T8). Targets the agent;
+    /// `reason` names the refusal. Never the token or anything of the request.
+    pub const AGENT_REFUSED: Code = Code::new("agent.refused");
     /// An owner changed the org's notification rules or turned email alerts on or off (N1).
     pub const NOTIFICATION_RULES_CHANGED: Code = Code::new("notification.rules_changed");
     /// A notification could not be delivered after its retries (N1 decision 7): `channel` and a
@@ -210,6 +216,8 @@ pub mod kind {
         SESSION_REVOKED,
         AGENTS_PAUSED,
         AGENTS_RESUMED,
+        SECRET_VERSION_CREATED,
+        AGENT_REFUSED,
         NOTIFICATION_RULES_CHANGED,
         NOTIFICATION_DELIVERY_FAILED,
     ];

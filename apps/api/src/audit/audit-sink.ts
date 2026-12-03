@@ -55,6 +55,7 @@ export interface AdminAuditEvent {
     | "session.revoked"
     | "agents.paused"
     | "agents.resumed"
+    | "secret.version_created"
     | "notification.rules_changed"
     | "notification.delivery_failed";
   orgId: string;
@@ -63,8 +64,9 @@ export interface AdminAuditEvent {
   /** Until the console session lands the actor is the dev-auth service, as in Rust. */
   actor: { type: "service"; code: string } | { type: "user"; id: string } | { type: "agent"; id: string };
   /** Member and invite events (T6) target the org and name the member or invite in `attrs`; a revoke-one (T8)
-   * targets the agent and names the session, a revoke-all or a pause targets the org. */
-  target: { type: "agent" | "grant" | "workload" | "org"; id: string };
+   * targets the agent and names the session, a revoke-all or a pause targets the org. A saved secret value targets the
+   * secret and names the version. */
+  target: { type: "agent" | "grant" | "workload" | "org" | "secret"; id: string };
   attrs: Record<string, string | number | boolean>;
 }
 

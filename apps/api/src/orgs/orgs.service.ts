@@ -6,7 +6,14 @@ import { type Page, paged } from "../platform/paging.js";
 import { ProblemException } from "../platform/problem.js";
 import { TenantService, type Tx } from "../tenant/tenant.service.js";
 import type { Member } from "./members.schemas.js";
-import { MAX_NAME_CHARS, type Org, type OrgListItem, type OrgRole } from "./orgs.schemas.js";
+import {
+  ICON_DATA_URL,
+  MAX_ICON_CHARS,
+  MAX_NAME_CHARS,
+  type Org,
+  type OrgListItem,
+  type OrgRole,
+} from "./orgs.schemas.js";
 
 const COLS = ["id", "name", "region", "created_at", "updated_at"] as const;
 
@@ -94,6 +101,36 @@ export class OrgsService {
       });
     }
     return org;
+  }
+
+  /** `GET /v1/orgs/current/icon`: the bound org's icon, for anyone in it. */
+  async icon(): Promise<string | null> {
+    const row = await this.tenant
+      .tx()
+      .selectFrom("orgs")
+      .select("icon")
+      .where("id", "=", this.tenant.orgId()!)
+      .executeTakeFirst();
+    return row?.icon ?? null;
+  }
+
+  /**
+   * `PUT /v1/orgs/current/icon`: an owner or admin sets the bound org's icon, or clears it with null. The icon is
+   * how the workspace looks, not who may do what, so it is not an audit event.
+   */
+  async setIcon(icon: string | null): Promise<string | null> {
+    const { orgId, tx } = this.manager(true);
+    if (icon !== null && (icon.length > MAX_ICON_CHARS || !ICON_DATA_URL.test(icon)))
+      throw new ProblemException(
+        "validation",
+        "`icon` must be a base64 PNG, JPEG, WebP or SVG data URL of at most 64 KB",
+      );
+    await tx
+      .updateTable("orgs")
+      .set({ icon, updated_at: sql<Date>`now()` })
+      .where("id", "=", orgId)
+      .execute();
+    return icon;
   }
 
   /** `PATCH /v1/orgs/{org_id}`: an owner or admin renames the bound org. */

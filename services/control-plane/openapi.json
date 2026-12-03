@@ -205,6 +205,13 @@
         ],
         "type": "object"
       },
+      "AgentRefusalReason": {
+        "description": "Why the gateway refused an agent's request after its token verified.",
+        "enum": [
+          "agents_paused"
+        ],
+        "type": "string"
+      },
       "AgentToken": {
         "description": "A minted agent token (RFC 6749 section 5.1 shape). No `Debug`: the token is a bearer\ncredential for the gateway only.",
         "properties": {
@@ -1153,6 +1160,25 @@
         "required": [
           "agent_id",
           "client_name"
+        ],
+        "type": "object"
+      },
+      "NewAgentRefusal": {
+        "additionalProperties": false,
+        "description": "One refused agent request. The agent and a reason code only: nothing of the request (no\ntoken, secret, host or path) can reach the ledger.",
+        "properties": {
+          "agent_id": {
+            "description": "The agent whose verified token made the request (the event's actor and target).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/AgentRefusalReason"
+          }
+        },
+        "required": [
+          "agent_id",
+          "reason"
         ],
         "type": "object"
       },
@@ -2978,6 +3004,115 @@
           }
         ],
         "summary": "List an agent's unexpired grants (gateway only)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/audit/agent-refusals": {
+      "post": {
+        "description": "Appends `agent.refused` (outcome `denied`, `reason` `agents_paused`) with the agent as actor and target. The gateway sends it for each request it refuses while the org is paused, off the request path: the request is refused whether or not this succeeds. Unknown fields and reasons are a `400`.",
+        "operationId": "append_agent_refusal",
+        "parameters": [
+          {
+            "description": "The org the agent belongs to (the agent token's `org`)",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAgentRefusal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppendedEvent"
+                }
+              }
+            },
+            "description": "Appended"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid service token or org header"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request body too large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported media type"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "Record a request the gateway refused because the org's agents are paused (gateway only)",
         "tags": [
           "internal"
         ]

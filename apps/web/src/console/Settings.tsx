@@ -1,5 +1,6 @@
-// Workspace settings (sample data, nothing is saved anywhere). Kept to what an owner actually changes:
-// the name, how people sign in, getting data out, and deleting the workspace.
+// Workspace settings. Kept to what an owner actually changes: the name and icon, how people sign in, getting data
+// out, and deleting the workspace. On a control plane the name, the icon and the audit export are real; sign-in
+// methods and the second step are set on the sign-in service for every workspace, so they are shown, not switched.
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Card } from "@locksmith-hq/ui/card";
 import { Switch, warn } from "./kit";
@@ -7,6 +8,7 @@ import { Button } from "@locksmith-hq/ui/button";
 import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
 import * as seed from "./data";
+import { saveFile } from "./audit-export";
 import { write } from "./live";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { FEATURES, GateBadge, useLocked, type Feature } from "./plans";
@@ -57,7 +59,17 @@ const Row = ({
 );
 
 const ICON_TYPES = ["image/png", "image/jpeg", "image/svg+xml", "image/webp"];
-const ICON_MAX = 1024 * 1024;
+// The control plane keeps the icon as a data URL on the workspace (migration 0033), so it stays small.
+const ICON_MAX = 64 * 1024;
+/** A region code as people read it. */
+const REGIONS: Record<string, string> = {
+  "us-east-1": "United States",
+  "us-west-2": "United States (West)",
+  "eu-west-1": "Ireland",
+  "eu-central-1": "Germany",
+  "il-central-1": "Israel",
+};
+const regionLabel = (code: string) => (REGIONS[code] ? `${REGIONS[code]} (${code})` : code);
 
 export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) => void }) {
   const { name, org } = ws;
@@ -70,18 +82,59 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
   const upload = (file: File | undefined) => {
     if (!file) return;
     if (!ICON_TYPES.includes(file.type)) return setIconProblem("Use a PNG, JPG, SVG or WebP image.");
-    if (file.size > ICON_MAX) return setIconProblem("The image is over 1 MB.");
+    if (file.size > ICON_MAX) return setIconProblem("The image is over 64 KB.");
     const reader = new FileReader();
     reader.onload = () => {
-      ws.icon = String(reader.result);
-      setIconProblem("");
-      say("Workspace icon updated");
+      const icon = String(reader.result);
+      write(
+        (r) => r.setIcon(icon),
+        () => {
+          ws.icon = icon;
+          setIconProblem("");
+          say("Workspace icon updated");
+        },
+        setIconProblem,
+      );
     };
     reader.readAsDataURL(file);
   };
+  const removeIcon = () =>
+    write(
+      (r) => r.setIcon(null),
+      () => {
+        ws.icon = undefined;
+        say("Workspace icon removed");
+      },
+      warn,
+    );
+  const [exporting, setExporting] = useState(false);
+  const exportAudit = () => {
+    setExporting(true);
+    write(
+      (r) => r.exportAudit(),
+      (file) => {
+        setExporting(false);
+        if (!file) return say("The sample workspace has no audit ledger to export.");
+        saveFile(file.name, file.text);
+        say(
+          file.broken === null
+            ? `Exported ${file.events} audit events. Every event links to the one before it.`
+            : `Exported ${file.events} audit events, but the chain does not link at event ${file.broken}. Tell your security team.`,
+        );
+      },
+      (m) => {
+        setExporting(false);
+        warn(m);
+      },
+    );
+  };
+  // Sign-in methods live on the sign-in service, the same for every workspace: shown as they are, not switched.
+  const fixed = seed.live.on;
   const dirty = JSON.stringify(s) !== JSON.stringify(saved);
   const set = <K extends keyof S>(k: K, v: S[K]) => setS((x) => ({ ...x, [k]: v }));
-  const toggle = (k: Flag, label: string) => <Switch label={label} checked={s[k]} onChange={(on) => set(k, on)} />;
+  const toggle = (k: Flag, label: string) => (
+    <Switch label={label} checked={s[k]} disabled={fixed} onChange={(on) => set(k, on)} />
+  );
   const noSignIn = !s.password && !s.google && !s.github;
 
   return (
@@ -124,7 +177,7 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
         </Row>
         <Row
           title="Icon"
-          about="Your logo, shown beside the name in the workspace selector. PNG, JPG, SVG or WebP, up to 1 MB."
+          about="Your logo, shown beside the name in the workspace selector. PNG, JPG, SVG or WebP, up to 64 KB."
         >
           <span className="icon-ctl">
             <WorkspaceIcon w={{ name: s.name || name, icon: ws.icon }} />
@@ -141,15 +194,7 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
               </label>
             </Button>
             {ws.icon && (
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                onClick={() => {
-                  ws.icon = undefined;
-                  say("Workspace icon removed");
-                }}
-              >
+              <Button variant="ghost" size="sm" type="button" onClick={removeIcon}>
                 Remove
               </Button>
             )}
@@ -164,12 +209,17 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
           title="Region"
           about="Where this workspace's data is stored. It is chosen when the workspace is created and cannot be changed."
         >
-          <span className="set-fixed">United States (us-east-1)</span>
+          <span className="set-fixed">{regionLabel(ws.region ?? "us-east-1")}</span>
         </Row>
       </Card>
 
       <Card variant="panel" className="panel block" role="region" aria-labelledby="set-signin">
         <h2 id="set-signin">Sign-in</h2>
+        {fixed && (
+          <p className="text-muted-foreground">
+            These are set on the sign-in service for every workspace for now, so they cannot be changed here yet.
+          </p>
+        )}
         <Row title="Email and password">{toggle("password", "Allow email and password")}</Row>
         <Row title="Google">{toggle("google", "Allow Google sign-in")}</Row>
         <Row title="GitHub">{toggle("github", "Allow GitHub sign-in")}</Row>
@@ -198,8 +248,8 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
           title="Audit file export"
           about="Export the audit ledger as a file, with its proof that nothing was changed. In every plan."
         >
-          <Button variant="outline" size="sm" type="button">
-            Export
+          <Button variant="outline" size="sm" type="button" onClick={exportAudit} disabled={exporting}>
+            {exporting ? "Exporting…" : "Export"}
           </Button>
         </Row>
         <Row title="Audit streaming" about={FEATURES.streaming.about} needs="streaming">

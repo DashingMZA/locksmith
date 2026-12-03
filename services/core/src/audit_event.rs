@@ -194,6 +194,28 @@ mod tests {
         }
     }
 
+    /// T7/T8: a saved secret version targets the secret with its version; a paused refusal
+    /// targets the agent with a reason code.
+    #[test]
+    fn maps_secret_saves_and_paused_refusals() {
+        let mut v = base();
+        v["kind"] = json!("secret.version_created");
+        v["actor"] = json!({"type": "user", "id": "44444444-4444-4444-8444-444444444444"});
+        v["target"] = json!({"type": "secret", "id": "55555555-5555-4555-8555-555555555555"});
+        v["attrs"] = json!({"version": 2});
+        let e = req(v).unwrap().to_event().unwrap();
+        assert_eq!(e.kind, kind::SECRET_VERSION_CREATED);
+        assert!(matches!(e.target, Some(Target::Secret(_))));
+        let mut v = base();
+        v["kind"] = json!("agent.refused");
+        v["outcome"] = json!("denied");
+        v["actor"] = json!({"type": "agent", "id": "22222222-2222-4222-8222-222222222222"});
+        v["attrs"] = json!({"reason": "agents_paused"});
+        let e = req(v).unwrap().to_event().unwrap();
+        assert_eq!(e.kind, kind::AGENT_REFUSED);
+        assert_eq!(e.outcome, outcome::DENIED);
+    }
+
     #[test]
     fn refuses_what_is_not_allow_listed() {
         for (field, value, why) in [

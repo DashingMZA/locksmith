@@ -273,6 +273,10 @@ export interface Client {
   setEmailAlerts(enabled: boolean): Promise<NotificationChannels>;
   /** Send the caller a test email: `unavailable` when this deployment sends no email. */
   sendTestEmail(): Promise<"queued" | "unavailable">;
+  /** The organization's icon as an image data URL, or null when it has none. */
+  getOrgIcon(): Promise<string | null>;
+  /** Set the icon (owners and admins), or clear it with null. */
+  setOrgIcon(icon: string | null): Promise<string | null>;
 }
 
 /**
@@ -465,5 +469,7 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     getNotificationChannels: () => run(c.GET("/v1/notification-channels")),
     setEmailAlerts: (enabled) => run(c.PUT("/v1/notification-channels", { body: { email: { enabled } } })),
     sendTestEmail: async () => (await run(c.POST("/v1/notification-channels/test"))).state,
+    getOrgIcon: async () => (await run(c.GET("/v1/orgs/current/icon"))).icon,
+    setOrgIcon: async (icon) => (await run(c.PUT("/v1/orgs/current/icon", { body: { icon } }))).icon,
   };
 }

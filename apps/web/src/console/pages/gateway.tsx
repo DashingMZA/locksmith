@@ -84,10 +84,16 @@ function HostList({ say }: { say: Say }) {
     .filter((r) => r.result === "Blocked" && !hosts.some((h) => h.host === r.host && h.names.includes(r.name)))
     .sort((a, b) => b.at - a.at);
 
-  const allow = (host: string, name: string) => {
-    setHosts((hs) => withAllowed(hs, host, name));
-    say(`Allowed ${name} to go to ${host}`);
-  };
+  // The control plane has no endpoint that changes a binding yet: on real data these refuse rather than pretend.
+  const allow = (host: string, name: string) =>
+    write(
+      (r) => r.unsupported("Allowing a host"),
+      () => {
+        setHosts((hs) => withAllowed(hs, host, name));
+        say(`Allowed ${name} to go to ${host}`);
+      },
+      warn,
+    );
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -97,11 +103,16 @@ function HostList({ say }: { say: Say }) {
     setAdding(false);
     setBad(false);
   };
-  const remove = (h: Host) => {
-    setHosts((hs) => hs.filter((x) => x.host !== h.host));
-    setRemoving(null);
-    say(`Removed ${h.host}`);
-  };
+  const remove = (h: Host) =>
+    write(
+      (r) => r.unsupported("Removing a host"),
+      () => {
+        setHosts((hs) => hs.filter((x) => x.host !== h.host));
+        setRemoving(null);
+        say(`Removed ${h.host}`);
+      },
+      warn,
+    );
 
   return (
     <section>
@@ -262,9 +273,14 @@ function HostList({ say }: { say: Say }) {
                 <Icon name="alert" />
               </span>
               <div>
-                <a className="mono strong" href={`#/access/hosts/${encodeURIComponent(a.host)}`}>
-                  {a.host}
-                </a>{" "}
+                {a.host ? (
+                  <a className="mono strong" href={`#/access/hosts/${encodeURIComponent(a.host)}`}>
+                    {a.host}
+                  </a>
+                ) : (
+                  // The ledger records a host only once it matched a binding, so a refused call's host is unknown.
+                  <span className="strong">A host not on the list</span>
+                )}{" "}
                 <Badge variant="secondary" data-by="agent">
                   Blocked
                 </Badge>
@@ -274,15 +290,17 @@ function HostList({ say }: { say: Say }) {
                 </p>
               </div>
               <span className="meta">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  aria-label={`Allow ${a.name} at ${a.host}`}
-                  onClick={() => allow(a.host, a.name)}
-                >
-                  Allow this host
-                </Button>
+                {a.host && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    aria-label={`Allow ${a.name} at ${a.host}`}
+                    onClick={() => allow(a.host, a.name)}
+                  >
+                    Allow this host
+                  </Button>
+                )}
               </span>
             </li>
           ))}
@@ -304,18 +322,28 @@ function HostDetail({ host, say }: { host: string; say: Say }) {
   const free = NAMES.filter((n) => !names.includes(n));
   const choice = free.includes(pick) ? pick : (free[0] ?? "");
   const first = mine.find((r) => r.result === "Blocked")?.name;
-  const allow = (name: string) => {
-    setHosts((hs) => withAllowed(hs, host, name));
-    say(`Allowed ${name} to go to ${host}`);
-  };
-  const dropName = (name: string) => {
-    setHosts((hs) =>
-      hs.flatMap((x) =>
-        x.host !== host ? [x] : x.names.length > 1 ? [{ ...x, names: x.names.filter((n) => n !== name) }] : [],
-      ),
+  const allow = (name: string) =>
+    write(
+      (r) => r.unsupported("Allowing a host"),
+      () => {
+        setHosts((hs) => withAllowed(hs, host, name));
+        say(`Allowed ${name} to go to ${host}`);
+      },
+      warn,
     );
-    say(names.length > 1 ? `${name} can no longer go to ${host}` : `Removed ${host}`);
-  };
+  const dropName = (name: string) =>
+    write(
+      (r) => r.unsupported("Removing a host"),
+      () => {
+        setHosts((hs) =>
+          hs.flatMap((x) =>
+            x.host !== host ? [x] : x.names.length > 1 ? [{ ...x, names: x.names.filter((n) => n !== name) }] : [],
+          ),
+        );
+        say(names.length > 1 ? `${name} can no longer go to ${host}` : `Removed ${host}`);
+      },
+      warn,
+    );
 
   return (
     <section>

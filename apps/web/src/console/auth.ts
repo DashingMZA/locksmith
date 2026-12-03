@@ -104,8 +104,12 @@ export const signOut = () => void current?.signOut();
 
 /** The provider of the last sign-in in this browser (no token): a reload goes back through it. */
 const RESUME_KEY = "locksmith.console.resume";
-/** Set while a reload's trip to the issuer is under way, so a failing issuer session cannot loop. */
+/** Set while a reload's trip to the issuer is under way, so a failing issuer session cannot loop. Holds the time
+ * the trip started (ms), so the callback can tell an issuer session reused from a real sign-in. */
 const RESUMING_KEY = "locksmith.console.resuming";
+/** Clock skew allowed between this browser and the issuer before a resume counts as a reused session. Generous on
+ * purpose: a reload within this window of a real sign-in records one more sign-in, which beats missing one. */
+const RESUME_SKEW_MS = 5 * 60 * 1000;
 const PROVIDERS: readonly Provider[] = ["github", "google", "email"];
 const stored = (s: Storage, k: string): string | null => {
   try {
@@ -160,6 +164,8 @@ export function createAuth(cfg: AuthConfig): AuthService {
       stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
       automaticSilentRenew: true, // refresh-token renewal; no iframe
       loadUserInfo: false,
+      // The library's default protocol-claim filter without `auth_time`, which a reload reads (see `start`).
+      filterProtocolClaims: ["nbf", "jti", "nonce", "acr", "amr", "azp", "at_hash"],
     },
     navigate,
   );
@@ -223,7 +229,7 @@ export function createAuth(cfg: AuthConfig): AuthService {
         // A reload or a new tab of someone who signed in here: back through the same provider, once.
         const last = stored(localStorage, RESUME_KEY) as Provider | null;
         if (last && PROVIDERS.includes(last) && !stored(sessionStorage, RESUMING_KEY)) {
-          store(sessionStorage, RESUMING_KEY, "1");
+          store(sessionStorage, RESUMING_KEY, String(Date.now()));
           await go(last);
           return;
         }
@@ -242,9 +248,15 @@ export function createAuth(cfg: AuthConfig): AuthService {
           return;
         }
         user = u; // held in memory only; the UI stays signed out until the API accepts the sign-in
+        // A reload or new tab comes back through the issuer's existing session. That is the same session, not a new
+        // sign-in, so it is not recorded again: the issuer's `auth_time` says when the person last really signed in.
+        // Only a resume can skip it, and a resume only follows a sign-in the API already accepted.
+        const resumedAt = Number(stored(sessionStorage, RESUMING_KEY)) || 0;
+        const authTime = (u.profile.auth_time ?? 0) * 1000;
+        const reused = resumedAt > 0 && authTime > 0 && authTime < resumedAt - RESUME_SKEW_MS;
         // Records auth.sign_in and creates the user and personal org on first sign-in.
-        const r = await api("/v1/auth/sign-in", u.access_token);
-        if (!r.ok) {
+        const r = reused ? undefined : await api("/v1/auth/sign-in", u.access_token);
+        if (r && !r.ok) {
           forget();
           user = null;
           await mgr.removeUser();

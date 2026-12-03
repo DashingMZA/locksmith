@@ -93,6 +93,14 @@ impl AuthError {
     }
 }
 
+fn refused(r: Refusal) -> AuthError {
+    match r {
+        Refusal::Paused => AuthError::Paused,
+        Refusal::Revoked => AuthError::Revoked,
+        Refusal::Unavailable => AuthError::AccessUnavailable,
+    }
+}
+
 /// The JWKS could not be fetched. Carries nothing else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JwksError;
@@ -304,11 +312,16 @@ impl AgentAuth {
         let Some(access) = &self.access else {
             return Ok(());
         };
-        access.check(jti).await.map_err(|r| match r {
-            Refusal::Paused => AuthError::Paused,
-            Refusal::Revoked => AuthError::Revoked,
-            Refusal::Unavailable => AuthError::AccessUnavailable,
-        })
+        access.check(jti).await.map_err(refused)
+    }
+
+    /// The T8 check for a request by `agent_id`: as [`Self::check_access`], and a request
+    /// refused because the org is paused is recorded in the audit ledger.
+    pub async fn check_request(&self, agent_id: Uuid, jti: Option<Uuid>) -> Result<(), AuthError> {
+        let Some(access) = &self.access else {
+            return Ok(());
+        };
+        access.check_agent(agent_id, jti).await.map_err(refused)
     }
 
     fn lock(&self) -> MutexGuard<'_, KeyState> {
@@ -356,7 +369,7 @@ impl AgentAuth {
             return Err(AuthError::WrongOrg);
         }
         // Paused and revoked are checked before anything else is done for the agent.
-        self.check_access(claims.jti).await?;
+        self.check_request(claims.sub, claims.jti).await?;
         Ok((
             AgentIdentity {
                 agent_id: claims.sub,
@@ -802,5 +815,37 @@ mod tests {
         src.fail.store(false, Ordering::SeqCst);
         src.set(AccessState::default());
         assert!(a.verify(&t).await.is_ok(), "resume restores the same token");
+    }
+
+    /// T8: a token refused because the org is paused is recorded under the token's agent.
+    #[tokio::test]
+    async fn a_paused_refusal_is_recorded_for_the_tokens_agent() {
+        use crate::agent_access::testkit::{StubAccess, StubRefusals};
+        use crate::agent_access::{AccessCheck, AccessState, Refusal};
+
+        let s = signer(1);
+        let src = Arc::new(StubAccess::default());
+        let sink = Arc::new(StubRefusals::default());
+        let a = auth(
+            Arc::new(StubJwks::with(vec![s.jwk().clone()])),
+            JwksSettings::default(),
+        )
+        .with_access(AccessCheck::new(src.clone(), Duration::ZERO).with_refusals(sink.clone()));
+        let agent = a.verify(&token(&s)).await.unwrap().agent_id;
+        src.set(AccessState {
+            paused: true,
+            revoked: Default::default(),
+        });
+        assert_eq!(a.verify(&token(&s)).await, Err(AuthError::Paused));
+        for _ in 0..100 {
+            if !sink.recorded.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(
+            *sink.recorded.lock().unwrap(),
+            vec![(agent, Refusal::Paused)]
+        );
     }
 }

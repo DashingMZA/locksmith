@@ -162,8 +162,13 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
     ),
     (
         33,
+        "workspace icon",
+        include_str!("../migrations/0033_org_icon.sql"),
+    ),
+    (
+        34,
         "notification agent controls",
-        include_str!("../migrations/0033_notification_agent_controls.sql"),
+        include_str!("../migrations/0034_notification_agent_controls.sql"),
     ),
 ];
 

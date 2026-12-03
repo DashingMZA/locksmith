@@ -15,7 +15,9 @@ import {
   type WorkloadForm,
   type WorkloadIdentity,
 } from "@locksmith/control-plane-client";
+import { buildAuditExport } from "./audit-export";
 import * as seed from "./data";
+import { hostsFrom, requestsFrom } from "./pages/gateway-live";
 import { NOW } from "./time";
 
 const secs = (iso: string) => Math.floor(Date.parse(iso) / 1000);
@@ -172,6 +174,18 @@ function toSession(s: AgentSession): seed.Session {
   };
 }
 
+/** Every audit event of the organization, newest first, read page by page. */
+async function allAuditEvents(): Promise<AuditEvent[]> {
+  const out: AuditEvent[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await api!.listAuditEvents({ cursor, limit: 100 });
+    out.push(...page.items);
+    cursor = page.next ?? null;
+  } while (cursor);
+  return out;
+}
+
 /** The changes the console can make through the API, by the names the pages use. */
 export const remote = {
   /** The API gives a new project a copy of the workspace's default environments; learn their ids. */
@@ -242,6 +256,10 @@ export const remote = {
   },
   async renameOrg(name: string) {
     await api!.renameOrg(currentOrg, name);
+  },
+  /** The workspace's icon as an image data URL, or null to remove it (owners and admins). */
+  async setIcon(icon: string | null) {
+    await api!.setOrgIcon(icon);
   },
   /** Deletes the organization the console is showing (the control plane refuses while it holds secrets), then opens the personal one. */
   async deleteOrg() {
@@ -330,6 +348,11 @@ export const remote = {
     const page = await api!.listAuditEvents({ cursor: older, limit: 100 });
     seed.events.push(...page.items.map(toEvent));
     older = page.next ?? null;
+  },
+  /** The whole ledger as an export file (every page, oldest first) with the newest signed checkpoint. */
+  async exportAudit() {
+    const [status, events] = await Promise.all([api!.auditStatus(), allAuditEvents()]);
+    return buildAuditExport(currentOrg, events, status, new Date());
   },
   /** The live agent sessions now, as the gateway last reported them. */
   async sessions(): Promise<seed.Session[]> {
@@ -436,20 +459,35 @@ export async function load(
   own?: { orgs: OrgChoice[]; chosen: OrgChoice },
 ): Promise<void> {
   const api = client;
-  const [org, projects, agents, audit, tools, clients, members, workloads, defaultEnvs, sessions, paused] =
-    await Promise.all([
-      api.getOrg(orgId),
-      api.listProjects(),
-      api.listAgents(),
-      api.listAuditEvents({ limit: 100 }),
-      api.listMcpTools(),
-      api.listMcpClients(),
-      api.listMembers(),
-      api.listWorkloadIdentities(),
-      api.listDefaultEnvironments(),
-      api.listAgentSessions(),
-      api.getAgentPause(),
-    ]);
+  const [
+    org,
+    projects,
+    agents,
+    audit,
+    tools,
+    clients,
+    members,
+    workloads,
+    defaultEnvs,
+    sessions,
+    paused,
+    icon,
+    bindings,
+  ] = await Promise.all([
+    api.getOrg(orgId),
+    api.listProjects(),
+    api.listAgents(),
+    api.listAuditEvents({ limit: 100 }),
+    api.listMcpTools(),
+    api.listMcpClients(),
+    api.listMembers(),
+    api.listWorkloadIdentities(),
+    api.listDefaultEnvironments(),
+    api.listAgentSessions(),
+    api.getAgentPause(),
+    api.getOrgIcon(),
+    api.listBindings(),
+  ]);
   // The inbox is not needed to open the console: a failed read shows an empty bell, and the next poll tries again.
   const notices = await Promise.resolve()
     .then(() => api.listNotifications())
@@ -525,6 +563,9 @@ export async function load(
       own.orgs.map((o) => ({ name: o.name, org: !o.personal, sub: o.personal ? "Personal" : cap(o.role) })),
     );
   } else put(seed.workspaces, [{ name: org.name, org: true, sub: org.region }]);
+  // The workspace on screen carries what the control plane keeps for it beyond its name.
+  const shown = seed.workspaces[own ? chosen : 0];
+  if (shown) Object.assign(shown, { icon: icon ?? undefined, region: org.region });
   // The viewer first: the console reads the first member as "me". The API names nobody, so a member is shown
   // by email, and the viewer by the name in their token. With the dev org header nobody is the viewer.
   const mine = (m: { email?: string | null }) => Boolean(viewer?.email) && m.email === viewer?.email;
@@ -603,12 +644,18 @@ export async function load(
         last: secs(c.last_seen_at),
       })),
   );
-  // No endpoint serves these yet. shortcut: allowed hosts stay empty although GET /v1/bindings exists: a binding
-  // has no secret names or call counts, which the page shows. Upgrade when the page shows bindings as they are.
+  // Allowed hosts are the gateway's bindings, and its request log is the ledger's relay events (the page read so
+  // far). shortcut: the log holds the events loaded with the page (the newest 100), not the whole ledger.
+  const secretName = new Map(seed.secrets.map((x) => [x.id, x.name]));
+  const reqs = requestsFrom(
+    audit.items,
+    (a) => agentName.get(a) ?? a,
+    (x) => secretName.get(x) ?? "A removed secret",
+  );
+  gateway.useReqs.set(reqs);
+  gateway.useHosts.set(hostsFrom(bindings, reqs, NOW));
   platform.useNotices.set((notices ?? { items: [] }).items.map(toNotice));
   platform.useChannels.set([]);
-  gateway.useHosts.set([]);
-  gateway.useReqs.set([]);
   setApi(client);
   pollNotices();
 }

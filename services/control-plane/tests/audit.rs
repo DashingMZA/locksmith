@@ -1736,3 +1736,77 @@ async fn human_events_append_per_kind_in_the_named_org_only() {
         "the event lands only in the org named by the header"
     );
 }
+
+const AGENT_REFUSALS: &str = "/internal/v1/audit/agent-refusals";
+
+/// `POST /internal/v1/audit/agent-refusals` with optional `Authorization` and `X-Locksmith-Org`.
+async fn post_refusal(app: &Router, auth: Option<&str>, org: Option<Uuid>, body: &Value) -> Reply {
+    let mut b = Request::builder()
+        .method("POST")
+        .uri(AGENT_REFUSALS)
+        .header("content-type", "application/json");
+    if let Some(a) = auth {
+        b = b.header("authorization", a);
+    }
+    if let Some(o) = org {
+        b = b.header("x-locksmith-org", o.to_string());
+    }
+    send(app, b.body(Body::from(body.to_string())).unwrap()).await
+}
+
+/// T8: a paused refusal needs the service token, and only the agent and a known reason pass;
+/// anything else is `400` before any database access and never echoed.
+#[tokio::test]
+async fn agent_refusals_need_the_service_token_and_take_ids_and_a_reason_only() {
+    let app = app::build(state(common::unreachable_db(), Some(TOKEN)));
+    let org = Some(Uuid::now_v7());
+    let body = json!({ "agent_id": Uuid::now_v7(), "reason": "agents_paused" });
+    for auth in [None, Some(bearer(WRONG))] {
+        let r = post_refusal(&app, auth.as_deref(), org, &body).await;
+        assert_problem(&r, StatusCode::UNAUTHORIZED, "unauthenticated");
+    }
+    let auth = bearer(TOKEN);
+    for bad in [
+        json!({ "agent_id": Uuid::now_v7(), "reason": CANARY }),
+        json!({ "agent_id": Uuid::now_v7(), "reason": "session_revoked" }),
+        json!({ "agent_id": CANARY, "reason": "agents_paused" }),
+        json!({ "agent_id": Uuid::now_v7(), "reason": "agents_paused", "host": CANARY }),
+        json!({ "reason": "agents_paused" }),
+    ] {
+        let r = post_refusal(&app, Some(&auth), org, &bad).await;
+        assert_problem(&r, StatusCode::BAD_REQUEST, "validation");
+        assert!(!r.raw.contains(CANARY), "{}", r.raw);
+    }
+}
+
+/// T8: each refused request while paused is one `agent.refused` event in the named org's chain,
+/// the agent as actor and target, outcome `denied`, the reason code only.
+#[tokio::test]
+async fn agent_refusals_append_in_the_named_org_only() {
+    let f = Fixture::start().await;
+    let (a, b) = (f.org("a").await, f.org("b").await);
+    let agent = Uuid::now_v7();
+    let body = json!({ "agent_id": agent, "reason": "agents_paused" });
+    for _ in 0..2 {
+        let r = post_refusal(&f.app, Some(&bearer(TOKEN)), Some(a), &body).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    }
+    let rows = f.records(a).await;
+    let refused: Vec<_> = rows.iter().filter(|r| r.kind == "agent.refused").collect();
+    assert_eq!(refused.len(), 2);
+    for row in refused {
+        assert_eq!(row.actor, format!("agent:{agent}"));
+        assert_eq!(
+            row.target.as_deref(),
+            Some(format!("agent:{agent}").as_str())
+        );
+        assert_eq!(row.outcome, "denied");
+        let attrs = row.attrs.as_ref().unwrap().to_json();
+        assert_eq!(attrs, json!({ "reason": { "code": "agents_paused" } }));
+    }
+    assert_intact(&rows);
+    assert!(
+        f.records(b).await.iter().all(|r| r.kind != "agent.refused"),
+        "the event lands only in the org named by the header"
+    );
+}

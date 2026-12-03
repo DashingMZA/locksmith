@@ -216,6 +216,21 @@ describe("console client", () => {
     ]);
   });
 
+  it("reads and sets the organization's icon", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    const f = stub(json({ icon: null }), json({ icon: png }), json({ icon: null }));
+    const c = createClient("org");
+    expect(await c.getOrgIcon()).toBeNull();
+    expect(await c.setOrgIcon(png)).toBe(png);
+    expect(await c.setOrgIcon(null)).toBeNull();
+    expect(f.mock.calls.map((a) => `${(a[1] as RequestInit).method} ${a[0]}`)).toEqual([
+      "GET /v1/orgs/current/icon",
+      "PUT /v1/orgs/current/icon",
+      "PUT /v1/orgs/current/icon",
+    ]);
+    expect(JSON.parse(String((f.mock.calls[1]![1] as RequestInit).body))).toEqual({ icon: png });
+  });
+
   it("reads secret metadata and versions only", async () => {
     const f = stub(json({ items: [{ id: "s1" }] }), json({ id: "s1" }), json({ items: [{ version: 1 }] }));
     const c = createClient("org");
