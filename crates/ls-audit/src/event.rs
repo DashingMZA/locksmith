@@ -161,6 +161,11 @@ pub mod kind {
     pub const AGENTS_PAUSED: Code = Code::new("agents.paused");
     /// A member resumed the org's agents (T8).
     pub const AGENTS_RESUMED: Code = Code::new("agents.resumed");
+    /// An owner changed the org's notification rules or turned email alerts on or off (N1).
+    pub const NOTIFICATION_RULES_CHANGED: Code = Code::new("notification.rules_changed");
+    /// A notification could not be delivered after its retries (N1 decision 7): `channel` and a
+    /// static `reason` only, never the address or the provider's answer.
+    pub const NOTIFICATION_DELIVERY_FAILED: Code = Code::new("notification.delivery_failed");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -205,6 +210,8 @@ pub mod kind {
         SESSION_REVOKED,
         AGENTS_PAUSED,
         AGENTS_RESUMED,
+        NOTIFICATION_RULES_CHANGED,
+        NOTIFICATION_DELIVERY_FAILED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
@@ -286,6 +293,8 @@ pub mod attr {
     pub const SESSION_ID: Code = Code::new("session_id");
     /// How many live sessions a revoke-all ended (T8).
     pub const SESSIONS_REVOKED: Code = Code::new("sessions_revoked");
+    /// A notification channel (`inbox`, `email`, `slack`) (N1).
+    pub const CHANNEL: Code = Code::new("channel");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -318,6 +327,7 @@ pub mod attr {
         ROLE,
         SESSION_ID,
         SESSIONS_REVOKED,
+        CHANNEL,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.

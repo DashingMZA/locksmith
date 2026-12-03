@@ -91,6 +91,16 @@
       "project": [
         "src/**/*.ts"
       ]
+    },
+    "packages/emails": {
+      "entry": [
+        "scripts/logo.tsx",
+        "src/**/*.test.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "scripts/**/*.tsx"
+      ]
     }
   },
   "ignoreIssues": {

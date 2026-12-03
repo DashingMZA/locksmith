@@ -74,6 +74,29 @@ test("load replaces the sample rows with the control plane's and drops what it c
       { id: "ss2", agent_id: "a1", agent_name: "ci", kind: "mcp", slug: "agent", started_at: at, last_seen_at: at },
     ],
     getAgentPause: async () => true,
+    listNotifications: async () => ({
+      unread_count: 1,
+      items: [
+        {
+          id: "n1",
+          kind: "agents.paused",
+          title: "All agents are paused",
+          body: "ada@real.example paused every agent in this workspace.",
+          level: "urgent",
+          product: "Agent Gateway",
+          payload: {
+            kind: "agents.paused",
+            actor: null,
+            object_name: null,
+            count: null,
+            occurred_at: at,
+            link: "/access/agents",
+          },
+          created_at: at,
+          read_at: null,
+        },
+      ],
+    }),
     listInvites: async () => [],
     listMcpClients: async () => [
       {
@@ -157,7 +180,20 @@ test("load replaces the sample rows with the control plane's and drops what it c
   expect(toolList.some((t) => t.layer === "local")).toBe(true);
   // A revoked client is not listed; an app the console does not know reads "Other".
   expect(clientList).toMatchObject([{ id: "c1", app: "Cursor", as: "dana" }]);
-  expect([notices, hosts]).toEqual([[], []]);
+  // The inbox comes from the API, in its words, with the console route to open.
+  expect(notices).toEqual([
+    {
+      id: "n1",
+      at: 1793491200,
+      read: false,
+      title: "All agents are paused",
+      body: "ada@real.example paused every agent in this workspace.",
+      product: "Agent Gateway",
+      level: "urgent",
+      href: "#/access/agents",
+    },
+  ]);
+  expect(hosts).toEqual([]);
 });
 
 test("write calls the API with the API's ids and changes the page only when the call succeeded", async () => {
