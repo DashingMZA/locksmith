@@ -1,9 +1,9 @@
-import { expect, open, reload, signIn, stamp, test } from "./fixtures";
+import { expect, open, reload, signIn, stamp, test, USERS } from "./fixtures";
 
 test("sign in lands on the personal workspace, read from the API", async ({ page, calls }) => {
   await signIn(page);
   await expect(page.getByText("Your home")).toBeVisible();
-  await expect(page.getByText("alice@locksmith.test")).toBeVisible();
+  await expect(page.getByText(USERS.alice.email)).toBeVisible();
   // The console read the real organization, not sample data.
   expect(calls).toContain("200 GET /v1/orgs");
   expect(calls).toContain("200 GET /v1/projects");

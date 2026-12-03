@@ -3,7 +3,15 @@
 # service and Keycloak from compose, plus the Rust control plane (:8080) and the NestJS API (:3100) started here.
 # The dev server routes each /v1 call to its owner by apps/api/route-table.json. Dev-only values from .env.example.
 # Usage: scripts/e2e-web.sh [playwright args...]   (`just e2e-web`)
+#        scripts/e2e-web.sh --prepare              (`just e2e-web-prepare`: fetch and build everything, run nothing)
+# After one --prepare (or one run) online, a run needs no network: each compose image is rebuilt only when its own
+# inputs change (a hash of them is the image's dev.locksmith.inputs label), and every download is cached.
 set -euo pipefail
+prepare=0
+if [ "${1:-}" = "--prepare" ]; then
+  prepare=1
+  shift
+fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 logs="$root/target/e2e-web"
@@ -16,8 +24,30 @@ if [ -z "${CREW_EXTRA_CA:-}" ]; then
   : >"$logs/no-extra-ca.pem"
   export CREW_EXTRA_CA="$logs/no-extra-ca.pem"
 fi
-# --build: a core image left from an older checkout would lack routes this tree serves.
-"${compose[@]}" up -d --build --wait postgres openbao core keycloak mailpit
+
+# A hash of the files an image is built from (tracked and untracked, as they are on disk now).
+inputs_hash() {
+  git ls-files -z -c -o --exclude-standard -- "$@" | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -c1-16
+}
+export CORE_INPUTS_HASH KEYCLOAK_INPUTS_HASH
+CORE_INPUTS_HASH="$(inputs_hash Cargo.toml Cargo.lock rust-toolchain.toml crates services tests/e2e docs/schemas)"
+KEYCLOAK_INPUTS_HASH="$(inputs_hash infra/compose/keycloak package-lock.json ':(glob)**/package.json' apps/keycloak-theme design-system)"
+# Rebuild an image only when its inputs changed since it was built: a core image left from an older checkout would
+# lack routes this tree serves, and an unchanged one needs no rebuild (and no network).
+stale=()
+for svc in core keycloak; do
+  want="CORE_INPUTS_HASH"
+  [ "$svc" = keycloak ] && want="KEYCLOAK_INPUTS_HASH"
+  # Image names from infra/compose/compose.yaml.
+  have="$(docker image inspect -f '{{index .Config.Labels "dev.locksmith.inputs"}}' "locksmith-dev/$svc" 2>/dev/null || true)"
+  [ "$have" = "${!want}" ] || stale+=("$svc")
+done
+if [ ${#stale[@]} -gt 0 ]; then
+  echo "e2e-web: building ${stale[*]} (inputs changed)" >&2
+  "${compose[@]}" build "${stale[@]}"
+fi
+# The other images are pulled only when missing, so an offline run uses the ones already here.
+"${compose[@]}" up -d --wait --pull missing postgres openbao core keycloak mailpit
 
 set -a
 # shellcheck disable=SC1091
@@ -38,6 +68,16 @@ wait_for() { # url name log
 }
 
 cargo build -q -p ls-control-plane --bin locksmith-api
+# The console imports the built design system and API client (turbo replays its cache when nothing changed).
+npx turbo run build --filter=@locksmith/web^... --output-logs=errors-only >"$logs/build.log" 2>&1 || {
+  tail -n 40 "$logs/build.log" >&2
+  exit 1
+}
+if [ "$prepare" = 1 ]; then
+  (cd apps/web && npx playwright install chromium)
+  echo "e2e-web: ready; runs need no network until an image's inputs or a dependency change" >&2
+  exit 0
+fi
 LOCKSMITH_BIND=127.0.0.1:8080 LOCKSMITH_MCP_RESOURCE_URL=http://127.0.0.1:8080/mcp \
   target/debug/locksmith-api >"$logs/control-plane.log" 2>&1 &
 pids+=($!)

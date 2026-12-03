@@ -1,8 +1,13 @@
 import { expect, test as base, type Page } from "@playwright/test";
+import { workerEmail, WORKER_PASSWORD } from "./workers";
 
-// Seeded, verified realm users (infra/compose/keycloak/locksmith-realm.json). Dev-only passwords, not secrets.
+/**
+ * The people tests sign in as. `alice` is this worker's own verified person (worker 0 is the realm's alice, the
+ * others are made by global-setup.ts), so parallel tests never share a workspace. Bob is the realm's unverified
+ * person (infra/compose/keycloak/locksmith-realm.json). Dev-only passwords, not secrets.
+ */
 export const USERS = {
-  alice: { email: "alice@locksmith.test", password: "alice-dev-only" },
+  alice: { email: workerEmail(Number(process.env.TEST_PARALLEL_INDEX ?? 0)), password: WORKER_PASSWORD },
   bob: { email: "bob@locksmith.test", password: "bob-dev-only" },
 } as const;
 
