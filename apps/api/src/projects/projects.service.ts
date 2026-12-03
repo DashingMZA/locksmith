@@ -3,6 +3,7 @@ import { sql } from "kysely";
 import { ProblemException } from "../platform/problem.js";
 import { type Page, paged } from "../platform/paging.js";
 import { validateName } from "../orgs/orgs.service.js";
+import { ProjectAccess } from "../tenant/project-access.js";
 import { TenantService, type Tx } from "../tenant/tenant.service.js";
 import type { DefaultEnvironment, Environment, EnvironmentPatch, Patch, Project } from "./projects.schemas.js";
 import { validateDescription, validatePatch } from "./validate.js";
@@ -40,10 +41,17 @@ const MAX_DEFAULT_ENVIRONMENTS = 20;
 const PROJECT_COLS = ["id", "name", "description", "created_at", "updated_at"] as const;
 const ENV_COLS = ["id", "project_id", "name", "description", "production", "created_at", "updated_at"] as const;
 
-/** Projects and their environments, in the request's tenant transaction (row-level security scopes every query). */
+/**
+ * Projects and their environments, in the request's tenant transaction (row-level security scopes every query).
+ * Each project route asks `ProjectAccess` first: reading needs `viewer`, changing the project or its environments
+ * needs `admin`. In the open build everyone in the workspace is a project admin.
+ */
 @Injectable()
 export class ProjectsService {
-  constructor(@Inject(TenantService) private readonly tenant: TenantService) {}
+  constructor(
+    @Inject(TenantService) private readonly tenant: TenantService,
+    @Inject(ProjectAccess) private readonly access: ProjectAccess,
+  ) {}
 
   private get tx(): Tx {
     return this.tenant.tx();
@@ -64,17 +72,22 @@ export class ProjectsService {
       .insertInto("environments")
       .values(envs.map((e) => ({ org_id: row.org_id, project_id: row.id, name: e.name, production: e.production })))
       .execute();
+    await this.access.created(row.id);
     return toProject(row);
   }
 
   async getProject(id: string): Promise<Project> {
+    await this.access.require(id, "viewer");
     const row = await this.tx.selectFrom("projects").select(PROJECT_COLS).where("id", "=", id).executeTakeFirst();
     if (!row) throw new ProblemException("not-found");
     return toProject(row);
   }
 
   async listProjects(page: Page) {
+    const visible = await this.access.visible();
+    if (visible?.length === 0) return paged([], page);
     let q = this.tx.selectFrom("projects").select(PROJECT_COLS);
+    if (visible) q = q.where("id", "in", visible);
     if (page.after) q = q.where("id", ">", page.after);
     const rows = await q
       .orderBy("id")
@@ -85,6 +98,7 @@ export class ProjectsService {
 
   async patchProject(id: string, patch: Patch): Promise<Project> {
     validatePatch(patch);
+    await this.access.require(id, "admin");
     const row = await this.tx
       .updateTable("projects")
       .set({
@@ -104,6 +118,7 @@ export class ProjectsService {
    * RESTRICT-deleted): the filter maps the foreign-key error, and the transaction keeps everything as it was.
    */
   async deleteProject(id: string): Promise<void> {
+    await this.access.require(id, "admin");
     await this.tx.deleteFrom("environments").where("project_id", "=", id).execute();
     const res = await this.tx.deleteFrom("projects").where("id", "=", id).executeTakeFirst();
     if (res.numDeletedRows === 0n) throw new ProblemException("not-found");
@@ -158,6 +173,7 @@ export class ProjectsService {
   ): Promise<Environment> {
     validateName(name);
     validateDescription(description);
+    await this.access.require(projectId, "admin");
     await this.requireProject(projectId);
     const row = await this.tx
       .insertInto("environments")
@@ -168,6 +184,7 @@ export class ProjectsService {
   }
 
   async getEnvironment(projectId: string, id: string): Promise<Environment> {
+    await this.access.require(projectId, "viewer");
     const row = await this.tx
       .selectFrom("environments")
       .select(ENV_COLS)
@@ -179,6 +196,7 @@ export class ProjectsService {
   }
 
   async listEnvironments(projectId: string, page: Page) {
+    await this.access.require(projectId, "viewer");
     await this.requireProject(projectId);
     let q = this.tx.selectFrom("environments").select(ENV_COLS).where("project_id", "=", projectId);
     if (page.after) q = q.where("id", ">", page.after);
@@ -195,6 +213,7 @@ export class ProjectsService {
       if (patch.name != null) validateName(patch.name);
       if (patch.description != null) validateDescription(patch.description);
     }
+    await this.access.require(projectId, "admin");
     const row = await this.tx
       .updateTable("environments")
       .set({
@@ -212,6 +231,7 @@ export class ProjectsService {
   }
 
   async deleteEnvironment(projectId: string, id: string): Promise<void> {
+    await this.access.require(projectId, "admin");
     const res = await this.tx
       .deleteFrom("environments")
       .where("id", "=", id)

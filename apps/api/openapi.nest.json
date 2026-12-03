@@ -1567,6 +1567,72 @@
         }
       }
     },
+    "/v1/orgs/current/project-roles": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "additionalProperties": false,
+                  "properties": {
+                    "everywhere": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "admin",
+                            "developer",
+                            "viewer"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "projects": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "project_id": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "enum": [
+                              "admin",
+                              "developer",
+                              "viewer"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "project_id",
+                          "role"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "everywhere",
+                    "projects"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {},
+          "503": {}
+        }
+      }
+    },
     "/v1/orgs/{org_id}": {
       "delete": {
         "parameters": [

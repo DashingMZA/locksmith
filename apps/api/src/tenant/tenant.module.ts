@@ -1,13 +1,14 @@
 import { Global, Module } from "@nestjs/common";
 import { APP_INTERCEPTOR } from "@nestjs/core";
 import { ClsModule } from "nestjs-cls";
+import { ProjectAccess } from "./project-access.js";
 import { TenantInterceptor } from "./tenant.interceptor.js";
 import { TenantService } from "./tenant.service.js";
 
 @Global()
 @Module({
   imports: [ClsModule.forRoot({ global: true, middleware: { mount: true } })],
-  providers: [TenantService, { provide: APP_INTERCEPTOR, useClass: TenantInterceptor }],
-  exports: [TenantService],
+  providers: [TenantService, ProjectAccess, { provide: APP_INTERCEPTOR, useClass: TenantInterceptor }],
+  exports: [TenantService, ProjectAccess],
 })
 export class TenantModule {}

@@ -110,6 +110,10 @@
       "exports",
       "types"
     ],
+    "apps/api/src/tenant/project-access.ts": [
+      "exports",
+      "types"
+    ],
     "apps/web/src/console/data.ts": [
       "exports",
       "types"

@@ -57,7 +57,14 @@ export interface AdminAuditEvent {
     | "agents.resumed"
     | "secret.version_created"
     | "notification.rules_changed"
-    | "notification.delivery_failed";
+    | "notification.delivery_failed"
+    | "group.created"
+    | "group.changed"
+    | "group.deleted"
+    | "group.member_added"
+    | "group.member_removed"
+    | "project_role.set"
+    | "project_role.removed";
   orgId: string;
   /** Defaults to `ok`; a refused workload exchange is `denied`. */
   outcome?: "ok" | "denied" | "error";

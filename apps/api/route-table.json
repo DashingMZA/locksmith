@@ -203,6 +203,11 @@
     },
     {
       "method": "GET",
+      "path": "/v1/orgs/current/project-roles",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
       "path": "/v1/orgs/current/icon",
       "owner": "nest"
     },

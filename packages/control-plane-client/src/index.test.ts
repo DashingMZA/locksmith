@@ -41,6 +41,25 @@ describe("console client", () => {
     expect(headers(f)["x-locksmith-org"]).toBeUndefined();
   });
 
+  it("sends a request to a route it has no method for, with the same headers and errors", async () => {
+    const f = stub(
+      json({ id: "g1" }, 201),
+      new Response(null, { status: 204 }),
+      json({ type: "urn:locksmith:problem:forbidden", title: "Forbidden", status: 403 }, 403),
+    );
+    const c = createClient("o2", "http://x", () => "tok");
+    expect(await c.send("POST", "/v1/groups", { name: "Platform" })).toEqual({ id: "g1" });
+    const init = f.mock.calls[0]![1] as RequestInit;
+    expect(f.mock.calls[0]![0]).toBe("http://x/v1/groups");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(JSON.stringify({ name: "Platform" }));
+    expect(init.headers).toMatchObject({ authorization: "Bearer tok", "x-locksmith-org": "o2" });
+    expect(await c.send("DELETE", "/v1/groups/g1")).toBeUndefined();
+    const err = await c.send("GET", "/v1/groups").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(403);
+  });
+
   it("lists the caller's orgs and the bound org's members", async () => {
     const org = { id: "o1", name: "Personal", personal: true, role: "owner" };
     const member = { user_id: "u1", email: "a@acme.test", role: "member", created_at: "2026-01-01T00:00:00.000Z" };

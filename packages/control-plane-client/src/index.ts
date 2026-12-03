@@ -34,6 +34,8 @@ export type Environment = components["schemas"]["Environment"];
 export type NewEnvironment = components["schemas"]["NewEnvironment"];
 export type EnvironmentPatch = components["schemas"]["EnvironmentPatch"];
 /** One environment a new project starts with (the workspace's "Default environments"). */
+export type ProjectRoles = Json<paths["/v1/orgs/current/project-roles"]["get"]["responses"][200]>;
+export type ProjectRole = ProjectRoles["projects"][number]["role"];
 export type DefaultEnvironment = Json<
   paths["/v1/orgs/current/default-environments"]["get"]["responses"][200]
 >["items"][number];
@@ -197,6 +199,15 @@ export interface Client {
   deleteOrg(orgId: string): Promise<void>;
   /** The orgs the signed-in person belongs to. With the dev org header: that org alone, as owner. */
   listOrgs(): Promise<OrgMembership[]>;
+  /**
+   * A request to a route this client has no typed method for: the routes a paid build adds (`apps/api/src/paid.ts`),
+   * which the open contract does not describe. Same token, org header and error type as every other method.
+   */
+  send<T = unknown>(
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    path: `/v1/${string}`,
+    body?: unknown,
+  ): Promise<T>;
   /** Members of the bound org. */
   listMembers(): Promise<Member[]>;
   /** Owners and admins only; the last owner cannot be demoted (409). */
@@ -218,6 +229,8 @@ export interface Client {
   updateEnvironment(projectId: string, envId: string, body: EnvironmentPatch): Promise<Environment>;
   deleteEnvironment(projectId: string, envId: string): Promise<void>;
   /** The environments a new project starts with, in order. Existing projects keep theirs when it changes. */
+  /** The caller's own project roles: one role on every project, and roles on single projects. */
+  projectRoles(): Promise<ProjectRoles>;
   listDefaultEnvironments(): Promise<DefaultEnvironment[]>;
   /** Replaces that list (owners and admins). */
   setDefaultEnvironments(items: { name: string; production?: boolean }[]): Promise<DefaultEnvironment[]>;
@@ -356,6 +369,14 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
       run(c.PATCH("/v1/orgs/{org_id}", { params: { path: { org_id } }, body: { name }, headers: inOrg(org_id) })),
     deleteOrg: (org_id) => run(c.DELETE("/v1/orgs/{org_id}", { params: { path: { org_id } }, headers: inOrg(org_id) })),
     listOrgs: () => all((cursor) => run(c.GET("/v1/orgs", { params: { query: q(cursor) } }))),
+    send: <T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: `/v1/${string}`, body?: unknown) => {
+      // The paths are not in the generated types, so call openapi-fetch untyped; its middleware still applies.
+      const call = c[method] as unknown as (
+        p: string,
+        init: { body?: unknown },
+      ) => Promise<{ data?: T; error?: unknown; response: Response }>;
+      return run<T>(call(path, body === undefined ? {} : { body }));
+    },
     listMembers: () => all((cursor) => run(c.GET("/v1/orgs/current/members", { params: { query: q(cursor) } }))),
     setMemberRole: (user_id, role) =>
       run(c.PATCH("/v1/orgs/current/members/{user_id}", { params: { path: { user_id } }, body: { role } })),
@@ -389,6 +410,7 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
           params: { path: { project_id, environment_id } },
         }),
       ),
+    projectRoles: () => run(c.GET("/v1/orgs/current/project-roles")),
     listDefaultEnvironments: async () => (await run(c.GET("/v1/orgs/current/default-environments"))).items,
     setDefaultEnvironments: async (items) =>
       (await run(c.PUT("/v1/orgs/current/default-environments", { body: { items } }))).items,

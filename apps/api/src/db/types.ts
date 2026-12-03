@@ -201,6 +201,23 @@ export interface GatewayBindings {
   updated_at: Generated<Timestamp>;
 }
 
+export interface GroupMembers {
+  created_at: Generated<Timestamp>;
+  group_id: string;
+  id: Generated<string>;
+  org_id: string;
+  user_id: string;
+}
+
+export interface Groups {
+  created_at: Generated<Timestamp>;
+  description: Generated<string>;
+  id: Generated<string>;
+  name: string;
+  org_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface Invites {
   accepted_at: Timestamp | null;
   created_at: Generated<Timestamp>;
@@ -349,6 +366,17 @@ export interface Orgs {
   updated_at: Generated<Timestamp>;
 }
 
+export interface ProjectMembers {
+  created_at: Generated<Timestamp>;
+  group_id: string | null;
+  id: Generated<string>;
+  org_id: string;
+  project_id: string;
+  role: string;
+  updated_at: Generated<Timestamp>;
+  user_id: string | null;
+}
+
 export interface Projects {
   created_at: Generated<Timestamp>;
   description: Generated<string>;
@@ -424,6 +452,8 @@ export interface DB {
   environments: Environments;
   gateway_audit: GatewayAudit;
   gateway_bindings: GatewayBindings;
+  group_members: GroupMembers;
+  groups: Groups;
   invites: Invites;
   mcp_clients: McpClients;
   mcp_tool_settings: McpToolSettings;
@@ -438,6 +468,7 @@ export interface DB {
   oauth_providers: OauthProviders;
   oauth_token_material: OauthTokenMaterial;
   orgs: Orgs;
+  project_members: ProjectMembers;
   projects: Projects;
   secret_versions: SecretVersions;
   secrets: Secrets;

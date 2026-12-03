@@ -3,6 +3,7 @@ import type { CoreClient } from "@locksmith/core-client";
 import { AUDIT_SINK, type AuditSink, DEV_AUTH_ACTOR } from "../audit/audit-sink.js";
 import { CORE_CLIENT } from "../core/core.tokens.js";
 import { ProblemException } from "../platform/problem.js";
+import { ProjectAccess } from "../tenant/project-access.js";
 import { TenantService, type Tx } from "../tenant/tenant.service.js";
 import type { SecretVersionList } from "./secrets.schemas.js";
 import type { NewSealedVersion, SealKey } from "./sealed.schemas.js";
@@ -63,6 +64,7 @@ export class SealedService {
     @Inject(TenantService) private readonly tenant: TenantService,
     @Inject(CORE_CLIENT) private readonly core: Pick<CoreClient, "provisionSealKey">,
     @Inject(AUDIT_SINK) private readonly audit: AuditSink,
+    @Inject(ProjectAccess) private readonly access: ProjectAccess,
   ) {}
 
   private get tx(): Tx {
@@ -80,6 +82,8 @@ export class SealedService {
 
   /** The environment's active seal key, made by the core on first use. */
   async sealKey(projectId: string, environmentId: string): Promise<SealKey> {
+    // Only someone who may write a value needs the key to seal one (project role `developer`).
+    await this.access.require(projectId, "developer");
     const env = await this.tx
       .selectFrom("environments")
       .select("id")
@@ -149,6 +153,7 @@ export class SealedService {
     if (!wrapKey) throw new ProblemException("validation", "`wrapped_dek` is not an HPKE-sealed data key");
     if (!UUID.test(input.key_id) || !wrapKey.equals(uuidBytes(input.key_id)))
       throw new ProblemException("validation", "`wrapped_dek` was not sealed to `key_id`");
+    await this.access.require(projectId, "developer");
 
     const secret = await this.tx
       .selectFrom("secrets")

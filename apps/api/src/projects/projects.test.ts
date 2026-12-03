@@ -17,6 +17,9 @@ import { ClsService } from "nestjs-cls";
 import { TenantService } from "../tenant/tenant.service.js";
 import { ProjectsModule } from "./projects.module.js";
 import { ProjectsService } from "./projects.service.js";
+import { type ProjectRole, ProjectAccess } from "../tenant/project-access.js";
+import { SecretsModule } from "../secrets/secrets.module.js";
+import { CORE_CLIENT } from "../core/core.tokens.js";
 
 // Task 6.3: the projects and environments paths against a real Postgres as the app role (row-level security applies).
 // Mirrors the `projects` and `environments` scenarios of `tests/api-contract`.
@@ -31,9 +34,10 @@ let adminUrl: string;
 @Module({
   providers: [
     { provide: KYSELY, useFactory: () => db },
-    { provide: AUDIT_SINK, useValue: { append: async () => {} } },
+    { provide: AUDIT_SINK, useValue: { append: async () => {}, appendAdmin: async () => {} } },
+    { provide: CORE_CLIENT, useValue: {} },
   ],
-  exports: [KYSELY, AUDIT_SINK],
+  exports: [KYSELY, AUDIT_SINK, CORE_CLIENT],
 })
 class TestDbModule {}
 
@@ -41,7 +45,7 @@ async function appWith(devAuth: string | undefined): Promise<INestApplication> {
   if (devAuth === undefined) delete process.env["LOCKSMITH_DEV_AUTH"];
   else process.env["LOCKSMITH_DEV_AUTH"] = devAuth;
   @Module({
-    imports: [TestDbModule, TenantModule, OrgsModule, ProjectsModule],
+    imports: [TestDbModule, TenantModule, OrgsModule, ProjectsModule, SecretsModule],
     providers: [{ provide: APP_FILTER, useClass: ProblemFilter }],
   })
   class M {}
@@ -394,6 +398,67 @@ describe("default environments", () => {
       expect(await as(who, (svc) => svc.setDefaultEnvironments(items))).toEqual(items);
     }
     await admin.end();
+    await app.close();
+  });
+});
+
+// The project access seam: the open build makes everyone a project admin; a paid source (groups and project roles)
+// narrows that. Here a stand-in source gives the dev-header caller whatever `reach` says.
+describe("project access seam", () => {
+  it("hides projects the caller may not open (404) and refuses a role that is too low (403)", async () => {
+    const { app, http, a } = await twoOrgs();
+    const id = async (name: string) =>
+      (await http.post("/v1/projects").set(DEV_ORG, a).send({ name }).expect(201)).body.id as string;
+    const [seen, hidden] = [await id("seen"), await id("hidden")];
+    const env = (await http.get(`/v1/projects/${seen}/environments`).set(DEV_ORG, a).expect(200)).body.items[0].id;
+    const secrets = `/v1/projects/${seen}/environments/${env}/secrets`;
+    const kept = (await http.post(secrets).set(DEV_ORG, a).send({ name: "KEPT" }).expect(201)).body.id as string;
+
+    // The open build: every member is a project admin everywhere.
+    const open = await http.get("/v1/orgs/current/project-roles").set(DEV_ORG, a).expect(200);
+    expect(open.body).toEqual({ everywhere: "admin", projects: [] });
+
+    let role: ProjectRole = "viewer";
+    const created: string[] = [];
+    app.get(ProjectAccess, { strict: false }).use({
+      scope: async () => ({ everywhere: undefined, projects: new Map([[seen, role]]) }),
+      created: async (_tx, _caller, projectId) => {
+        created.push(projectId);
+      },
+    });
+
+    const mine = await http.get("/v1/orgs/current/project-roles").set(DEV_ORG, a).expect(200);
+    expect(mine.body).toEqual({ everywhere: null, projects: [{ project_id: seen, role: "viewer" }] });
+    const list = await http.get("/v1/projects").set(DEV_ORG, a).expect(200);
+    expect(list.body.items.map((p: { id: string }) => p.id)).toEqual([seen]);
+    await http.get(`/v1/projects/${hidden}`).set(DEV_ORG, a).expect(404);
+    await http.get(`/v1/projects/${hidden}/environments`).set(DEV_ORG, a).expect(404);
+    await http.delete(`/v1/projects/${hidden}`).set(DEV_ORG, a).expect(404);
+
+    // A viewer reads names, and changes nothing.
+    await http.get(`/v1/projects/${seen}`).set(DEV_ORG, a).expect(200);
+    await http.get(secrets).set(DEV_ORG, a).expect(200);
+    await http.get(`${secrets}/${kept}/versions`).set(DEV_ORG, a).expect(200);
+    const refused = await http.post(secrets).set(DEV_ORG, a).send({ name: "NEW" }).expect(403);
+    expect(refused.body).toMatchObject({ type: "urn:locksmith:problem:forbidden", status: 403 });
+    await http.get(`/v1/projects/${seen}/environments/${env}/seal-key`).set(DEV_ORG, a).expect(403);
+    await http.patch(`/v1/projects/${seen}`).set(DEV_ORG, a).send({ description: "x" }).expect(403);
+
+    // A developer adds and changes secrets, but does not delete them or change the project.
+    role = "developer";
+    await http.post(secrets).set(DEV_ORG, a).send({ name: "NEW" }).expect(201);
+    await http.patch(`${secrets}/${kept}`).set(DEV_ORG, a).send({ description: "d" }).expect(200);
+    await http.delete(`${secrets}/${kept}`).set(DEV_ORG, a).expect(403);
+    await http.post(`/v1/projects/${seen}/environments`).set(DEV_ORG, a).send({ name: "qa" }).expect(403);
+
+    // An admin manages the project.
+    role = "admin";
+    await http.delete(`${secrets}/${kept}`).set(DEV_ORG, a).expect(204);
+    await http.patch(`/v1/projects/${seen}`).set(DEV_ORG, a).send({ description: "x" }).expect(200);
+
+    // The source hears about a new project in the creating request.
+    const made = await id("made");
+    expect(created).toEqual([made]);
     await app.close();
   });
 });

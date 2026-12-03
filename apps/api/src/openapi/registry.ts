@@ -23,6 +23,7 @@ import {
   Patch,
   Project,
   ProjectParams,
+  ProjectRoles,
 } from "../projects/projects.schemas.js";
 import { AuditEventSchema, AuditStatusSchema } from "../audit/audit.schemas.js";
 import {
@@ -158,6 +159,15 @@ routes.push(
     path: "/v1/orgs/current/default-environments",
     body: NewDefaultEnvironments,
     responses: { 200: DefaultEnvironments, ...E(400, 401, 403, 503) },
+  }),
+);
+
+// The caller's own project roles (groups and project roles seam): Nest-only (NC-1).
+routes.push(
+  defineRoute({
+    method: "GET",
+    path: "/v1/orgs/current/project-roles",
+    responses: { 200: ProjectRoles, ...E(401, 403, 503) },
   }),
 );
 

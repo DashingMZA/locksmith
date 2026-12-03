@@ -172,6 +172,18 @@ pub mod kind {
     /// A notification could not be delivered after its retries (N1 decision 7): `channel` and a
     /// static `reason` only, never the address or the provider's answer.
     pub const NOTIFICATION_DELIVERY_FAILED: Code = Code::new("notification.delivery_failed");
+    /// An owner or admin created, renamed or deleted a group (Team: groups and project roles). Targets the org
+    /// and records `group_id`; never the group's name.
+    pub const GROUP_CREATED: Code = Code::new("group.created");
+    pub const GROUP_CHANGED: Code = Code::new("group.changed");
+    pub const GROUP_DELETED: Code = Code::new("group.deleted");
+    /// A member was added to or removed from a group: `group_id` and `member_id`.
+    pub const GROUP_MEMBER_ADDED: Code = Code::new("group.member_added");
+    pub const GROUP_MEMBER_REMOVED: Code = Code::new("group.member_removed");
+    /// A member or a group was given a role on a project, or lost it: `project_id`, `member_id` or
+    /// `group_id`, and `role` (`admin`, `developer`, `viewer`).
+    pub const PROJECT_ROLE_SET: Code = Code::new("project_role.set");
+    pub const PROJECT_ROLE_REMOVED: Code = Code::new("project_role.removed");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -220,6 +232,13 @@ pub mod kind {
         AGENT_REFUSED,
         NOTIFICATION_RULES_CHANGED,
         NOTIFICATION_DELIVERY_FAILED,
+        GROUP_CREATED,
+        GROUP_CHANGED,
+        GROUP_DELETED,
+        GROUP_MEMBER_ADDED,
+        GROUP_MEMBER_REMOVED,
+        PROJECT_ROLE_SET,
+        PROJECT_ROLE_REMOVED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
@@ -303,6 +322,10 @@ pub mod attr {
     pub const SESSIONS_REVOKED: Code = Code::new("sessions_revoked");
     /// A notification channel (`inbox`, `email`, `slack`) (N1).
     pub const CHANNEL: Code = Code::new("channel");
+    /// A group of an org's members (Team).
+    pub const GROUP_ID: Code = Code::new("group_id");
+    /// A project, for events about access to it (project roles).
+    pub const PROJECT_ID: Code = Code::new("project_id");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -336,6 +359,8 @@ pub mod attr {
         SESSION_ID,
         SESSIONS_REVOKED,
         CHANNEL,
+        GROUP_ID,
+        PROJECT_ID,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
