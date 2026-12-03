@@ -18,7 +18,15 @@ const NEST_ONLY_ICON =
   "Nest-only (workspace icon): the Rust service has no icon route to compare; covered by apps/api org-actions.test.ts";
 const NEST_ONLY_PROJECT_ROLES =
   "Nest-only (project roles seam): the Rust service has no such route to compare; covered by apps/api projects.test.ts";
+const NEST_ONLY_BINDINGS =
+  "Nest-only (GW-1, GW-2): the Rust service has no gateway-bindings route to compare; covered by apps/api gateway-bindings.test.ts";
 export const EXCLUDED: Record<string, string> = {
+  "GET /v1/gateway-bindings": NEST_ONLY_BINDINGS,
+  "POST /v1/gateway-bindings": NEST_ONLY_BINDINGS,
+  "PUT /v1/gateway-bindings/{binding_id}": NEST_ONLY_BINDINGS,
+  "DELETE /v1/gateway-bindings/{binding_id}": NEST_ONLY_BINDINGS,
+  "GET /internal/v1/gateway/org-bindings": NEST_ONLY_BINDINGS,
+  "POST /internal/v1/gateway/org-bindings/pin": NEST_ONLY_BINDINGS,
   "GET /v1/orgs/current/project-roles": NEST_ONLY_PROJECT_ROLES,
   "GET /v1/orgs/current/icon": NEST_ONLY_ICON,
   "PUT /v1/orgs/current/icon": NEST_ONLY_ICON,

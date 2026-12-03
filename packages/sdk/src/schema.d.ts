@@ -1057,6 +1057,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/gateway/org-bindings/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        agent_id: string;
+                        header: string;
+                        origin: string;
+                        secret_id: string;
+                        template: string;
+                    };
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            header: string;
+                            origin: string;
+                            secret_id: string;
+                            template: string;
+                        };
+                    };
+                };
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agent-sessions": {
         parameters: {
             query?: never;
@@ -1259,6 +1332,9 @@ export interface paths {
                                 /** @enum {string} */
                                 kind: "http" | "git" | "aws" | "mcp";
                                 name: string;
+                                pinned_by: string | null;
+                                /** @enum {string} */
+                                source: "manual" | "catalog" | "first_use";
                                 spec: {
                                     [key: string]: unknown;
                                 };
@@ -1364,6 +1440,9 @@ export interface paths {
                             /** @enum {string} */
                             kind: "http" | "git" | "aws" | "mcp";
                             name: string;
+                            pinned_by: string | null;
+                            /** @enum {string} */
+                            source: "manual" | "catalog" | "first_use";
                             spec: {
                                 [key: string]: unknown;
                             };
@@ -1448,6 +1527,9 @@ export interface paths {
                             /** @enum {string} */
                             kind: "http" | "git" | "aws" | "mcp";
                             name: string;
+                            pinned_by: string | null;
+                            /** @enum {string} */
+                            source: "manual" | "catalog" | "first_use";
                             spec: {
                                 [key: string]: unknown;
                             };
