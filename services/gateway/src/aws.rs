@@ -325,7 +325,7 @@ pub async fn handle(relay: Arc<Relay>, headers: HeaderMap, body: Bytes) -> Respo
         Ok(a) => a,
         Err(e) => {
             tracing::info!(reason = e.as_str(), "aws: agent token refused");
-            return error(StatusCode::UNAUTHORIZED, "unauthenticated", &request_id);
+            return crate::relay::auth_refused(e, &request_id);
         }
     };
     let req: CredentialsRequest = if body.iter().all(u8::is_ascii_whitespace) {

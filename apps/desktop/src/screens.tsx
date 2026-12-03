@@ -1692,6 +1692,176 @@ export function OrgAudit(_: ScreenProps) {
   );
 }
 
+/** Agent session errors in words: a server without the sessions routes says so plainly. */
+const sessionsErr = (e: unknown) =>
+  e instanceof ApiError && e.status === 404 ? "This control plane does not serve agent sessions yet." : cpErr(e);
+
+const SESSIONS_POLL_MS = 5000;
+
+/**
+ * The org's live agent sessions (T8): what each agent is using right now, revoke one or all,
+ * and pause every agent of the org. A revoked or paused agent is refused by the gateway within
+ * 10 seconds. Ids, names, labels and times only.
+ */
+export function AgentSessions(_: ScreenProps) {
+  const client = api.agentsClient();
+  const [sessions, setSessions] = useState<api.AgentSession[] | null>(null);
+  const [paused, setPaused] = useState<boolean | null>(null);
+  const [err, setErr] = useState("");
+  const [asking, setAsking] = useState<"revoke-all" | "pause" | null>(null);
+
+  const load = useCallback(async () => {
+    if (!client) return;
+    try {
+      const [list, p] = await Promise.all([client.listAgentSessions(), client.getAgentPause()]);
+      setSessions(list);
+      setPaused(p);
+    } catch (e) {
+      setErr(sessionsErr(e));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), SESSIONS_POLL_MS);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const run = async (f: () => Promise<unknown>) => {
+    setErr("");
+    try {
+      await f();
+    } catch (e) {
+      setErr(sessionsErr(e));
+    }
+    await load();
+  };
+
+  return (
+    <section aria-label="Agent sessions">
+      <PageHeader
+        title="Agent sessions"
+        lede="What your org's agents are using through the gateway right now. Revoking a session or pausing agents takes effect within 10 seconds."
+      />
+      {err && <Alert>{err}</Alert>}
+      {!client ? (
+        <NoClient what="agent sessions" />
+      ) : (
+        <>
+          {paused !== null && (
+            <Card className="mb-4" role="region" aria-label="Agent pause">
+              <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                <p data-testid="pause-state">
+                  {paused
+                    ? "Agents are paused: the gateway refuses every agent of this org, new ones included."
+                    : "Agents are active."}
+                </p>
+                {paused ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void run(() => client.setAgentPause(false))}
+                  >
+                    Resume agents
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="text-(--destructive-text)"
+                    onClick={() => setAsking("pause")}
+                  >
+                    Pause agents
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          )}
+          {!sessions ? (
+            <Loading what="agent sessions" />
+          ) : sessions.length === 0 ? (
+            <Empty title="No agent is using the gateway right now." />
+          ) : (
+            <>
+              <div className={ROW}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-(--destructive-text)"
+                  onClick={() => setAsking("revoke-all")}
+                >
+                  Revoke all
+                </Button>
+              </div>
+              <Table>
+                <TableCaption className="sr-only">Live agent sessions</TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Agent</TableHead>
+                    <TableHead>Kind</TableHead>
+                    <TableHead>Using</TableHead>
+                    <TableHead>Started</TableHead>
+                    <TableHead>Last seen</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {sessions.map((x) => (
+                    <TableRow key={x.id}>
+                      <TableCell className="font-semibold">{x.agent_name}</TableCell>
+                      <TableCell>{x.kind}</TableCell>
+                      <TableCell className="font-mono text-xs">{x.slug}</TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">{x.started_at}</TableCell>
+                      <TableCell className="font-mono text-xs whitespace-nowrap">{x.last_seen_at}</TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-(--destructive-text)"
+                          aria-label={`Revoke ${x.agent_name} ${x.kind} session`}
+                          onClick={() => void run(() => client.revokeAgentSession(x.id))}
+                        >
+                          Revoke
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </>
+          )}
+          <ConfirmDialog
+            open={asking === "revoke-all"}
+            danger
+            title={`Revoke ${plural(sessions?.length ?? 0, "live session")}?`}
+            confirmLabel="Revoke all"
+            onClose={() => setAsking(null)}
+            onConfirm={() => void run(() => client.revokeAllAgentSessions())}
+          >
+            Each agent loses its current token within 10 seconds. Agents keep their grants, so one that signs in again
+            opens a new session.
+          </ConfirmDialog>
+          <ConfirmDialog
+            open={asking === "pause"}
+            danger
+            title="Pause every agent?"
+            confirmLabel="Pause agents"
+            onClose={() => setAsking(null)}
+            onConfirm={() => void run(() => client.setAgentPause(true))}
+          >
+            Within 10 seconds every agent in this org is refused, including new ones and live database sessions, until
+            you resume. Unlocking and exporting your own secrets is not affected.
+          </ConfirmDialog>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** Control-plane counts for the Overview, best effort: a failed count shows "n/a", never an error. */
 function useCpCounts() {
   const [c, setC] = useState<{ projects?: number; agents?: number } | null>(null);

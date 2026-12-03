@@ -283,6 +283,16 @@ struct ErrorBody {
     request_id: String,
 }
 
+/// The answer to a refused agent token. A paused org is a `403 agents_paused`, so the agent (and
+/// `smith doctor`) can say why every call fails until an admin resumes agents; every other
+/// refusal, a revoked session included, is the usual `401 unauthenticated` with no reason.
+pub(crate) fn auth_refused(e: crate::auth::AuthError, request_id: &str) -> Response {
+    match e {
+        crate::auth::AuthError::Paused => error(StatusCode::FORBIDDEN, "agents_paused", request_id),
+        _ => error(StatusCode::UNAUTHORIZED, "unauthenticated", request_id),
+    }
+}
+
 pub(crate) fn error(status: StatusCode, slug: &'static str, request_id: &str) -> Response {
     let mut r = (
         status,
@@ -487,7 +497,7 @@ pub async fn handle(relay: Arc<Relay>, headers: HeaderMap, body: Bytes) -> Respo
                 // A short-lived credential has no token id: only a pause stops it (T8).
                 if let Err(e) = relay.auth.check_access(None).await {
                     tracing::info!(reason = e.as_str(), "relay credential refused");
-                    return error(StatusCode::UNAUTHORIZED, "unauthenticated", &request_id);
+                    return auth_refused(e, &request_id);
                 }
                 let agent = crate::auth::AgentIdentity {
                     agent_id: s.agent_id,
@@ -513,7 +523,7 @@ pub async fn handle(relay: Arc<Relay>, headers: HeaderMap, body: Bytes) -> Respo
         Ok(a) => a,
         Err(e) => {
             tracing::info!(reason = e.as_str(), "agent token refused");
-            return error(StatusCode::UNAUTHORIZED, "unauthenticated", &request_id);
+            return auth_refused(e, &request_id);
         }
     };
     handle_as(relay, agent, request_id, body).await
@@ -1775,6 +1785,30 @@ mod tests {
             5,
             "one upstream call each"
         );
+    }
+
+    /// T8: a paused org is the one refusal that names its reason (`403 agents_paused`, for
+    /// `smith doctor`); a revoked session and every other token failure stay a bare `401`.
+    #[tokio::test]
+    async fn paused_is_named_and_other_refusals_are_not() {
+        use crate::auth::AuthError;
+        let body = |r: Response| async move {
+            let status = r.status();
+            let b = axum::body::to_bytes(r.into_body(), 4096).await.unwrap();
+            (status, String::from_utf8(b.to_vec()).unwrap())
+        };
+        let (status, text) = body(auth_refused(AuthError::Paused, "r")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(text.contains("\"agents_paused\""));
+        for e in [
+            AuthError::Revoked,
+            AuthError::AccessUnavailable,
+            AuthError::Expired,
+        ] {
+            let (status, text) = body(auth_refused(e, "r")).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+            assert!(text.contains("\"unauthenticated\""), "{text}");
+        }
     }
 
     /// Spec "Caller authentication" / "Expired or forged token": `401`, no fetch, unwrap or

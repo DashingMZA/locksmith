@@ -299,9 +299,15 @@ pub fn error_slug(body: &[u8]) -> String {
     if ok { slug } else { "unknown".to_owned() }
 }
 
+/// The gateway's answer while an admin has paused every agent of the org (T8).
+pub const AGENTS_PAUSED: &str = "agents_paused";
+
 fn http_fail(status: reqwest::StatusCode, body: &[u8], what: &str) -> Error {
     let hint = match status.as_u16() {
         401 => " (token or enrollment secret not accepted)",
+        403 if error_slug(body) == AGENTS_PAUSED => {
+            " (an admin paused this organization's agents; ask them to resume agents)"
+        }
         403 => " (not granted)",
         _ => "",
     };
@@ -395,6 +401,24 @@ pub fn grants(st: &State) -> Result<Value> {
     let red = st.redactor();
     serde_json::from_str(&redact_str(&red, &out.to_string()))
         .map_err(|_| fail("grants failed: unexpected response from the gateway"))
+}
+
+/// What the gateway says to this agent's token, for `smith doctor`: the HTTP status of
+/// `GET /v1/grants` and its error slug (empty on success). Never a body or a token.
+pub fn gateway_access(st: &State) -> Result<(u16, String)> {
+    let resp = client()?
+        .get(format!("{}/v1/grants", st.gateway_url))
+        .bearer_auth(st.token.expose_secret())
+        .send()
+        .map_err(|e| transport(&e))?;
+    let status = resp.status();
+    let body = read_body(resp)?;
+    let slug = if status.is_success() {
+        String::new()
+    } else {
+        error_slug(&body)
+    };
+    Ok((status.as_u16(), slug))
 }
 
 /// Redact `s` with `r`, lossily as UTF-8.

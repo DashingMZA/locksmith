@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import * as api from "./api";
+import { ApiError } from "@locksmith/control-plane-client";
 
 vi.mock("./api");
 const m = vi.mocked(api);
@@ -914,4 +915,60 @@ test("bindings: AWS rows show role, region, vend, max duration and allowed actio
     "Region: us-east-1 · Vend credentials: no · Max duration: 1800s · Allowed actions: s3:GetObject, sts:GetCallerIdentity",
   );
   expect(container.textContent).not.toMatch(/SECRET-ID-VALUE|EXT-VALUE|SAK-VALUE|TOKEN-VALUE/);
+});
+
+test("agent sessions: lists live sessions, revokes one, revokes all and pauses after a confirm, resumes", async () => {
+  const s = (id: string, agent: string, kind: string) => ({
+    id,
+    agent_id: `a-${agent}`,
+    agent_name: agent,
+    kind,
+    slug: "stripe",
+    started_at: "2026-01-01T00:00:00Z",
+    last_seen_at: "2026-01-01T00:05:00Z",
+  });
+  let paused = false;
+  const client = {
+    listAgentSessions: vi.fn().mockResolvedValue([s("s1", "ci-deploy", "http"), s("s2", "claude-laptop", "pg")]),
+    getAgentPause: vi.fn().mockImplementation(async () => paused),
+    revokeAgentSession: vi.fn().mockResolvedValue(undefined),
+    revokeAllAgentSessions: vi.fn().mockResolvedValue(2),
+    setAgentPause: vi.fn().mockImplementation(async (p: boolean) => (paused = p)),
+  };
+  m.agentsClient.mockReturnValue(client as never);
+  render(<App />);
+  await nav("Agent sessions");
+  expect(await screen.findByText("ci-deploy")).toBeInTheDocument();
+  expect(screen.getByTestId("pause-state")).toHaveTextContent("Agents are active.");
+
+  await userEvent.click(screen.getByRole("button", { name: "Revoke ci-deploy http session" }));
+  expect(client.revokeAgentSession).toHaveBeenCalledWith("s1");
+
+  await userEvent.click(screen.getByRole("button", { name: "Revoke all" }));
+  const revokeAll = await screen.findByRole("alertdialog");
+  expect(revokeAll).toHaveTextContent("Revoke 2 live sessions?");
+  expect(client.revokeAllAgentSessions).not.toHaveBeenCalled();
+  await userEvent.click(within(revokeAll).getByRole("button", { name: "Revoke all" }));
+  expect(client.revokeAllAgentSessions).toHaveBeenCalledTimes(1);
+
+  await userEvent.click(screen.getByRole("button", { name: "Pause agents" }));
+  const pause = await screen.findByRole("alertdialog");
+  await userEvent.click(within(pause).getByRole("button", { name: "Pause agents" }));
+  expect(client.setAgentPause).toHaveBeenLastCalledWith(true);
+  await waitFor(() => expect(screen.getByTestId("pause-state")).toHaveTextContent("Agents are paused"));
+
+  await userEvent.click(screen.getByRole("button", { name: "Resume agents" }));
+  expect(client.setAgentPause).toHaveBeenLastCalledWith(false);
+  await waitFor(() => expect(screen.getByTestId("pause-state")).toHaveTextContent("Agents are active."));
+});
+
+test("agent sessions: a control plane without the sessions routes says so", async () => {
+  const client = {
+    listAgentSessions: vi.fn().mockRejectedValue(new ApiError(404, "not found")),
+    getAgentPause: vi.fn().mockResolvedValue(false),
+  };
+  m.agentsClient.mockReturnValue(client as never);
+  render(<App />);
+  await nav("Agent sessions");
+  expect(await screen.findByText("This control plane does not serve agent sessions yet.")).toBeInTheDocument();
 });

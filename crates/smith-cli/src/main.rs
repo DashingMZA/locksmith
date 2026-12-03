@@ -20,6 +20,7 @@ mod doctor_m6;
 mod doctor_m6_db;
 mod doctor_m7;
 mod doctor_mcp;
+mod doctor_t8;
 mod doctor_workload;
 mod dotenv;
 mod git_cmd;

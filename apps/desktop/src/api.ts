@@ -38,6 +38,7 @@ export { type WorkloadIdentity, type WorkloadPreset } from "@locksmith/control-p
 export {
   type Agent,
   type AgentGrant,
+  type AgentSession,
   type AuditEvent as OrgAuditEvent,
   type AuditStatus,
   type BindingSummary,
