@@ -5,7 +5,7 @@ The look every Locksmith email shares, built on [react-email](https://react.emai
 
 | File | What it holds |
 |---|---|
-| `src/brand.ts` | `Layout` (logo, card, footer), `Eyebrow`, `Title`, `Paragraph`, `Heading`, `Action`, `linkStyle`, the colour tokens, `LOGO_IMAGES` |
+| `src/brand.ts` | `Layout` (logo, card, footer); text: `Eyebrow`, `Title`, `Paragraph`, `Heading`, `linkStyle`, `MoreLink`; structure: `Stats` (number tiles), `Callout` (a toned box), `SectionHeader` (title, count, hairline), `List` (dot, tag, title link, second line), `Details` (label and value rows), `Badge`; `Action` (the primary button); the colour tokens; `LOGO_IMAGES` |
 | `src/logo.ts` | The logo as PNGs (light and dark, 3x), generated: `npm run logo -w @locksmith/emails` draws the kit's `<Wordmark size={18} mark="left" />` with Chromium |
 
 How it behaves in a mail client:

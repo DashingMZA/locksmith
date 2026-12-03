@@ -42,3 +42,51 @@ describe("brand", () => {
     for (const img of LOGO_IMAGES) expect(Buffer.from(img.content, "base64").subarray(1, 4).toString()).toBe("PNG");
   });
 });
+
+describe("structured parts", () => {
+  it("render stats, callouts, lists, details and badges, and escape what they are given", async () => {
+    const { Stats, Callout, SectionHeader, List, Details, MoreLink } = await import("./brand.js");
+    const html = await render(
+      h(
+        Layout,
+        { preview: "p", footer: "f" },
+        h(Stats, {
+          items: [
+            { value: 2, label: "Decisions", tone: "warning" },
+            { value: 0, label: "Stalled" },
+          ],
+        }),
+        h(Callout, { tone: "urgent", title: "A hub job failed" }, "work: <b>502</b>"),
+        h(SectionHeader, { count: 3 }, "Since the last summary"),
+        h(List, {
+          items: [
+            {
+              title: "<i>A</i>",
+              href: "https://hub.example/a",
+              meta: "moved",
+              tone: "good",
+              badge: { text: "Reply", tone: "brand" },
+            },
+            { title: "B" },
+          ],
+        }),
+        h(Details, { rows: [["When", "Thu"]] }),
+        h(MoreLink, { href: "https://hub.example/" }, "4 more"),
+      ),
+    );
+    for (const s of [
+      "Decisions",
+      "A hub job failed",
+      "Since the last summary",
+      'href="https://hub.example/a"',
+      "Reply",
+      "When",
+      "4 more",
+    ])
+      expect(html).toContain(s);
+    expect(html).toContain("&lt;i&gt;A&lt;/i&gt;");
+    expect(html).toContain("work: &lt;b&gt;502&lt;/b&gt;");
+    expect(html).toContain(brand.light.destructiveWeak);
+    expect(html).toMatch(/\.ls-weak-urgent \{ background-color: rgba\(240,124,108,0\.1\) !important; \}/);
+  });
+});

@@ -1,4 +1,14 @@
-import { Action, Eyebrow, Layout, LOGO_IMAGES, Paragraph, Title, render, type InlineImage } from "@locksmith/emails";
+import {
+  Action,
+  Details,
+  Eyebrow,
+  Layout,
+  LOGO_IMAGES,
+  Paragraph,
+  Title,
+  render,
+  type InlineImage,
+} from "@locksmith/emails";
 import { createElement as h } from "react";
 import { describe } from "./describe.js";
 import type { NotificationPayload } from "./notifications.schemas.js";
@@ -29,6 +39,13 @@ export async function renderNotificationEmail(
   const d = describe(p);
   const href = consoleLink(opts.consoleUrl, p.link);
   const when = new Date(p.occurred_at).toUTCString();
+  const by = p.actor ? (p.actor.type === "service" ? "Locksmith" : p.actor.name) : null;
+  const rows: [string, string][] = [
+    ["Workspace", opts.workspace],
+    ...(by ? [["By", by] as [string, string]] : []),
+    ...(p.object_name ? [[p.kind === "honey.triggered" ? "Secret" : "Agent", p.object_name] as [string, string]] : []),
+    ["When", when],
+  ];
   const urgent = d.level === "urgent";
   const subject = `${urgent ? "Action needed: " : ""}${d.title}`.replace(/\s+/g, " ").slice(0, 200);
   const footer =
@@ -40,7 +57,7 @@ export async function renderNotificationEmail(
     h(Eyebrow, { tone: urgent ? "urgent" : d.level === "action" ? "warning" : "brand" }, d.product),
     h(Title, null, d.title),
     h(Paragraph, null, d.body),
-    h(Paragraph, { muted: true, style: { fontSize: 12, lineHeight: "18px" } }, when),
+    h(Details, { rows }),
     href ? h(Action, { href }, "Open in Locksmith") : null,
   );
   const text = [
