@@ -8,6 +8,8 @@ import {
   type AgentSession,
   type AuditEvent,
   type Client,
+  type GatewayBindingUpdate,
+  type NewGatewayBinding,
   type Notification,
   type NotificationChannels,
   type NotificationRule,
@@ -255,6 +257,16 @@ export const remote = {
   async revokeClient(clientId: string) {
     await api!.revokeMcpClient(clientId);
   },
+  /** A new gateway binding (owners and admins); returns it as stored. */
+  async createBinding(body: NewGatewayBinding) {
+    return api!.createGatewayBinding(body);
+  },
+  async replaceBinding(id: string, body: GatewayBindingUpdate) {
+    return api!.replaceGatewayBinding(id, body);
+  },
+  async deleteBinding(id: string) {
+    await api!.deleteGatewayBinding(id);
+  },
   /** Creates a team organization owned by the signed-in person, and opens it. */
   async createOrg(name: string) {
     rememberOrg((await api!.createOrg(name)).id);
@@ -496,6 +508,10 @@ export async function load(
     api.listBindings(),
     api.projectRoles(),
   ]);
+  // Gateway bindings (GW-1) are not needed to open the console either: an API without them shows none.
+  const gatewayBindings = await Promise.resolve()
+    .then(() => api.listGatewayBindings())
+    .catch(() => []);
   // The inbox is not needed to open the console: a failed read shows an empty bell, and the next poll tries again.
   const notices = await Promise.resolve()
     .then(() => api.listNotifications())
@@ -634,7 +650,12 @@ export async function load(
   }
 
   // The stores copy ./data when their modules are first evaluated, so they are imported only now.
-  const [platform, gateway] = await Promise.all([import("./pages/platform-store"), import("./pages/gateway-data")]);
+  const [platform, gateway, bindingStore] = await Promise.all([
+    import("./pages/platform-store"),
+    import("./pages/gateway-data"),
+    import("./pages/bindings-data"),
+  ]);
+  bindingStore.useBindings.set(gatewayBindings.map((b) => ({ id: b.id, kind: b.kind, name: b.name, spec: b.spec })));
   // The API reports each tool's switch; what kind of tool it is comes from the console's own catalog. The local
   // layer runs in the desktop app and is not in the API, so its catalog rows stay.
   platform.useTools.set((catalog) => [
