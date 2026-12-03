@@ -27,6 +27,7 @@ mod mcp_tools;
 pub mod mcp_upstream;
 pub mod org_app;
 pub mod pg;
+pub mod pin;
 pub mod relay;
 pub mod short_lived;
 pub mod ssm_env;

@@ -43,6 +43,9 @@ pub struct Shared {
     pub mcp_stateless: bool,
     pub aws: AwsOptions,
     pub upkeep: UpkeepMode,
+    /// Pin a granted secret with no binding on its first `https` relay (GW-2): the shared
+    /// gateway only, where bindings are org data in the control plane.
+    pub first_use_pins: bool,
 }
 
 /// One org's router and what it runs in the background.
@@ -103,6 +106,7 @@ pub async fn build(bindings: Bindings, shared: &Shared) -> OrgApp {
     ));
     let tool_settings = Arc::new(SettingsCache::new(control_plane.clone(), MAX_CACHE_TTL));
     let clients = Arc::new(ClientsCache::new(control_plane.clone(), MAX_CACHE_TTL));
+    let pinner: Arc<dyn crate::pin::BindingPinner> = control_plane.clone();
     let audit = Arc::new(HttpAudit::new(control_plane));
     let mcp = McpEndpoint::new(auth.clone(), &shared.mcp_allowed_hosts)
         .with_settings_source(tool_settings)
@@ -111,20 +115,22 @@ pub async fn build(bindings: Bindings, shared: &Shared) -> OrgApp {
     let tool_policy: Arc<dyn ls_mcp_server::upstream::ToolPolicy> = Arc::new(
         crate::mcp_upstream::policy::StaticToolPolicy::new(&bindings.mcp_upstreams),
     );
-    let relay = Arc::new(
-        Relay::new(
-            auth,
-            grants,
-            bindings,
-            decryptor,
-            Arc::new(SystemResolver),
-            audit,
-            RelayOptions::default(),
-        )
-        // Short-lived credentials of a revoked agent are refused on `/v1` too.
-        .with_revoked_agents(clients)
-        .with_aws(shared.aws.clone()),
-    );
+    let mut relay = Relay::new(
+        auth,
+        grants,
+        bindings,
+        decryptor,
+        Arc::new(SystemResolver),
+        audit,
+        RelayOptions::default(),
+    )
+    // Short-lived credentials of a revoked agent are refused on `/v1` too.
+    .with_revoked_agents(clients)
+    .with_aws(shared.aws.clone());
+    if shared.first_use_pins {
+        relay = relay.with_pinner(pinner);
+    }
+    let relay = Arc::new(relay);
     let mut router = app::build(
         AppState::new(shared.readiness.clone())
             .with_relay(relay.clone())
