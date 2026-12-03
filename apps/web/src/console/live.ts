@@ -478,15 +478,41 @@ async function refreshNotices(): Promise<void> {
 
 /** How often an open console reads the inbox. Each read also delivers what email is due. */
 const NOTICE_POLL_MS = 30_000;
+/** A console nobody has touched for this long stops reading on timers, so the API (and its database) can sleep. */
+export const POLL_IDLE_MS = 10 * 60_000;
+let lastInput = Date.now();
+let watchingInput = false;
+
+/**
+ * True when a timer may read from the API: the page is visible and someone used it in the last {@link POLL_IDLE_MS}.
+ * A console left open in a background tab, or on a screen nobody is at, reads nothing, so the database can pause.
+ */
+export function pollingAllowed(now = Date.now()): boolean {
+  if (typeof document === "undefined") return false;
+  if (!watchingInput) {
+    watchingInput = true;
+    const seen = () => {
+      lastInput = Date.now();
+    };
+    for (const e of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+      document.addEventListener(e, seen, { passive: true, capture: true });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") seen();
+    });
+  }
+  return document.visibilityState === "visible" && now - lastInput < POLL_IDLE_MS;
+}
+
 let polling: ReturnType<typeof setInterval> | undefined;
 /**
- * Reads the inbox every 30 seconds while the page is visible, and at once when it comes back into view. A console
- * left in a background tab reads nothing, so the API (and its database) can sleep.
+ * Reads the inbox every 30 seconds while {@link pollingAllowed}, and at once when the page comes back into view.
  */
 function pollNotices(): void {
   if (polling || typeof document === "undefined") return;
+  pollingAllowed(); // starts watching for input
   polling = setInterval(() => {
-    if (document.visibilityState === "visible") void refreshNotices();
+    if (pollingAllowed()) void refreshNotices();
   }, NOTICE_POLL_MS);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void refreshNotices();

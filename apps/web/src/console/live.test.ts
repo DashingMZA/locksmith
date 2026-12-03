@@ -2,7 +2,16 @@ import { expect, test, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { Client } from "@locksmith/control-plane-client";
 import * as seed from "./data";
-import { chooseOrg, hasOlderEvents, load, rememberOrg, startWorkspace, write } from "./live";
+import {
+  chooseOrg,
+  hasOlderEvents,
+  load,
+  pollingAllowed,
+  POLL_IDLE_MS,
+  rememberOrg,
+  startWorkspace,
+  write,
+} from "./live";
 
 // The WebAssembly sealer is exercised in packages/seal; here it is a stand-in that shows what it was given.
 vi.mock("@locksmith/seal", () => ({
@@ -823,4 +832,17 @@ test("adding a secret seals the value in the browser; a failed seal leaves no em
   ]);
   expect(got.at(-1)).toBe(5);
   vi.unstubAllEnvs();
+});
+
+test("timers read only while the page is visible and someone used it lately, so the database can pause", () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const start = Date.now();
+  document.dispatchEvent(new Event("keydown"));
+  pollingAllowed(); // starts watching
+  document.dispatchEvent(new Event("keydown"));
+  expect(pollingAllowed(start + 1_000)).toBe(true);
+  expect(pollingAllowed(Date.now() + POLL_IDLE_MS + 1)).toBe(false);
+  visibility.mockReturnValue("hidden");
+  expect(pollingAllowed(start + 1_000)).toBe(false);
+  visibility.mockRestore();
 });

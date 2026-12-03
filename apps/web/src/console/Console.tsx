@@ -30,7 +30,7 @@ import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn, type IconName } from
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
-import { hasOlderEvents, isLive, send, startWorkspace, switchOrg, warmSeal, write } from "./live";
+import { hasOlderEvents, isLive, pollingAllowed, send, startWorkspace, switchOrg, warmSeal, write } from "./live";
 import { paid } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
@@ -614,12 +614,14 @@ export function Console() {
       },
       warn,
     );
-  // Connected, the Sessions page reads the live sessions again every 15 seconds while it is open.
+  // Connected, the Sessions page reads the live sessions again every 15 seconds while it is open, visible and in use
+  // (pollingAllowed), so a tab left open does not keep the database awake.
   const onSessions = product === "access" && tab === "sessions";
   useEffect(() => {
     if (!seed.live.on || !onSessions) return;
     const t = setInterval(
       () =>
+        pollingAllowed() &&
         write(
           (r) => r.sessions(),
           (now) =>
