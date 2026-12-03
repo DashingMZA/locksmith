@@ -3,9 +3,6 @@ use std::sync::Arc;
 
 use std::time::Duration;
 
-use ls_control_plane::db::{self, Database, DbReadiness, PROBE_INTERVAL, PoolSettings};
-use ls_control_plane::readiness::{Readiness, ReadyFlag};
-use ls_control_plane::telemetry;
 use ls_envelope::{AwsCredentials, AwsKms, BaoToken, OpenBaoTransit, WrapKeyId};
 use ls_gateway::agent_access::{AccessCheck, HEARTBEAT};
 use ls_gateway::app::{self, AppState};
@@ -23,6 +20,8 @@ use ls_gateway::pg::{Connector, PgListener, PgListenerOptions, PgRelayUpstream, 
 use ls_gateway::relay::{Relay, RelayOptions};
 use ls_gateway::ttl::MAX_CACHE_TTL;
 use ls_gateway::upkeep::Upkeep;
+use ls_service::readiness::{Readiness, ReadyFlag};
+use ls_service::telemetry;
 use secrecy::ExposeSecret;
 use tracing_subscriber::EnvFilter;
 
@@ -65,27 +64,9 @@ async fn main() -> ExitCode {
         Err(_) => return ExitCode::FAILURE,
     };
 
-    // The gateway never migrates and reads nothing from the database: the control plane owns
-    // the schema, and material, grants and audit all go through its internal API. With
-    // `DATABASE_URL` set the gateway is ready while Postgres answers; without it (Lambda) it is
-    // ready while it serves.
-    let (readiness, database): (Arc<dyn Readiness>, _) = match &config.database_url {
-        Some(url) => {
-            let Ok(options) = db::connect_options(url) else {
-                tracing::error!(
-                    "environment variable {} has an invalid value",
-                    config::ENV_DATABASE_URL
-                );
-                return ExitCode::FAILURE;
-            };
-            let database = Database::connect_lazy(options, PoolSettings::default());
-            let readiness = Arc::new(DbReadiness::new());
-            readiness.set_migrated();
-            let probe = database.spawn_readiness_probe(readiness.clone(), PROBE_INTERVAL);
-            (readiness, Some((database, probe)))
-        }
-        None => (Arc::new(ReadyFlag::new(true)), None),
-    };
+    // The gateway has no database (AR-3): material, grants, audit and sessions all go through the
+    // control plane's internal API. It is ready while it serves.
+    let readiness: Arc<dyn Readiness> = Arc::new(ReadyFlag::new(true));
 
     // Decrypt path (S3 design decision 3): only the gateway's KMS credentials may decrypt.
     // Unwrap accepts any version of the configured key name, so the version here is only nominal.
@@ -329,10 +310,6 @@ async fn main() -> ExitCode {
     }
     if let Some(t) = pg_task {
         t.abort();
-    }
-    if let Some((database, probe)) = database {
-        probe.abort();
-        database.close().await;
     }
     let _ = tokio::task::spawn_blocking(move || telemetry.shutdown()).await;
     match served {

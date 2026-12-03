@@ -476,7 +476,7 @@ pub async fn handle(relay: Arc<Relay>, headers: HeaderMap, body: Bytes) -> Respo
     let request_id = Uuid::new_v4().to_string();
     let short_lived = headers
         .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| ls_control_plane::auth::bearer(v.as_bytes()))
+        .and_then(|v| ls_service::auth::bearer(v.as_bytes()))
         .and_then(|t| std::str::from_utf8(t).ok())
         .filter(|t| t.starts_with(crate::short_lived::PREFIX))
         .map(|t| {
@@ -966,11 +966,11 @@ mod tests {
     use axum::http::Request;
     use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
     use http_body_util::BodyExt;
-    use ls_control_plane::agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
+    use ls_agent_token::{AUDIENCE, AgentClaims, AgentTokenSigner};
     use ls_control_plane::auth::ServiceToken;
     use ls_control_plane::db::{Database, PoolSettings, sql};
-    use ls_control_plane::readiness::ReadyFlag;
     use ls_envelope::{BaoToken, OpenBaoTransit};
+    use ls_service::readiness::ReadyFlag;
     use secrecy::SecretString;
     use std::sync::Mutex;
     use tower::ServiceExt;

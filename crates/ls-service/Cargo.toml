@@ -1,0 +1,27 @@
+[package]
+name = "ls-service"
+description = "Shared service plumbing for the Locksmith Rust services: telemetry, readiness and bearer helpers."
+edition.workspace = true
+version.workspace = true
+# Moved from the control plane (AGPL), so it keeps that licence.
+license = "AGPL-3.0-only"
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = "0.8.9"
+tracing = { workspace = true }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing-log = "0.2.0"
+opentelemetry = "0.33.1"
+opentelemetry_sdk = "0.33.1"
+tracing-opentelemetry = "0.34.0"
+opentelemetry-appender-tracing = "0.33.1"
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "logs"] }
+# The process-wide rustls provider installed before the OTLP client is built (see `init`).
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+
+[dev-dependencies]
+opentelemetry_sdk = { version = "0.33.1", features = ["testing"] }

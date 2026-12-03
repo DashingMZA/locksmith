@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::StatusCode;
-use ls_control_plane::readiness::ReadyFlag;
 use ls_mcp_server::upstream::{
     CatalogueEntry, PolicyError, ToolDecision, ToolQuery, valid_tool_name,
 };
+use ls_service::readiness::ReadyFlag;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
     PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool,

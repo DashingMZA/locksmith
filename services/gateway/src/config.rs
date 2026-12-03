@@ -14,7 +14,6 @@ use url::Url;
 use uuid::Uuid;
 
 pub const ENV_BIND: &str = "LOCKSMITH_GATEWAY_BIND";
-pub const ENV_DATABASE_URL: &str = "DATABASE_URL";
 pub const ENV_OTLP_ENDPOINT: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
 pub const ENV_CONTROL_PLANE_URL: &str = "LOCKSMITH_CONTROL_PLANE_URL";
 pub const ENV_SERVICE_TOKEN: &str = "LOCKSMITH_GATEWAY_SERVICE_TOKEN";
@@ -109,12 +108,9 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
-/// Gateway settings. No `Debug`/`Clone`: it holds tokens and a database URL with a password.
+/// Gateway settings. No `Debug`/`Clone`: it holds tokens.
 pub struct Config {
     pub bind: SocketAddr,
-    /// Only for the readiness probe. Unset, the gateway needs no database and is ready while
-    /// it serves (it reads everything through the control plane).
-    pub database_url: Option<SecretString>,
     pub otlp_endpoint: Option<String>,
     /// The control plane: internal endpoints (material, grants) and the agent-token JWKS
     /// (`/.well-known/jwks.json`) that authenticates callers (S4 task 2.1).
@@ -482,9 +478,6 @@ impl Config {
         let bind = get(ENV_BIND).unwrap_or_else(|| DEFAULT_BIND.to_owned());
         let bind: SocketAddr = bind.parse().map_err(|_| ConfigError::Invalid(ENV_BIND))?;
 
-        let database_url = get(ENV_DATABASE_URL)
-            .filter(|v| !v.trim().is_empty())
-            .map(SecretString::from);
         let otlp_endpoint = get(ENV_OTLP_ENDPOINT).filter(|v| !v.trim().is_empty());
         let service_token = token(ENV_SERVICE_TOKEN)?;
 
@@ -576,7 +569,6 @@ impl Config {
 
         Ok(Self {
             bind,
-            database_url,
             otlp_endpoint,
             control_plane_url,
             service_token,
@@ -607,7 +599,6 @@ mod tests {
 
     fn env() -> HashMap<&'static str, String> {
         HashMap::from([
-            (ENV_DATABASE_URL, "postgres://u:p@localhost/db".to_owned()),
             (ENV_SERVICE_TOKEN, "s".repeat(32)),
             (ENV_CONTROL_PLANE_URL, "http://localhost:8080".to_owned()),
             (ENV_OPENBAO_ADDR, "http://localhost:8200".to_owned()),
@@ -618,15 +609,6 @@ mod tests {
 
     fn load(env: &HashMap<&'static str, String>, toml: &str) -> Result<Config, ConfigError> {
         Config::from_lookup(|k| env.get(k).cloned(), |_| Some(toml.to_owned()))
-    }
-
-    #[test]
-    fn database_url_is_optional() {
-        let mut e = env();
-        e.remove(ENV_DATABASE_URL);
-        assert!(load(&e, &bindings_toml("")).unwrap().database_url.is_none());
-        e.insert(ENV_DATABASE_URL, " ".to_owned());
-        assert!(load(&e, &bindings_toml("")).unwrap().database_url.is_none());
     }
 
     #[test]
@@ -718,7 +700,6 @@ mod tests {
             UnwrapConfig::OpenBao(o) => assert_eq!(o.key, "gateway"),
             UnwrapConfig::AwsKms(_) => panic!("OpenBao is the default"),
         }
-        assert!(c.database_url.is_some());
         assert_eq!(c.upkeep, Upkeep::Timer);
         assert_eq!(c.bindings.bindings.len(), 1);
         assert!(!c.bindings.bindings[0].allow_private_hosts);

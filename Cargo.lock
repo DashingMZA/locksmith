@@ -3068,6 +3068,7 @@ dependencies = [
  "ls-oidc-verify",
  "ls-pg-test",
  "ls-proxy",
+ "ls-service",
  "ls-tenant-lint",
  "moka",
  "opentelemetry",
@@ -3235,6 +3236,7 @@ dependencies = [
  "getrandom 0.2.17",
  "http-body-util",
  "jsonwebtoken",
+ "ls-agent-token",
  "ls-audit",
  "ls-control-plane",
  "ls-envelope",
@@ -3243,6 +3245,7 @@ dependencies = [
  "ls-pg-test",
  "ls-proxy",
  "ls-redact",
+ "ls-service",
  "pgwire",
  "proptest",
  "rcgen",
@@ -3407,6 +3410,22 @@ dependencies = [
  "getrandom 0.2.17",
  "ls-envelope",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "ls-service"
+version = "0.0.1-alpha.4"
+dependencies = [
+ "axum",
+ "opentelemetry",
+ "opentelemetry-appender-tracing",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "rustls",
+ "tracing",
+ "tracing-log",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
 ]
 
 [[package]]

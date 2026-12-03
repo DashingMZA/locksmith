@@ -16,8 +16,8 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use http_body_util::BodyExt as _;
-use ls_control_plane::readiness::ReadyFlag;
 use ls_mcp_server::upstream::ToolDecision;
+use ls_service::readiness::ReadyFlag;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, CustomRequest,
     ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig,

@@ -8,7 +8,7 @@ use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
-use ls_control_plane::readiness::Readiness;
+use ls_service::readiness::Readiness;
 
 use crate::aws;
 use crate::git;
@@ -110,7 +110,7 @@ async fn healthz() -> StatusCode {
     StatusCode::OK
 }
 
-/// Readiness: `200` while Postgres answers.
+/// Readiness: `200` while the readiness gate is open (the gateway binary opens it at start).
 async fn readyz(State(state): State<AppState>) -> StatusCode {
     if state.readiness.is_ready() {
         StatusCode::OK
@@ -124,7 +124,7 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::Request;
-    use ls_control_plane::readiness::ReadyFlag;
+    use ls_service::readiness::ReadyFlag;
     use tower::ServiceExt;
 
     async fn status(app: &Router, path: &str) -> StatusCode {
