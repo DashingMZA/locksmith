@@ -39,7 +39,7 @@ async fn list(relay: &Relay, headers: &HeaderMap, request_id: &str) -> Response 
         Ok(a) => a,
         Err(e) => {
             tracing::info!(reason = e.as_str(), "agent token refused");
-            return error(StatusCode::UNAUTHORIZED, "unauthenticated", request_id);
+            return crate::relay::auth_refused(e, request_id);
         }
     };
     let grants = match relay.grants().grants(agent.agent_id).await {
