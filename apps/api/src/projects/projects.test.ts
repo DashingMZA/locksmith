@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Global, Module, type INestApplication } from "@nestjs/common";
 import { APP_FILTER } from "@nestjs/core";
@@ -13,11 +13,14 @@ import { createKysely, KYSELY, type Database } from "../db/db.module.js";
 import { ProblemFilter } from "../platform/problem.js";
 import { TenantModule } from "../tenant/tenant.module.js";
 import { OrgsModule } from "../orgs/orgs.module.js";
+import { ClsService } from "nestjs-cls";
+import { TenantService } from "../tenant/tenant.service.js";
 import { ProjectsModule } from "./projects.module.js";
+import { ProjectsService } from "./projects.service.js";
 
 // Task 6.3: the projects and environments paths against a real Postgres as the app role (row-level security applies).
 // Mirrors the `projects` and `environments` scenarios of `tests/api-contract`.
-const MIGRATIONS = ["0001_roles.sql", "0002_tenancy_schema.sql", "0011_users.sql", "0027_org_deleted_at.sql"];
+const DIR = new URL("../../../../services/control-plane/migrations/", import.meta.url);
 const DEV_ORG = "x-locksmith-dev-org";
 
 let container: StartedTestContainer;
@@ -58,14 +61,10 @@ beforeAll(async () => {
   adminUrl = `postgres://postgres:admin-test-only@${hostPort}/postgres`;
   const admin = new pg.Client({ connectionString: adminUrl });
   await admin.connect();
-  for (const name of MIGRATIONS) {
-    await admin.query(
-      readFileSync(
-        fileURLToPath(new URL(`../../../../services/control-plane/migrations/${name}`, import.meta.url)),
-        "utf8",
-      ),
-    );
-  }
+  for (const name of readdirSync(DIR)
+    .filter((n) => n.endsWith(".sql"))
+    .sort())
+    await admin.query(readFileSync(fileURLToPath(new URL(name, DIR)), "utf8"));
   await admin.end();
   db = createKysely(`postgres://locksmith_app:locksmith-app-dev-only@${hostPort}/postgres`, 4);
 }, 180_000);
@@ -185,7 +184,12 @@ describe("projects", () => {
     const { app, http, a } = await twoOrgs();
     const p = (await http.post("/v1/projects").set(DEV_ORG, a).send({ name: "p" }).expect(201)).body.id;
     const envs = (await http.get(`/v1/projects/${p}/environments`).set(DEV_ORG, a).expect(200)).body.items;
-    expect(envs.map((e: { name: string }) => e.name).sort()).toEqual(["development", "production", "staging"]);
+    // In this order (the order the console shows them in), and only production tagged.
+    expect(envs.map((e: { name: string; production: boolean }) => [e.name, e.production])).toEqual([
+      ["development", false],
+      ["staging", false],
+      ["production", true],
+    ]);
     await http.post(`/v1/projects/${p}/environments`).set(DEV_ORG, a).send({ name: "dev" }).expect(201);
     await http.delete(`/v1/projects/${p}`).set(DEV_ORG, a).expect(204);
     await http.get(`/v1/projects/${p}`).set(DEV_ORG, a).expect(404);
@@ -247,6 +251,149 @@ describe("environments", () => {
     await http.delete(`${base}/${c.body.id}`).set(DEV_ORG, b).expect(404);
     await http.delete(`${base}/${c.body.id}`).set(DEV_ORG, a).expect(204);
     await http.get(`${base}/${c.body.id}`).set(DEV_ORG, a).expect(404);
+    await app.close();
+  });
+});
+
+describe("production tag", () => {
+  it("is false unless asked for, can be set on create and changed by PATCH alone", async () => {
+    const { app, http, a } = await twoOrgs();
+    const p = (await http.post("/v1/projects").set(DEV_ORG, a).send({ name: "p" }).expect(201)).body.id;
+    const base = `/v1/projects/${p}/environments`;
+    const qa = await http.post(base).set(DEV_ORG, a).send({ name: "qa" }).expect(201);
+    expect(qa.body.production).toBe(false);
+    const live = await http.post(base).set(DEV_ORG, a).send({ name: "live", production: true }).expect(201);
+    expect(live.body.production).toBe(true);
+    const tagged = await http.patch(`${base}/${qa.body.id}`).set(DEV_ORG, a).send({ production: true }).expect(200);
+    expect(tagged.body).toMatchObject({ name: "qa", production: true });
+    const untagged = await http.patch(`${base}/${qa.body.id}`).set(DEV_ORG, a).send({ production: false });
+    expect(untagged.body.production).toBe(false);
+    await http.patch(`${base}/${qa.body.id}`).set(DEV_ORG, a).send({}).expect(400);
+    await http.patch(`${base}/${qa.body.id}`).set(DEV_ORG, a).send({ production: "yes" }).expect(400);
+    await http.post(base).set(DEV_ORG, a).send({ name: "x", production: 1 }).expect(400);
+    await app.close();
+  });
+});
+
+describe("default environments", () => {
+  const path = "/v1/orgs/current/default-environments";
+
+  it("lists the built-in three until the workspace sets its own", async () => {
+    const { app, http, a } = await twoOrgs();
+    const got = await http.get(path).set(DEV_ORG, a).expect(200);
+    expect(got.body).toEqual({
+      items: [
+        { name: "development", production: false },
+        { name: "staging", production: false },
+        { name: "production", production: true },
+      ],
+    });
+    await http.get(path).expect(401);
+    await app.close();
+  });
+
+  it("is copied into each new project, in order; a later change leaves existing projects alone", async () => {
+    const { app, http, a, b } = await twoOrgs();
+    const before = (await http.post("/v1/projects").set(DEV_ORG, a).send({ name: "old" }).expect(201)).body.id;
+    const items = [
+      { name: "dev", production: false },
+      { name: "stg" },
+      { name: "prd", production: true },
+      { name: "dr", production: true },
+    ];
+    const put = await http.put(path).set(DEV_ORG, a).send({ items }).expect(200);
+    expect(put.body.items).toEqual([
+      { name: "dev", production: false },
+      { name: "stg", production: false },
+      { name: "prd", production: true },
+      { name: "dr", production: true },
+    ]);
+    expect((await http.get(path).set(DEV_ORG, a).expect(200)).body).toEqual(put.body);
+    // Another workspace still has the built-in list.
+    expect((await http.get(path).set(DEV_ORG, b).expect(200)).body.items).toHaveLength(3);
+
+    const p = (await http.post("/v1/projects").set(DEV_ORG, a).send({ name: "new" }).expect(201)).body.id;
+    const envs = (await http.get(`/v1/projects/${p}/environments`).set(DEV_ORG, a).expect(200)).body.items;
+    expect(envs.map((e: { name: string; production: boolean }) => [e.name, e.production])).toEqual([
+      ["dev", false],
+      ["stg", false],
+      ["prd", true],
+      ["dr", true],
+    ]);
+    const old = (await http.get(`/v1/projects/${before}/environments`).set(DEV_ORG, a).expect(200)).body.items;
+    expect(old.map((e: { name: string }) => e.name)).toEqual(["development", "staging", "production"]);
+
+    // Replacing the list again keeps the replaced rows (data rule: nothing is deleted for real).
+    await http
+      .put(path)
+      .set(DEV_ORG, a)
+      .send({ items: [{ name: "main", production: true }] })
+      .expect(200);
+    const kept = new pg.Client({ connectionString: adminUrl });
+    await kept.connect();
+    const { rows } = await kept.query(
+      "SELECT count(*)::int AS n FROM deleted_rows WHERE org_id = $1 AND table_name = 'default_environments'",
+      [a],
+    );
+    await kept.end();
+    expect(rows[0].n).toBe(4);
+    await app.close();
+  });
+
+  it("refuses an empty, oversized, duplicated or malformed list with 400 and changes nothing", async () => {
+    const { app, http, a } = await twoOrgs();
+    const put = (body: unknown) =>
+      http
+        .put(path)
+        .set(DEV_ORG, a)
+        .send(body as object);
+    expect((await put({ items: [] }).expect(400)).body.detail).toBe("`items` must hold at least one environment");
+    await put({ items: Array.from({ length: 21 }, (_, i) => ({ name: `e${i}` })) }).expect(400);
+    expect((await put({ items: [{ name: "x" }, { name: "x" }] }).expect(400)).body.detail).toBe(
+      "each environment name must appear once",
+    );
+    await put({ items: [{ name: " " }] }).expect(400);
+    await put({ items: [{ name: "x", extra: 1 }] }).expect(400);
+    await put({}).expect(400);
+    await http
+      .put(path)
+      .send({ items: [{ name: "x" }] })
+      .expect(401);
+    expect((await http.get(path).set(DEV_ORG, a).expect(200)).body.items).toHaveLength(3);
+    await app.close();
+  });
+
+  it("lets a signed-in owner or admin replace the list, never a member (403)", async () => {
+    const { app, a } = await twoOrgs();
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    const person = async (role: string) => {
+      const id = (
+        await admin.query(
+          "INSERT INTO users (issuer, subject, email, personal_org_id) VALUES ('https://id.test', $1, $2, $3) RETURNING id",
+          [role, `${role}@acme.test`, a],
+        )
+      ).rows[0].id as string;
+      await admin.query("INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)", [a, id, role]);
+      return id;
+    };
+    const as = <T>(user: string, fn: (svc: ProjectsService) => Promise<T>) =>
+      app.get(ClsService, { strict: false }).run(() => {
+        const tenant = app.get(TenantService, { strict: false });
+        tenant.setOrgId(a);
+        tenant.setUserId(user);
+        return tenant.runInRequest(a, () => fn(app.get(ProjectsService, { strict: false })));
+      });
+    const items = [{ name: "main", production: true }];
+    const member = await person("member");
+    const refused = await as(member, (svc) => svc.setDefaultEnvironments(items)).catch((e: unknown) => e);
+    expect((refused as { getStatus?: () => number }).getStatus?.()).toBe(403);
+    expect(await as(member, (svc) => svc.defaultEnvironments())).toHaveLength(3);
+    for (const role of ["admin", "owner"]) {
+      const who = await person(role);
+      expect(await as(who, (svc) => svc.setDefaultEnvironments(items))).toEqual(items);
+    }
+    await admin.end();
     await app.close();
   });
 });

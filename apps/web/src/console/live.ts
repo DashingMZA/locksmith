@@ -144,16 +144,24 @@ async function writeSealed(
 
 /** The changes the console can make through the API, by the names the pages use. */
 export const remote = {
-  /** The API gives a new project its first environments (development, staging, production); learn their ids. */
-  async createProject(name: string): Promise<string[]> {
+  /** The API gives a new project a copy of the workspace's default environments; learn their ids. */
+  async createProject(name: string): Promise<seed.DefaultEnv[]> {
     const pid = (await api!.createProject({ name })).id;
     ids.project.set(name, pid);
     const envs = await api!.listEnvironments(pid);
     for (const e of envs) ids.env.set(`${name}/${e.name}`, e.id);
-    return envs.map((e) => e.name);
+    return envs.map((e) => ({ name: e.name, production: e.production }));
   },
   async createEnv(project: string, env: string) {
     ids.env.set(`${project}/${env}`, (await api!.createEnvironment(id("project", project), { name: env })).id);
+  },
+  /** Tags an environment production, or takes the tag off. */
+  async setProduction(project: string, env: string, production: boolean) {
+    await api!.updateEnvironment(id("project", project), id("env", `${project}/${env}`), { production });
+  },
+  /** The workspace's list for new projects (owners and admins). Existing projects keep their environments. */
+  async setDefaultEnvs(envs: seed.DefaultEnv[]) {
+    await api!.setDefaultEnvironments(envs);
   },
   async deleteEnv(project: string, env: string) {
     await api!.deleteEnvironment(id("project", project), id("env", `${project}/${env}`));
@@ -320,7 +328,7 @@ export async function load(
   own?: { orgs: OrgChoice[]; chosen: OrgChoice },
 ): Promise<void> {
   const api = client;
-  const [org, projects, agents, audit, tools, clients, members, workloads] = await Promise.all([
+  const [org, projects, agents, audit, tools, clients, members, workloads, defaultEnvs] = await Promise.all([
     api.getOrg(orgId),
     api.listProjects(),
     api.listAgents(),
@@ -329,6 +337,7 @@ export async function load(
     api.listMcpClients(),
     api.listMembers(),
     api.listWorkloadIdentities(),
+    api.listDefaultEnvironments(),
   ]);
   const envs = await Promise.all(projects.map((p) => api.listEnvironments(p.id)));
   const grants = (await Promise.all(agents.map((a) => api.listGrants(a.id)))).flat();
@@ -365,12 +374,17 @@ export async function load(
   identities = workloads;
   for (const w of workloads) ids.machine.set(w.name, w.id);
   for (const g of grants) ids.grant.set(`${g.secret_id}|${agentName.get(g.agent_id)}`, g.id);
-  // The API has no organization-wide environments: every environment belongs to its project.
-  put(seed.defaults.envs, []);
+  put(seed.defaults.envs, defaultEnvs);
   put(
     seed.projects,
     projects.map((p, i) =>
-      Object.assign(seed.newProject(p.name), { description: p.description, own: envs[i]!.map((e) => e.name) }),
+      Object.assign(
+        seed.newProject(
+          p.name,
+          envs[i]!.map((e) => ({ name: e.name, production: e.production })),
+        ),
+        { description: p.description },
+      ),
     ),
   );
   put(seed.secrets, secrets.flat());

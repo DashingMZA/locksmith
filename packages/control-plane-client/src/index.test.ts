@@ -117,6 +117,8 @@ describe("console client", () => {
       json({}),
       json({}),
       new Response(null, { status: 204 }),
+      json({ items: [{ name: "dev", production: false }] }),
+      json({ items: [{ name: "prd", production: true }] }),
     );
     const c = createClient("org");
     await c.createProject({ name: "a" });
@@ -125,6 +127,10 @@ describe("console client", () => {
     await c.createEnvironment("p1", { name: "dev" });
     await c.updateEnvironment("p1", "e1", { name: "x" });
     await c.deleteEnvironment("p1", "e1");
+    expect(await c.listDefaultEnvironments()).toEqual([{ name: "dev", production: false }]);
+    expect(await c.setDefaultEnvironments([{ name: "prd", production: true }])).toEqual([
+      { name: "prd", production: true },
+    ]);
     expect(f.mock.calls.map((a) => `${(a[1] as RequestInit).method} ${a[0]}`)).toEqual([
       "POST /v1/projects",
       "PATCH /v1/projects/p%2F1",
@@ -132,6 +138,8 @@ describe("console client", () => {
       "POST /v1/projects/p1/environments",
       "PATCH /v1/projects/p1/environments/e1",
       "DELETE /v1/projects/p1/environments/e1",
+      "GET /v1/orgs/current/default-environments",
+      "PUT /v1/orgs/current/default-environments",
     ]);
   });
 

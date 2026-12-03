@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
   UseGuards,
@@ -16,7 +17,15 @@ import type { Response } from "express";
 import { OrgBindingGuard } from "../auth/org-binding.guard.js";
 import { pathId, resolvePage } from "../platform/paging.js";
 import { ProjectsService } from "./projects.service.js";
-import { type Environment, NewEnvironment, NewProject, Patch as PatchBody, type Project } from "./projects.schemas.js";
+import {
+  type Environment,
+  EnvironmentPatch,
+  NewDefaultEnvironments,
+  NewEnvironment,
+  NewProject,
+  Patch as PatchBody,
+  type Project,
+} from "./projects.schemas.js";
 
 /**
  * Rust `api/projects.rs` and `api/environments.rs`. Check order matches axum's extractors: org binding (401), path ids
@@ -67,7 +76,7 @@ export class ProjectsController {
   ): Promise<Environment> {
     const pid = pathId(projectId);
     const input = NewEnvironment.parse(body);
-    const env = await this.svc.createEnvironment(pid, input.name, input.description ?? "");
+    const env = await this.svc.createEnvironment(pid, input.name, input.description ?? "", input.production);
     res.setHeader("Location", `/v1/projects/${pid}/environments/${env.id}`);
     return env;
   }
@@ -90,12 +99,29 @@ export class ProjectsController {
     @Body() body: unknown,
   ) {
     const [pid, eid] = [pathId(projectId), pathId(environmentId)];
-    return this.svc.patchEnvironment(pid, eid, PatchBody.parse(body));
+    return this.svc.patchEnvironment(pid, eid, EnvironmentPatch.parse(body));
   }
 
   @Delete(":projectId/environments/:environmentId")
   @HttpCode(204)
   async removeEnvironment(@Param("projectId") projectId: string, @Param("environmentId") environmentId: string) {
     await this.svc.deleteEnvironment(pathId(projectId), pathId(environmentId));
+  }
+}
+
+/** The environments a new project starts with (Doppler's "Default Environments"): a Nest-only route (NC-1). */
+@Controller("v1/orgs/current/default-environments")
+@UseGuards(OrgBindingGuard)
+export class DefaultEnvironmentsController {
+  constructor(@Inject(ProjectsService) private readonly svc: ProjectsService) {}
+
+  @Get()
+  async list() {
+    return { items: await this.svc.defaultEnvironments() };
+  }
+
+  @Put()
+  async replace(@Body() body: unknown) {
+    return { items: await this.svc.setDefaultEnvironments(NewDefaultEnvironments.parse(body).items) };
   }
 }

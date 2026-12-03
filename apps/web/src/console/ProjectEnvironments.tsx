@@ -1,51 +1,51 @@
-// The environments of one project. The organization's environments are inherited: they cannot be changed here.
-// Turning an environment's switch off gives the project a copy of its own, which can be changed or removed. Turning it
-// back on drops the copy and every change made to it. Environments of the project's own can always be added and removed.
+// The environments of one project. They are the project's own: copied from the workspace's default environments
+// when the project was made, then added, removed and tagged here (Doppler's model). Any environment can be tagged
+// production; production ones are marked wherever the console names them.
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Badge } from "@locksmith-hq/ui/badge";
 import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
 import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
+import { toast } from "sonner";
 import * as seed from "./data";
 import { write } from "./live";
 import { RowMenu } from "./RowMenu";
-import { Head, Switch, warn } from "./kit";
+import { Head, warn } from "./kit";
 
 const without = (xs: string[], x: string) => xs.filter((v) => v !== x);
 
 export function ProjectEnvironments({ p }: { p: seed.Project }) {
   const [, redraw] = useState(0);
   const [gone, setGone] = useState<string | null>(null);
-  const [copying, setCopying] = useState<string | null>(null);
-  const [back, setBack] = useState<string | null>(null);
+  // Taking the tag off a production environment asks first: its guards go with it.
+  const [untag, setUntag] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const change = (f: () => void) => {
     f();
     redraw((n) => n + 1);
   };
-  const production = p.envs.at(-1);
 
-  // One way: the project gets a copy of the environment, which stays when the organization's changes.
-  const copy = (e: string) =>
-    change(() => {
-      p.own = [...p.own, e];
-      setCopying(null);
-    });
-  // The copy goes, with every change made to it, and the project follows the organization's environment again.
-  const inheritAgain = (e: string) =>
-    change(() => {
-      p.own = without(p.own, e);
-      setBack(null);
-    });
   const remove = (e: string) =>
     write(
       (r) => r.deleteEnv(p.id, e),
       () =>
         change(() => {
-          p.own = without(p.own, e);
-          if (seed.defaults.envs.includes(e)) p.removed = [...p.removed, e];
+          p.envs = without(p.envs, e);
+          p.prod = without(p.prod, e);
           setGone(null);
+          toast.success(`Removed ${e}`);
+        }),
+      warn,
+    );
+  const tag = (e: string, production: boolean) =>
+    write(
+      (r) => r.setProduction(p.id, e, production),
+      () =>
+        change(() => {
+          p.prod = production ? [...p.prod, e] : without(p.prod, e);
+          setUntag(null);
+          toast.success(production ? `${e} is tagged production` : `${e} is no longer production`);
         }),
       warn,
     );
@@ -54,13 +54,14 @@ export function ProjectEnvironments({ p }: { p: seed.Project }) {
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9-]/g, "-");
-    if (v && !p.envs.includes(v))
+    if (v && p.envs.includes(v)) warn(`${p.id} already has ${v}`);
+    else if (v)
       write(
         (r) => r.createEnv(p.id, v),
         () =>
           change(() => {
-            p.own = [...p.own, v];
-            p.removed = without(p.removed, v); // a name the organization has, added again, is a new copy
+            p.envs = [...p.envs, v];
+            toast.success(`Added ${v}`);
           }),
         warn,
       );
@@ -71,74 +72,51 @@ export function ProjectEnvironments({ p }: { p: seed.Project }) {
     <section>
       <Head
         title="Environments"
-        sub={`What ${p.id} can keep secrets in. It inherits the organization's environments; stop inheriting one to get a copy you can change or remove.`}
+        sub={`What ${p.id} can keep secrets in. It started with the workspace's default environments; changes here are ${p.id}'s alone.`}
       />
       <Card variant="panel" className="panel form">
         <h2>Environments</h2>
         <p className="muted">
-          Each environment holds its own set of secrets. The last one is treated as production: access to it can be made
-          to need a second person.
+          Each environment holds its own set of secrets. Tag the ones that are production: they are marked everywhere,
+          and access to them can be made to need a second person.
         </p>
         <ul className="plain my-4 flex flex-col gap-2.5 [&>li]:flex [&>li]:items-center [&>li]:gap-2.5">
           {p.envs.map((e) => {
-            const status = seed.envStatus(p, e);
+            const prod = p.prod.includes(e);
             return (
               <li key={e}>
-                <a className="mono ls-link" href={`#/environments/${encodeURIComponent(e)}`}>
+                <a className="mono ls-link" href={`#/secrets/${p.id}/secrets/${encodeURIComponent(e)}`}>
                   {e}
                 </a>
-                {e === production && <Badge className="tag-prod">Production</Badge>}
-                {status === "inherited" && <Badge className="tag-inherited">Inherited</Badge>}
-                {status !== "own" && (
-                  <Switch
-                    label={`Inherit ${e}`}
-                    checked={status === "inherited"}
-                    onChange={() => (status === "inherited" ? setCopying(e) : setBack(e))}
-                  />
-                )}
+                {prod && <Badge className="tag-prod">Production</Badge>}
+                <span className="ml-auto" />
                 <RowMenu
                   name={e}
                   actions={[
-                    { label: "Open page", run: () => (location.hash = `#/environments/${encodeURIComponent(e)}`) },
-                    ...(status === "inherited" ? [{ label: "Stop inheriting", run: () => setCopying(e) }] : []),
-                    ...(status === "detached" ? [{ label: "Inherit again", run: () => setBack(e) }] : []),
-                    ...(status !== "inherited" ? [{ label: "Remove", danger: true, run: () => setGone(e) }] : []),
+                    {
+                      label: "Open secrets",
+                      run: () => (location.hash = `#/secrets/${p.id}/secrets/${encodeURIComponent(e)}`),
+                    },
+                    prod
+                      ? { label: "Remove production tag", run: () => setUntag(e) }
+                      : { label: "Tag as production", run: () => tag(e, true) },
+                    ...(p.envs.length > 1 ? [{ label: "Remove", danger: true, run: () => setGone(e) }] : []),
                   ]}
                 />
               </li>
             );
           })}
         </ul>
-        {copying && (
+        {untag && (
           <Alert>
             <AlertDescription>
-              Stop inheriting {copying}? {p.id} gets a copy of it that stays as it is when the organization changes{" "}
-              {copying}. You can inherit it again later.
-              <Button size="sm" type="button" style={{ marginLeft: "auto" }} onClick={() => copy(copying)}>
-                Make a copy
+              Take the production tag off {untag}? It stops being marked as production, and the second-person rule for
+              production no longer covers it.
+              <Button size="sm" type="button" style={{ marginLeft: "auto" }} onClick={() => tag(untag, false)}>
+                Remove tag
               </Button>
-              <Button variant="ghost" size="sm" type="button" onClick={() => setCopying(null)}>
-                Keep inheriting
-              </Button>
-            </AlertDescription>
-          </Alert>
-        )}
-        {back && (
-          <Alert variant="destructive">
-            <AlertDescription>
-              Inherit {back} again? Every change made to {back} in {p.id} will not be saved: it goes back to the
-              organization's {back}.
-              <Button
-                variant="destructive"
-                size="sm"
-                type="button"
-                style={{ marginLeft: "auto" }}
-                onClick={() => inheritAgain(back)}
-              >
-                Inherit {back}
-              </Button>
-              <Button variant="ghost" size="sm" type="button" onClick={() => setBack(null)}>
-                Keep my changes
+              <Button variant="ghost" size="sm" type="button" onClick={() => setUntag(null)}>
+                Keep it production
               </Button>
             </AlertDescription>
           </Alert>

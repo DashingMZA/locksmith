@@ -1,13 +1,16 @@
-// The organization's environments. New projects start with this list, and each project inherits them until it says otherwise.
-// Each environment has a page of its own, where more settings per environment can go later.
+// The workspace's environments page: the default environments every new project starts with (Doppler's model: a
+// project copies the list when it is made, and later changes leave existing projects alone). Each environment name
+// has a page that shows which projects have one by that name.
 import { Badge } from "@locksmith-hq/ui/badge";
 import { Button } from "@locksmith-hq/ui/button";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
 import { Card } from "@locksmith-hq/ui/card";
 import { useState } from "react";
+import { toast } from "sonner";
 import * as seed from "./data";
 import { EnvEditor } from "./EnvEditor";
-import { Crumbs, Head, plural } from "./kit";
+import { write } from "./live";
+import { Crumbs, Head, plural, warn } from "./kit";
 
 export function Environments({ env, secrets }: { env?: string; secrets: seed.Secret[] }) {
   return env ? <EnvironmentPage env={decodeURIComponent(env)} secrets={secrets} /> : <EnvironmentList />;
@@ -15,31 +18,33 @@ export function Environments({ env, secrets }: { env?: string; secrets: seed.Sec
 
 function EnvironmentList() {
   const [envs, setEnvsNow] = useState(seed.defaults.envs);
+  // The list is saved as a whole on every change; the page shows the change once the API took it.
+  const save = (next: seed.DefaultEnv[]) =>
+    write(
+      (r) => r.setDefaultEnvs(next),
+      () => {
+        seed.defaults.envs = next;
+        setEnvsNow(next);
+        toast.success("Default environments saved", { description: "New projects start with this list." });
+      },
+      warn,
+    );
   return (
     <section>
       <Head
         title="Environments"
-        sub="The environments of this organization. New projects start with them, and a project can keep a list of its own."
+        sub="The environments new projects in this workspace start with. Each project then has its own and can change them."
       />
-      <EnvEditor
-        envs={envs}
-        setEnvs={(change) => {
-          seed.defaults.envs = change(seed.defaults.envs);
-          setEnvsNow(seed.defaults.envs);
-        }}
-        href={(e) => `#/environments/${encodeURIComponent(e)}`}
-        about="Every project has these environments, each inherited until the project stops inheriting it. A project can also add environments of its own. The last one is treated as production."
-        scope="deletes every secret in it, in every project that still inherits it."
-      />
+      <EnvEditor envs={envs} save={save} href={(e) => `#/environments/${encodeURIComponent(e)}`} />
     </section>
   );
 }
 
-/** One environment: which projects have it, and room for settings of the environment itself. */
+/** One environment name: which projects have an environment by that name, and whether each tags it production. */
 function EnvironmentPage({ env, secrets }: { env: string; secrets: seed.Secret[] }) {
   const using = seed.projects.filter((p) => p.envs.includes(env));
-  const isProd = seed.defaults.envs.at(-1) === env;
-  if (!seed.defaults.envs.includes(env) && using.length === 0)
+  const isDefault = seed.defaults.envs.find((e) => e.name === env);
+  if (!isDefault && using.length === 0)
     return (
       <EmptyState
         kind="no-results"
@@ -56,9 +61,11 @@ function EnvironmentPage({ env, secrets }: { env: string; secrets: seed.Secret[]
       <Crumbs trail={[["Environments", "#/environments"], [env]]} />
       <Head
         title={env}
-        sub={`${plural(using.length, "project")} ${using.length === 1 ? "has" : "have"} this environment.`}
+        sub={`${plural(using.length, "project")} ${using.length === 1 ? "has" : "have"} an environment by this name.${
+          isDefault ? " New projects start with it." : ""
+        }`}
       >
-        {isProd && <Badge className="tag-prod">Production</Badge>}
+        {isDefault?.production && <Badge className="tag-prod">Production</Badge>}
       </Head>
       <Card variant="panel" className="panel">
         <h2>Projects</h2>
@@ -70,12 +77,7 @@ function EnvironmentPage({ env, secrets }: { env: string; secrets: seed.Secret[]
               </a>
               <span className="muted">
                 {plural(secrets.filter((s) => s.project === p.id && s.env === env).length, "secret")}
-                {" · "}
-                {
-                  { inherited: "inherited", detached: "stopped inheriting", own: "its own", removed: "" }[
-                    seed.envStatus(p, env)
-                  ]
-                }
+                {p.prod.includes(env) ? " · production" : ""}
               </span>
             </li>
           ))}

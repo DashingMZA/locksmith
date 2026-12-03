@@ -1,5 +1,6 @@
 // Shared sample data for the Agent Gateway pages and the Secret Management lobby.
 import { createStore, DAY, HOUR, MIN, NOW, secrets } from "../kit";
+import { isProd } from "../data";
 
 export type Secret = (typeof secrets)[number];
 export const label = (s: Secret) => `${s.project}/${s.env}/${s.name}`;
@@ -96,7 +97,7 @@ export function guardrail(
   secs: number | null,
   gw: { needSecond: boolean; maxGrant: string },
 ): string | null {
-  if (gw.needSecond && s.env === "production") return "Access to production needs a second person";
+  if (gw.needSecond && isProd(s.project, s.env)) return "Access to production needs a second person";
   const cap = gw.maxGrant === "No limit" ? null : Number.parseInt(gw.maxGrant, 10) * DAY;
   return cap !== null && (secs === null || secs > cap) ? `Longest a grant may last is ${gw.maxGrant}` : null;
 }

@@ -19,7 +19,9 @@ test("load replaces the sample rows with the control plane's and drops what it c
   const api = {
     getOrg: async () => ({ id: "o1", name: "Real Org", region: "eu", ...stamp }),
     listProjects: async () => [{ id: "p1", name: "shop", description: "The shop", ...stamp }],
-    listEnvironments: async () => [{ id: "e1", project_id: "p1", name: "prod", description: "", ...stamp }],
+    listEnvironments: async () => [
+      { id: "e1", project_id: "p1", name: "prod", description: "", production: true, ...stamp },
+    ],
     listSecrets: async () => [
       { id: "s1", project_id: "p1", environment_id: "e1", name: "DB_URL", description: "", version_count: 3, ...stamp },
     ],
@@ -66,6 +68,7 @@ test("load replaces the sample rows with the control plane's and drops what it c
       { user_id: "u1", email: "ada@real.example", role: "owner", created_at: at },
     ],
     listWorkloadIdentities: async () => [],
+    listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listInvites: async () => [],
     listMcpClients: async () => [
       {
@@ -94,6 +97,9 @@ test("load replaces the sample rows with the control plane's and drops what it c
 
   expect(seed.workspaces).toEqual([{ name: "Real Org", org: true, sub: "eu" }]);
   expect(seed.projects.map((p) => [p.id, p.description, p.envs])).toEqual([["shop", "The shop", ["prod"]]]);
+  // The workspace's list for new projects, and each environment's production tag, come from the API.
+  expect(seed.defaults.envs).toEqual([{ name: "prod", production: true }]);
+  expect(seed.projects.map((p) => p.prod)).toEqual([["prod"]]);
   expect(seed.secrets).toEqual([
     {
       id: "s1",
@@ -144,7 +150,9 @@ test("write calls the API with the API's ids and changes the page only when the 
   const api = {
     getOrg: async () => ({ id: "o1", name: "Org", region: "eu", ...stamp }),
     listProjects: async () => [{ id: "p1", name: "shop", description: "", ...stamp }],
-    listEnvironments: async () => [{ id: "e1", project_id: "p1", name: "prod", description: "", ...stamp }],
+    listEnvironments: async () => [
+      { id: "e1", project_id: "p1", name: "prod", description: "", production: true, ...stamp },
+    ],
     listSecrets: async () => [],
     listAgents: async () => [{ id: "a1", name: "ci", description: "", ...stamp }],
     listGrants: async () => [
@@ -166,6 +174,7 @@ test("write calls the API with the API's ids and changes the page only when the 
     },
     listMembers: async () => [{ user_id: "u2", email: "dana@real.example", role: "member", created_at: at }],
     listWorkloadIdentities: async () => [],
+    listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listInvites: async () => [
       {
         id: "i1",
@@ -201,6 +210,8 @@ test("write calls the API with the API's ids and changes the page only when the 
     listMcpClients: async () => [],
     createProject: async (...a: unknown[]) => (calls.push(["createProject", ...a]), { id: "p9" }),
     createEnvironment: async (...a: unknown[]) => (calls.push(["createEnvironment", ...a]), { id: "e2" }),
+    updateEnvironment: async (...a: unknown[]) => (calls.push(["updateEnvironment", ...a]), {}),
+    setDefaultEnvironments: async (...a: unknown[]) => (calls.push(["setDefaultEnvironments", ...a]), []),
     revokeGrant: async (...a: unknown[]) => void calls.push(["revokeGrant", ...a]),
     createGrant: async (...a: unknown[]) => (calls.push(["createGrant", ...a]), { id: "g2" }),
     deleteAgent: async () => {
@@ -235,9 +246,29 @@ test("write calls the API with the API's ids and changes the page only when the 
   ]);
   expect(done).toBe(2);
 
+  // Tagging production is a PATCH of the environment; the default list is replaced as a whole.
+  calls.length = 0;
+  let tagged = 0;
+  write(
+    (r) => r.setProduction("shop", "dev", true),
+    () => tagged++,
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.setDefaultEnvs([{ name: "main", production: true }]),
+    () => tagged++,
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(calls).toEqual([
+    ["updateEnvironment", "p1", "e2", { production: true }],
+    ["setDefaultEnvironments", [{ name: "main", production: true }]],
+  ]);
+  expect(tagged).toBe(2);
+
   // The API gives a new project its environments; the console learns them, so a secret can go in at once.
   calls.length = 0;
-  let made: string[] | undefined;
+  let made: seed.DefaultEnv[] | undefined;
   write(
     (r) => r.createProject("api"),
     (envs) => (made = envs),
@@ -245,7 +276,7 @@ test("write calls the API with the API's ids and changes the page only when the 
   );
   await settle();
   expect(calls).toEqual([["createProject", { name: "api" }]]);
-  expect(made).toEqual(["prod"]);
+  expect(made).toEqual([{ name: "prod", production: true }]);
 
   // A refused call and an action with no endpoint leave the page as it was and say why.
   write(
@@ -361,6 +392,7 @@ test("the console opens the organization this browser last chose, if the person 
     listMcpClients: async () => [],
     listMembers: async () => [],
     listWorkloadIdentities: async () => [],
+    listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listInvites: async () => [],
   } as unknown as Client;
   const renamed: unknown[][] = [];
@@ -410,7 +442,7 @@ test("machines are the organization's workload identities, reading what their ag
     ],
     listEnvironments: async (p: string) => [
       { id: `${p}-dev`, project_id: p, name: "dev", description: "", ...stamp },
-      { id: `${p}-prod`, project_id: p, name: "prod", description: "", ...stamp },
+      { id: `${p}-prod`, project_id: p, name: "prod", description: "", production: true, ...stamp },
     ],
     listSecrets: async (p: string, e: string) =>
       p === "p1" && e === "p1-prod"
@@ -430,6 +462,7 @@ test("machines are the organization's workload identities, reading what their ag
     listMembers: async () => [],
     listInvites: async () => [],
     listWorkloadIdentities: async () => [gh],
+    listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     createWorkloadIdentity: async (body: Record<string, unknown>) => (
       calls.push(["createWorkloadIdentity", body]),
       { ...gh, ...body, id: "w2", issuer: String(body.issuer ?? ""), last_used_at: null }
@@ -514,6 +547,7 @@ test("a member's console opens without the invite list, which only owners and ad
     listMcpClients: async () => [],
     listMembers: async () => [{ user_id: "u2", email: "bob@real.example", role: "member", created_at: at }],
     listWorkloadIdentities: async () => [],
+    listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listInvites: async () => {
       asked = true;
       throw new Error("Forbidden");
@@ -539,13 +573,16 @@ test("adding a secret seals the value in the browser; a failed seal leaves no em
   const api = {
     getOrg: async () => ({ id: "o1", name: "Org", region: "eu", ...stamp }),
     listProjects: async () => [{ id: "p1", name: "shop", description: "", ...stamp }],
-    listEnvironments: async () => [{ id: "e1", project_id: "p1", name: "prod", description: "", ...stamp }],
+    listEnvironments: async () => [
+      { id: "e1", project_id: "p1", name: "prod", description: "", production: true, ...stamp },
+    ],
     listSecrets: async () => [],
     listAgents: async () => [],
     listGrants: async () => [],
     listAuditEvents: async () => ({ items: [] }),
     listMembers: async () => [],
     listWorkloadIdentities: async () => [],
+    listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listInvites: async () => [],
     listMcpTools: async () => [],
     listMcpClients: async () => [],

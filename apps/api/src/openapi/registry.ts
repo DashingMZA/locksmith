@@ -11,8 +11,11 @@ import {
 } from "../orgs/members.schemas.js";
 import { NewOrg, Org, OrgListItem, OrgParams } from "../orgs/orgs.schemas.js";
 import {
+  DefaultEnvironments,
   Environment,
   EnvironmentParams,
+  EnvironmentPatch,
+  NewDefaultEnvironments,
   NewEnvironment,
   NewProject,
   Paged,
@@ -115,7 +118,7 @@ const projectRoutes: RouteDef[] = [
     method: "PATCH",
     path: `${envPath}/{environment_id}`,
     params: EnvironmentParams,
-    body: Patch,
+    body: EnvironmentPatch,
     responses: { 200: Environment, ...E(400, 401, 403, 404, 409, 503) },
   }),
   defineRoute({
@@ -126,6 +129,21 @@ const projectRoutes: RouteDef[] = [
   }),
 ];
 routes.push(...projectRoutes);
+
+// The environments a new project starts with (Doppler's "Default Environments"): Nest-only (NC-1).
+routes.push(
+  defineRoute({
+    method: "GET",
+    path: "/v1/orgs/current/default-environments",
+    responses: { 200: DefaultEnvironments, ...E(401, 403, 503) },
+  }),
+  defineRoute({
+    method: "PUT",
+    path: "/v1/orgs/current/default-environments",
+    body: NewDefaultEnvironments,
+    responses: { 200: DefaultEnvironments, ...E(400, 401, 403, 503) },
+  }),
+);
 
 // T6 read routes: Nest-only (NC-1), so they are emitted to `openapi.nest.json`.
 routes.push(

@@ -12,36 +12,41 @@ const m = 60,
 export interface Project {
   id: string;
   description: string;
-  /** The environments the project has: the organization's (`defaults`) except those removed, plus its own. */
-  readonly envs: string[];
-  /** The environments the project owns: its own, and organization ones it stopped inheriting. */
-  own: string[];
-  /** Organization environments the project stopped inheriting and then removed. */
-  removed: string[];
+  /** The project's environments, in the order they are shown. Its own: copied from `defaults` when it was made. */
+  envs: string[];
+  /** The environments tagged production (any number, usually one). */
+  prod: string[];
 }
 
-/** The organization's environments: every project has them, each inherited until the project says otherwise. */
-export const defaults = { envs: ["development", "staging", "production"] };
-
-export type EnvStatus = "inherited" | "detached" | "removed" | "own";
-
-/** How a project holds an environment: inherited from the organization, stopped inheriting (and so its own to change), removed, or its own from the start. */
-export function envStatus(p: Project, e: string): EnvStatus {
-  if (!defaults.envs.includes(e)) return "own";
-  return p.own.includes(e) ? "detached" : p.removed.includes(e) ? "removed" : "inherited";
+/** One environment of the workspace's starting list. */
+export interface DefaultEnv {
+  name: string;
+  production: boolean;
 }
 
-function project(id: string, description: string, removed: string[] = [], own: string[] = []): Project {
+/**
+ * The environments a new project starts with (Doppler's "Default Environments"). A project copies the list when it
+ * is made; changing the list later leaves existing projects as they are.
+ */
+export const defaults: { envs: DefaultEnv[] } = {
+  envs: [
+    { name: "development", production: false },
+    { name: "staging", production: false },
+    { name: "production", production: true },
+  ],
+};
+
+/** True when `env` is tagged production in `project` (by id); false for an unknown project or environment. */
+export function isProd(project: string, env: string): boolean {
+  return projects.find((p) => p.id === project)?.prod.includes(env) ?? false;
+}
+
+function project(id: string, description: string, envs: DefaultEnv[] = defaults.envs): Project {
   return {
     id,
     description,
-    own,
-    removed,
-    get envs() {
-      const kept = defaults.envs.filter((e) => !this.removed.includes(e));
-      const extra = this.own.filter((e) => !defaults.envs.includes(e));
-      return kept.length ? [...kept.slice(0, -1), ...extra, kept.at(-1)!] : extra;
-    },
+    envs: envs.map((e) => e.name),
+    prod: envs.filter((e) => e.production).map((e) => e.name),
   };
 }
 interface Grant {
@@ -88,13 +93,14 @@ export interface Event {
   digest: string;
 }
 
-/** A project that has just been created: it inherits every environment of the organization. */
-export const newProject = (id: string) => project(id, "");
+/** A project that has just been created: a copy of the workspace's default environments. */
+export const newProject = (id: string, envs: DefaultEnv[] = defaults.envs) => project(id, "", envs);
+const without = (gone: string) => defaults.envs.filter((e) => e.name !== gone);
 
 export const projects: Project[] = [
   project("acme-api", "Public REST API and background workers"),
-  project("acme-web", "Customer web app", ["staging"]),
-  project("billing", "Invoices, payouts and the Stripe integration", ["development"]),
+  project("acme-web", "Customer web app", without("staging")),
+  project("billing", "Invoices, payouts and the Stripe integration", without("development")),
 ];
 
 export const agents: Agent[] = [
