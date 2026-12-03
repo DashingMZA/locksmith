@@ -3068,6 +3068,7 @@ export interface paths {
                     "application/json": {
                         ciphertext: string;
                         key_id: string;
+                        service?: string;
                         version: number;
                         wrapped_dek: string;
                     };

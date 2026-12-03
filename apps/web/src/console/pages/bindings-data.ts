@@ -10,7 +10,15 @@ export interface Binding {
   name: string;
   /** The kind's fields as the API stores them: secret id, upstream, header name and template, never a value. */
   spec: Record<string, unknown>;
+  /** Who set it (GW-2): a person, the known-services catalog, or an agent's first relay. */
+  source?: BindingSource;
 }
+
+export type BindingSource = "manual" | "catalog" | "first_use";
+
+/** How a binding came to be, in a word or two. */
+export const sourceLabel = (s: BindingSource | undefined) =>
+  s === "catalog" ? "Known service" : s === "first_use" ? "First use" : "Manual";
 
 export const KINDS: [kind: BindingKind, label: string, about: string][] = [
   ["http", "HTTP API", "Calls to one https origin get the secret in a header."],
@@ -179,6 +187,7 @@ export const useBindings = createStore<Binding[]>([
     id: "b1",
     kind: "http",
     name: "stripe",
+    source: "catalog",
     spec: {
       secret_id: sampleId("STRIPE_SECRET_KEY"),
       origin: "https://api.stripe.com",
@@ -190,6 +199,7 @@ export const useBindings = createStore<Binding[]>([
     id: "b2",
     kind: "git",
     name: "github-acme",
+    source: "manual",
     spec: {
       secret_id: sampleId("GITHUB_DEPLOY_TOKEN"),
       host: "github.com",

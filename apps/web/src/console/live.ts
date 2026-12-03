@@ -3,6 +3,7 @@
 // yet (groups, sharing, integrations) are removed, so nothing invented sits next to real data.
 // shortcut: read once per page load. Changes go through `write`; an action that is not wired to it yet still
 // changes only the page's own copy.
+import { detectService } from "@locksmith/service-catalog";
 import {
   buildWorkloadIdentity,
   type AgentSession,
@@ -182,7 +183,14 @@ async function writeSealed(pid: string, eid: string, secretId: string, version: 
   const [{ sealValue }, key] = await Promise.all([loadSealer(), sealKey(pid, eid)]);
   try {
     const sealed = await sealValue({ value, verifyingKey, key, environmentId: eid, secretId, version });
-    const v = await api!.createSealedVersion(pid, eid, secretId, { version, key_id: key.key_id, ...sealed });
+    // A known service is detected here, on the plaintext, so the API learns only its id (GW-2).
+    const service = detectService(value)?.id;
+    const v = await api!.createSealedVersion(pid, eid, secretId, {
+      version,
+      key_id: key.key_id,
+      ...sealed,
+      ...(service ? { service } : {}),
+    });
     return v.version;
   } catch (e) {
     sealKeys.delete(eid);
@@ -732,7 +740,9 @@ export async function load(
     import("./pages/gateway-data"),
     import("./pages/bindings-data"),
   ]);
-  bindingStore.useBindings.set(gatewayBindings.map((b) => ({ id: b.id, kind: b.kind, name: b.name, spec: b.spec })));
+  bindingStore.useBindings.set(
+    gatewayBindings.map((b) => ({ id: b.id, kind: b.kind, name: b.name, spec: b.spec, source: b.source })),
+  );
   // The API reports each tool's switch; what kind of tool it is comes from the console's own catalog. The local
   // layer runs in the desktop app and is not in the API, so its catalog rows stay.
   platform.useTools.set((catalog) => [

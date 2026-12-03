@@ -10,5 +10,6 @@ import { GatewayBindingsService } from "./gateway-bindings.service.js";
   imports: [AuthModule, UsersModule],
   providers: [GatewayBindingsService, OrgBindingGuard, ServiceOrgGuard],
   controllers: [GatewayBindingsController, InternalGatewayBindingsController],
+  exports: [GatewayBindingsService],
 })
 export class GatewayBindingsModule {}

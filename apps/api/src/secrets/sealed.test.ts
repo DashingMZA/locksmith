@@ -183,6 +183,52 @@ describe("sealed versions", () => {
     await a.close();
   });
 
+  it("gives a detected known service its relay binding, replaces only a catalog one, and refuses an unknown service", async () => {
+    const { a, http, o, env, s, versions } = await setup();
+    const k = (await http.get(`${env}/seal-key`).set(DEV_ORG, o).expect(200)).body;
+    const body = (version: number, service?: string) => ({
+      version,
+      key_id: k.key_id,
+      ciphertext: payload(),
+      wrapped_dek: hpke(k.key_id),
+      ...(service ? { service } : {}),
+    });
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    const bindings = async (secret: string) =>
+      (
+        await admin.query(
+          "SELECT kind, source, spec FROM gateway_binding_defs WHERE spec->>'secret_id' = $1 ORDER BY created_at",
+          [secret],
+        )
+      ).rows;
+
+    await http.post(versions).set(DEV_ORG, o).send(body(1, "nope")).expect(400);
+    expect(await bindings(s)).toEqual([]);
+    sink.events.length = 0;
+    await http.post(versions).set(DEV_ORG, o).send(body(1, "github")).expect(201);
+    expect(await bindings(s)).toEqual([
+      {
+        kind: "http",
+        source: "catalog",
+        spec: { secret_id: s, origin: "https://api.github.com", header: "Authorization", template: "Bearer {secret}" },
+      },
+    ]);
+    expect(sink.events.map((e) => e.kind)).toEqual(["secret.version_created", "binding.created"]);
+    // Another known service replaces a catalog binding.
+    await http.post(versions).set(DEV_ORG, o).send(body(2, "anthropic")).expect(201);
+    expect((await bindings(s))[0].spec).toMatchObject({ origin: "https://api.anthropic.com", header: "x-api-key" });
+    // A person's binding is kept.
+    await admin.query("UPDATE gateway_binding_defs SET source = 'manual' WHERE spec->>'secret_id' = $1", [s]);
+    await http.post(versions).set(DEV_ORG, o).send(body(3, "stripe")).expect(201);
+    expect(await bindings(s)).toMatchObject([{ source: "manual", spec: { origin: "https://api.anthropic.com" } }]);
+    // No service, no binding change.
+    await http.post(versions).set(DEV_ORG, o).send(body(4)).expect(201);
+    expect(await bindings(s)).toHaveLength(1);
+    await admin.end();
+    await a.close();
+  });
+
   it("records each saved version in the ledger, ids and the version only, and saves nothing it cannot record", async () => {
     const { a, http, o, env, s, versions } = await setup();
     const k = (await http.get(`${env}/seal-key`).set(DEV_ORG, o).expect(200)).body;

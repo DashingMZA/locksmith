@@ -20,6 +20,7 @@ import {
   fieldsOf,
   kindLabel,
   problem,
+  sourceLabel,
   specOf,
   targetOf,
   usageOf,
@@ -213,8 +214,8 @@ function Bindings({ say }: PageProps) {
       (r) => r.createBinding({ kind: f.kind, name: f.name, spec } as Parameters<typeof r.createBinding>[0]),
       (made) => {
         const b: Binding = made
-          ? { id: made.id, kind: made.kind, name: made.name, spec: made.spec }
-          : { id: `local-${Date.now()}`, kind: f.kind, name: f.name, spec };
+          ? { id: made.id, kind: made.kind, name: made.name, spec: made.spec, source: "manual" }
+          : { id: `local-${Date.now()}`, kind: f.kind, name: f.name, spec, source: "manual" };
         setList((l) => [...l, b]);
         setOpen(null);
         say(`The gateway can now use ${secretName(spec["secret_id"])} for ${f.name}`);
@@ -228,7 +229,9 @@ function Bindings({ say }: PageProps) {
       (r) => r.replaceBinding(old.id, { name: f.name, spec }),
       (made) => {
         setList((l) =>
-          l.map((b) => (b.id === old.id ? { ...b, name: made?.name ?? f.name, spec: made?.spec ?? spec } : b)),
+          l.map((b) =>
+            b.id === old.id ? { ...b, name: made?.name ?? f.name, spec: made?.spec ?? spec, source: "manual" } : b,
+          ),
         );
         setOpen(null);
         say(`Saved ${f.name}`);
@@ -251,7 +254,7 @@ function Bindings({ say }: PageProps) {
     <section>
       <Head
         title="Bindings"
-        sub="A binding says where the gateway may send a secret and how. Agents still need a grant to use it."
+        sub="Where the gateway may send each secret. A known service's key gets its binding when it is saved; any other secret is bound to the first https address an agent uses it with. Agents still need a grant."
       >
         <Button type="button" onClick={() => setOpen("new")} disabled={open === "new"}>
           <Icon name="plus" />
@@ -277,7 +280,8 @@ function Bindings({ say }: PageProps) {
       )}
       {sorted.length === 0 ? (
         <Empty icon="http">
-          <b>No bindings yet.</b> Add one to let the gateway use a secret for an API, Git host, AWS role or MCP server.
+          <b>No bindings yet.</b> They appear as secrets are saved and used. Add one by hand for a Git host, AWS role or
+          MCP server, or to choose the address yourself.
         </Empty>
       ) : (
         <div className="table-wrap">
@@ -289,6 +293,7 @@ function Bindings({ say }: PageProps) {
                 <TableHead>Goes to</TableHead>
                 <TableHead>Secret</TableHead>
                 <TableHead>How</TableHead>
+                <TableHead>Set by</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -304,6 +309,9 @@ function Bindings({ say }: PageProps) {
                   <TableCell className="mono">{targetOf(b)}</TableCell>
                   <TableCell className="mono">{secretName(b.spec["secret_id"])}</TableCell>
                   <TableCell className="text-muted-foreground small">{usageOf(b)}</TableCell>
+                  <TableCell>
+                    <Badge variant={b.source === "first_use" ? "outline" : "secondary"}>{sourceLabel(b.source)}</Badge>
+                  </TableCell>
                   <TableCell className="num whitespace-nowrap">
                     <Button
                       variant="ghost"

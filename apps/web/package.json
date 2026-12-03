@@ -17,6 +17,7 @@
     "@locksmith-hq/ui": "*",
     "@locksmith/control-plane-client": "*",
     "@locksmith/seal": "*",
+    "@locksmith/service-catalog": "*",
     "cn": "^0.5.2",
     "lucide-react": "^1.82.0",
     "oidc-client-ts": "^3.5.0",

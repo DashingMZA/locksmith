@@ -2561,6 +2561,10 @@
                   "key_id": {
                     "type": "string"
                   },
+                  "service": {
+                    "maxLength": 32,
+                    "type": "string"
+                  },
                   "version": {
                     "maximum": 2147483647,
                     "minimum": 1,

@@ -30,6 +30,11 @@ export const NewSealedVersion = z.strictObject({
   ciphertext: z.string().max(100_000),
   /** A0-7 `dek-wrap` blob with alg_id 3 (HPKE), 100 bytes, base64. */
   wrapped_dek: z.string().max(200),
+  /**
+   * A known service the client detected from the value's prefix before sealing (GW-2), by its catalog id. The secret
+   * gets that service's relay binding unless it already has one a person or a first use set. Never the value.
+   */
+  service: z.string().max(32).optional(),
 });
 export type NewSealedVersion = z.infer<typeof NewSealedVersion>;
 

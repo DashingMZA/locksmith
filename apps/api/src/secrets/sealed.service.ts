@@ -1,7 +1,9 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { CoreClient } from "@locksmith/core-client";
+import { serviceById } from "@locksmith/service-catalog";
 import { AUDIT_SINK, type AuditSink, DEV_AUTH_ACTOR } from "../audit/audit-sink.js";
 import { CORE_CLIENT } from "../core/core.tokens.js";
+import { GatewayBindingsService } from "../gateway-bindings/gateway-bindings.service.js";
 import { ProblemException } from "../platform/problem.js";
 import { ProjectAccess } from "../tenant/project-access.js";
 import { TenantService, type Tx } from "../tenant/tenant.service.js";
@@ -65,6 +67,7 @@ export class SealedService {
     @Inject(CORE_CLIENT) private readonly core: Pick<CoreClient, "provisionSealKey">,
     @Inject(AUDIT_SINK) private readonly audit: AuditSink,
     @Inject(ProjectAccess) private readonly access: ProjectAccess,
+    @Inject(GatewayBindingsService) private readonly bindings: GatewayBindingsService,
   ) {}
 
   private get tx(): Tx {
@@ -154,6 +157,9 @@ export class SealedService {
     if (!UUID.test(input.key_id) || !wrapKey.equals(uuidBytes(input.key_id)))
       throw new ProblemException("validation", "`wrapped_dek` was not sealed to `key_id`");
     await this.access.require(projectId, "developer");
+    const service = input.service === undefined ? undefined : serviceById(input.service);
+    if (input.service !== undefined && !service)
+      throw new ProblemException("validation", "`service` is not a known service");
 
     const secret = await this.tx
       .selectFrom("secrets")
@@ -197,6 +203,8 @@ export class SealedService {
       target: { type: "secret", id: secretId },
       attrs: { version: row.version },
     });
+    // A known service's relay binding, in the same transaction as the version (GW-2).
+    if (service) await this.bindings.bindCatalog(secretId, service);
     this.log.log({ secret_id: secretId, version: row.version }, "sealed secret version stored");
     return {
       secret_id: secretId,
