@@ -4,7 +4,7 @@
 //! Each request is routed to the app of the org named by its **verified** agent token, and to
 //! nothing else: no header, path or binding can name the org. An org's app ([`org_app`]) is
 //! built from that org's bindings, read from the control plane
-//! (`GET /internal/v1/gateway/bindings`, service token, org header), and holds every per-org
+//! (`GET /internal/v1/gateway/org-bindings`, service token, org header), and holds every per-org
 //! cache in its own instances, so one org's keys, grants or sessions can never answer another
 //! org's request.
 //!
@@ -38,7 +38,7 @@ use crate::config::Bindings;
 use crate::decrypt::{BoxFuture, ControlPlane, Internal};
 use crate::org_app::{self, OrgApp, Shared};
 
-const PATH: &str = "internal/v1/gateway/bindings";
+const PATH: &str = "internal/v1/gateway/org-bindings";
 const MAX_BINDINGS_RESPONSE: usize = 256 * 1024;
 
 /// Why an org's bindings could not be read. Carries no body.
@@ -336,7 +336,7 @@ mod tests {
         for (org, agent) in [(ORG_A, AGENT_A), (ORG_B, AGENT_B)] {
             let org_h = org.to_string();
             Mock::given(method("GET"))
-                .and(path("/internal/v1/gateway/bindings"))
+                .and(path("/internal/v1/gateway/org-bindings"))
                 .and(header("x-locksmith-org", org_h.as_str()))
                 .respond_with(ResponseTemplate::new(200).set_body_json(bindings_json(org)))
                 .mount(&cp)
@@ -506,7 +506,7 @@ mod tests {
     async fn the_control_plane_must_answer_for_the_org_asked() {
         let cp = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/internal/v1/gateway/bindings"))
+            .and(path("/internal/v1/gateway/org-bindings"))
             .respond_with(ResponseTemplate::new(200).set_body_json(bindings_json(ORG_A)))
             .mount(&cp)
             .await;

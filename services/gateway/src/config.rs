@@ -383,7 +383,7 @@ impl Bindings {
         Ok(parsed)
     }
 
-    /// Turn off every `allow_private_hosts`.
+    /// Turn off every `allow_private_hosts` (and Git's `plain_http`).
     pub fn forbid_private_hosts(&mut self) {
         for b in &mut self.bindings {
             b.allow_private_hosts = false;
@@ -393,6 +393,8 @@ impl Bindings {
         }
         for b in &mut self.git_bindings {
             b.allow_private_hosts = false;
+            // Plain HTTP is for a local Git server; the shared gateway speaks HTTPS only.
+            b.plain_http = false;
         }
         for b in &mut self.mcp_upstreams {
             b.allow_private_hosts = false;
