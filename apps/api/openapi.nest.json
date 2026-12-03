@@ -77,6 +77,91 @@
         }
       }
     },
+    "/internal/v1/gateway/org-bindings/pin": {
+      "post": {
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "agent_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string"
+                  },
+                  "header": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9-]+$",
+                    "type": "string"
+                  },
+                  "origin": {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  "secret_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "type": "string"
+                  },
+                  "template": {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agent_id",
+                  "secret_id",
+                  "origin",
+                  "header",
+                  "template"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "additionalProperties": false,
+                  "properties": {
+                    "header": {
+                      "type": "string"
+                    },
+                    "origin": {
+                      "type": "string"
+                    },
+                    "secret_id": {
+                      "type": "string"
+                    },
+                    "template": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "secret_id",
+                    "origin",
+                    "header",
+                    "template"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {},
+          "401": {},
+          "409": {},
+          "503": {}
+        }
+      }
+    },
     "/v1/agent-sessions": {
       "get": {
         "parameters": [],
@@ -227,6 +312,20 @@
                           "name": {
                             "type": "string"
                           },
+                          "pinned_by": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "enum": [
+                              "manual",
+                              "catalog",
+                              "first_use"
+                            ],
+                            "type": "string"
+                          },
                           "spec": {
                             "additionalProperties": {},
                             "propertyNames": {
@@ -243,6 +342,8 @@
                           "kind",
                           "name",
                           "spec",
+                          "source",
+                          "pinned_by",
                           "created_at",
                           "updated_at"
                         ],
@@ -563,6 +664,20 @@
                     "name": {
                       "type": "string"
                     },
+                    "pinned_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "enum": [
+                        "manual",
+                        "catalog",
+                        "first_use"
+                      ],
+                      "type": "string"
+                    },
                     "spec": {
                       "additionalProperties": {},
                       "propertyNames": {
@@ -579,6 +694,8 @@
                     "kind",
                     "name",
                     "spec",
+                    "source",
+                    "pinned_by",
                     "created_at",
                     "updated_at"
                   ],
@@ -680,6 +797,20 @@
                     "name": {
                       "type": "string"
                     },
+                    "pinned_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source": {
+                      "enum": [
+                        "manual",
+                        "catalog",
+                        "first_use"
+                      ],
+                      "type": "string"
+                    },
                     "spec": {
                       "additionalProperties": {},
                       "propertyNames": {
@@ -696,6 +827,8 @@
                     "kind",
                     "name",
                     "spec",
+                    "source",
+                    "pinned_by",
                     "created_at",
                     "updated_at"
                   ],

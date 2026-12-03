@@ -10,18 +10,31 @@ import {
   NewGatewayBinding,
   type OrgBindingsDocument,
   parseSpec,
+  PinRequest,
 } from "./gateway-bindings.schemas.js";
 
 /** Most bindings an org may have: the gateway reads them all on every refresh (at most 256 KB). */
 const MAX_BINDINGS = 200;
 
-type Row = { id: string; kind: string; name: string; spec: unknown; created_at: unknown; updated_at: unknown };
+type Row = {
+  id: string;
+  kind: string;
+  name: string;
+  spec: unknown;
+  source: string;
+  pinned_by: string | null;
+  created_at: unknown;
+  updated_at: unknown;
+};
+const COLUMNS = ["id", "kind", "name", "spec", "source", "pinned_by", "created_at", "updated_at"] as const;
 
 const toBinding = (r: Row): GatewayBinding => ({
   id: r.id,
   kind: r.kind as BindingKind,
   name: r.name,
   spec: r.spec as Record<string, unknown>,
+  source: r.source as GatewayBinding["source"],
+  pinned_by: r.pinned_by,
   created_at: new Date(r.created_at as string).toISOString(),
   updated_at: new Date(r.updated_at as string).toISOString(),
 });
@@ -68,7 +81,7 @@ export class GatewayBindingsService {
   async list(): Promise<GatewayBinding[]> {
     const rows = await this.ctx()
       .tx.selectFrom("gateway_binding_defs")
-      .select(["id", "kind", "name", "spec", "created_at", "updated_at"])
+      .select(COLUMNS)
       .orderBy("name")
       .limit(MAX_BINDINGS)
       .execute();
@@ -94,7 +107,7 @@ export class GatewayBindingsService {
         spec: JSON.stringify(input.spec),
         created_by: me ?? null,
       })
-      .returning(["id", "kind", "name", "spec", "created_at", "updated_at"])
+      .returning(COLUMNS)
       .executeTakeFirstOrThrow();
     await this.record("binding.created", orgId, actor, row.id, input.kind, String(input.spec.secret_id));
     return toBinding(row);
@@ -111,9 +124,16 @@ export class GatewayBindingsService {
     await this.requireSecret(String(spec.secret_id));
     const row = await tx
       .updateTable("gateway_binding_defs")
-      .set({ name: input.name, spec: JSON.stringify(spec), updated_at: sql<Date>`now()` })
+      // A person's edit makes any binding theirs, a catalog or first-use one included.
+      .set({
+        name: input.name,
+        spec: JSON.stringify(spec),
+        source: "manual",
+        pinned_by: null,
+        updated_at: sql<Date>`now()`,
+      })
       .where("id", "=", id)
-      .returning(["id", "kind", "name", "spec", "created_at", "updated_at"])
+      .returning(COLUMNS)
       .executeTakeFirstOrThrow();
     await this.record("binding.updated", orgId, actor, id, kind, String(spec.secret_id));
     return toBinding(row);
@@ -130,6 +150,66 @@ export class GatewayBindingsService {
     if (!row) throw new ProblemException("not-found");
     const spec = row.spec as { secret_id?: unknown };
     await this.record("binding.deleted", orgId, actor, id, row.kind, String(spec.secret_id ?? ""));
+  }
+
+  /**
+   * `POST /internal/v1/gateway/org-bindings/pin` (gateway only, GW-2): pins a secret with no binding to the origin an
+   * agent relayed it to, and returns the secret's relay binding either way. Create-only: a secret with any binding
+   * keeps it (a relay binding is returned as it is; another kind is a `409`), so the gateway can never widen one.
+   * Concurrent pins from several gateway instances end with one row: the per-kind unique index decides.
+   */
+  async pin(body: unknown) {
+    const input = PinRequest.parse(body);
+    const { orgId, tx } = this.ctx();
+    await this.requireSecret(input.secret_id);
+    const agent = await tx.selectFrom("agents").select("id").where("id", "=", input.agent_id).executeTakeFirst();
+    if (!agent) throw new ProblemException("validation", "agent_id is not an agent of this org");
+    const bound = () =>
+      tx
+        .selectFrom("gateway_binding_defs")
+        .select(["id", "kind", "spec"])
+        .where(sql<string>`spec ->> 'secret_id'`, "=", input.secret_id)
+        .execute();
+    const relayOf = (rows: { kind: string; spec: unknown }[]) => {
+      const relay = rows.find((r) => r.kind === "http");
+      if (!relay) throw new ProblemException("conflict", "the secret is bound for another kind, or the name is taken");
+      const s = relay.spec as Record<string, string>;
+      return { secret_id: s["secret_id"], origin: s["origin"], header: s["header"], template: s["template"] };
+    };
+    // A secret that has any binding keeps it: never add a relay binding next to another kind's.
+    const existing = await bound();
+    if (existing.length > 0) return relayOf(existing);
+    const host = new URL(input.origin).hostname;
+    const slug =
+      host
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 24) || "host";
+    const spec = { secret_id: input.secret_id, origin: input.origin, header: input.header, template: input.template };
+    const made = await tx
+      .insertInto("gateway_binding_defs")
+      .values({
+        org_id: orgId,
+        kind: "http",
+        name: `${slug}-${input.secret_id.slice(0, 6)}`.replace(/^-/, ""),
+        spec: JSON.stringify(spec),
+        source: "first_use",
+        pinned_by: input.agent_id,
+      })
+      .onConflict((oc) => oc.doNothing())
+      .returning(["id"])
+      .executeTakeFirst();
+    const pinned = relayOf(await bound());
+    if (made) {
+      await this.audit.appendAdmin({
+        kind: "binding.pinned",
+        orgId,
+        actor: { type: "agent", id: input.agent_id },
+        target: { type: "org", id: orgId },
+        attrs: { binding_id: made.id, binding_kind: "http", secret_id: input.secret_id, host },
+      });
+    }
+    return pinned;
   }
 
   private async record(

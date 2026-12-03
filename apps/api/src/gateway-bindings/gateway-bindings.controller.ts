@@ -46,4 +46,11 @@ export class InternalGatewayBindingsController {
   document() {
     return this.svc.document();
   }
+
+  /** GW-2: pin a secret with no binding to the first origin an agent relayed it to (create-only). */
+  @Post("pin")
+  @HttpCode(200)
+  pin(@Body() body: unknown) {
+    return this.svc.pin(body);
+  }
 }

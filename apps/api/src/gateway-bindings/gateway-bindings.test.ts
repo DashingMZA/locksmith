@@ -300,3 +300,96 @@ describe("GET /internal/v1/gateway/org-bindings", () => {
     await a.close();
   });
 });
+
+describe("POST /internal/v1/gateway/org-bindings/pin", () => {
+  const PIN = "/internal/v1/gateway/org-bindings/pin";
+  const agentIn = async (org: string, name: string) =>
+    (
+      await admin.query<{ id: string }>(
+        "INSERT INTO agents (org_id, name, enrollment_hash) VALUES ($1, $2, '$argon2id$stub') RETURNING id",
+        [org, name],
+      )
+    ).rows[0]!.id;
+  const pin = (h: ReturnType<typeof request>, org: string, body: object) =>
+    h.post(PIN).set("Authorization", `Bearer ${TOKEN}`).set("X-Locksmith-Org", org).send(body);
+
+  it("pins a secret with no binding once, never widens it, and records the first pin", async () => {
+    const a = await app();
+    const h = request(a.getHttpServer());
+    const x = await orgWithSecrets(h, "pin-x");
+    const agent = await agentIn(x.org, "pin-agent");
+    const first = {
+      agent_id: agent,
+      secret_id: x.s1,
+      origin: "https://api.example.com",
+      header: "Authorization",
+      template: "Bearer {secret}",
+    };
+    const got = (await pin(h, x.org, first).expect(200)).body;
+    expect(got).toEqual({
+      secret_id: x.s1,
+      origin: "https://api.example.com",
+      header: "Authorization",
+      template: "Bearer {secret}",
+    });
+    // A second first use elsewhere gets the stored pin back, unchanged.
+    const again = (await pin(h, x.org, { ...first, origin: "https://evil.example" }).expect(200)).body;
+    expect(again.origin).toBe("https://api.example.com");
+    const list = (await h.get("/v1/gateway-bindings").set(DEV_ORG, x.org).expect(200)).body.items;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ kind: "http", source: "first_use", pinned_by: agent });
+    expect(events).toEqual([
+      {
+        kind: "binding.pinned",
+        orgId: x.org,
+        actor: { type: "agent", id: agent },
+        target: { type: "org", id: x.org },
+        attrs: { binding_id: list[0].id, binding_kind: "http", secret_id: x.s1, host: "api.example.com" },
+      },
+    ]);
+    // An edit on the Bindings page makes it the person's.
+    const edited = await h
+      .put(`/v1/gateway-bindings/${list[0].id}`)
+      .set(DEV_ORG, x.org)
+      .send({ name: "api", spec: { ...got } })
+      .expect(200);
+    expect(edited.body).toMatchObject({ source: "manual", pinned_by: null });
+    await a.close();
+  });
+
+  it("refuses a secret bound for another kind, another org's agent or secret, and a bad origin", async () => {
+    const a = await app();
+    const h = request(a.getHttpServer());
+    const x = await orgWithSecrets(h, "pin-refuse-x");
+    const y = await orgWithSecrets(h, "pin-refuse-y");
+    const agent = await agentIn(x.org, "pin-refuse-agent");
+    const theirs = await agentIn(y.org, "pin-refuse-theirs");
+    await h
+      .post("/v1/gateway-bindings")
+      .set(DEV_ORG, x.org)
+      .send({
+        kind: "git",
+        name: "gh",
+        spec: { secret_id: x.s2, host: "github.com", repo_prefix: "acme", services: ["fetch"] },
+      })
+      .expect(201);
+    const body = {
+      agent_id: agent,
+      secret_id: x.s2,
+      origin: "https://api.github.com",
+      header: "Authorization",
+      template: "Bearer {secret}",
+    };
+    await pin(h, x.org, body).expect(409);
+    await pin(h, x.org, { ...body, secret_id: x.s1, agent_id: theirs }).expect(400);
+    await pin(h, x.org, { ...body, secret_id: y.s1 }).expect(400);
+    await pin(h, x.org, { ...body, secret_id: x.s1, origin: "http://api.example.com" }).expect(400);
+    await h
+      .post(PIN)
+      .set("X-Locksmith-Org", x.org)
+      .send({ ...body, secret_id: x.s1 })
+      .expect(401);
+    expect(events.map((e) => e.kind)).toEqual(["binding.created"]);
+    await a.close();
+  });
+});
