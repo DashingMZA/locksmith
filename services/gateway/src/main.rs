@@ -4,15 +4,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ls_control_plane::db::{self, Database, DbReadiness, PROBE_INTERVAL, PoolSettings};
+use ls_control_plane::readiness::{Readiness, ReadyFlag};
 use ls_control_plane::telemetry;
-use ls_envelope::{BaoToken, OpenBaoTransit, WrapKeyId};
+use ls_envelope::{AwsCredentials, AwsKms, BaoToken, OpenBaoTransit, WrapKeyId};
 use ls_gateway::agent_access::{AccessCheck, HEARTBEAT};
 use ls_gateway::app::{self, AppState};
 use ls_gateway::audit::HttpAudit;
 use ls_gateway::auth::{AgentAuth, HttpJwks, JwksSettings};
 use ls_gateway::bindings_publish;
-use ls_gateway::config::{self, Config};
-use ls_gateway::decrypt::{CacheSettings, ControlPlane, Decryptor, DekCache};
+use ls_gateway::config::{self, Config, UnwrapConfig};
+use ls_gateway::decrypt::{CacheSettings, ControlPlane, Decryptor, DekCache, Unwrapper};
 use ls_gateway::egress::SystemResolver;
 use ls_gateway::grants::{GrantCache, GrantCacheSettings};
 use ls_gateway::mcp_clients::ClientsCache;
@@ -21,6 +22,7 @@ use ls_gateway::mcp_settings::SettingsCache;
 use ls_gateway::pg::{Connector, PgListener, PgListenerOptions, PgRelayUpstream, tls_acceptor};
 use ls_gateway::relay::{Relay, RelayOptions};
 use ls_gateway::ttl::MAX_CACHE_TTL;
+use ls_gateway::upkeep::Upkeep;
 use secrecy::ExposeSecret;
 use tracing_subscriber::EnvFilter;
 
@@ -63,36 +65,70 @@ async fn main() -> ExitCode {
         Err(_) => return ExitCode::FAILURE,
     };
 
-    let Ok(options) = db::connect_options(&config.database_url) else {
-        tracing::error!(
-            "environment variable {} has an invalid value",
-            config::ENV_DATABASE_URL
-        );
-        return ExitCode::FAILURE;
+    // The gateway never migrates and reads nothing from the database: the control plane owns
+    // the schema, and material, grants and audit all go through its internal API. With
+    // `DATABASE_URL` set the gateway is ready while Postgres answers; without it (Lambda) it is
+    // ready while it serves.
+    let (readiness, database): (Arc<dyn Readiness>, _) = match &config.database_url {
+        Some(url) => {
+            let Ok(options) = db::connect_options(url) else {
+                tracing::error!(
+                    "environment variable {} has an invalid value",
+                    config::ENV_DATABASE_URL
+                );
+                return ExitCode::FAILURE;
+            };
+            let database = Database::connect_lazy(options, PoolSettings::default());
+            let readiness = Arc::new(DbReadiness::new());
+            readiness.set_migrated();
+            let probe = database.spawn_readiness_probe(readiness.clone(), PROBE_INTERVAL);
+            (readiness, Some((database, probe)))
+        }
+        None => (Arc::new(ReadyFlag::new(true)), None),
     };
-    // The gateway never migrates: the control plane owns the schema. It is ready while Postgres
-    // answers. Relay audit goes to the control plane's ledger endpoint, not to this database.
-    let database = Database::connect_lazy(options, PoolSettings::default());
-    let readiness = Arc::new(DbReadiness::new());
-    readiness.set_migrated();
-    let probe = database.spawn_readiness_probe(readiness.clone(), PROBE_INTERVAL);
 
-    // Decrypt path (S3 design decision 3): the gateway's OpenBao token may decrypt. Unwrap
-    // accepts any version of the configured key name, so the version here is only nominal.
-    let Ok(key) = WrapKeyId::new(&config.openbao.key, 1) else {
-        tracing::error!(
-            "environment variable {} has an invalid value",
-            config::ENV_OPENBAO_KEY
-        );
-        return ExitCode::FAILURE;
-    };
-    let token = BaoToken::new(config.openbao.token.expose_secret().to_owned());
-    let Ok(transit) = OpenBaoTransit::new(&config.openbao.addr, key, token) else {
-        tracing::error!(
-            "OpenBao client could not be configured ({})",
-            config::ENV_OPENBAO_ADDR
-        );
-        return ExitCode::FAILURE;
+    // Decrypt path (S3 design decision 3): only the gateway's KMS credentials may decrypt.
+    // Unwrap accepts any version of the configured key name, so the version here is only nominal.
+    let unwrapper: Arc<dyn Unwrapper> = match &config.unwrap {
+        UnwrapConfig::OpenBao(openbao) => {
+            let Ok(key) = WrapKeyId::new(&openbao.key, 1) else {
+                tracing::error!(
+                    "environment variable {} has an invalid value",
+                    config::ENV_OPENBAO_KEY
+                );
+                return ExitCode::FAILURE;
+            };
+            let token = BaoToken::new(openbao.token.expose_secret().to_owned());
+            let Ok(transit) = OpenBaoTransit::new(&openbao.addr, key, token) else {
+                tracing::error!(
+                    "OpenBao client could not be configured ({})",
+                    config::ENV_OPENBAO_ADDR
+                );
+                return ExitCode::FAILURE;
+            };
+            Arc::new(transit)
+        }
+        // AWS KMS with the role's credentials from the environment (a Lambda function's role,
+        // which needs only `kms:Decrypt` on this key).
+        UnwrapConfig::AwsKms(kms) => {
+            let Ok(key) = WrapKeyId::new(&kms.key, 1) else {
+                tracing::error!(
+                    "environment variable {} has an invalid value",
+                    config::ENV_AWS_KMS_KEY_NAME
+                );
+                return ExitCode::FAILURE;
+            };
+            let built = AwsCredentials::from_env()
+                .and_then(|creds| AwsKms::new(&kms.region, &kms.key_arn, key, creds));
+            let Ok(aws_kms) = built else {
+                tracing::error!(
+                    "AWS KMS client could not be configured ({}, AWS credentials)",
+                    config::ENV_AWS_KMS_KEY_ARN
+                );
+                return ExitCode::FAILURE;
+            };
+            Arc::new(aws_kms)
+        }
     };
     // Agent tokens (S4 task 2.1): verified through the control plane's JWKS, cached by kid.
     let Ok(jwks) = HttpJwks::new(&config.control_plane_url) else {
@@ -121,16 +157,33 @@ async fn main() -> ExitCode {
             AccessCheck::new(control_plane.clone(), HEARTBEAT).with_refusals(control_plane.clone()),
         ),
     );
-    // The sessions seen go to the control plane every heartbeat, for the console.
-    let heartbeat = auth.sessions().spawn(control_plane.clone());
     // Warm the key cache; a failure here is retried on the first request.
     auth.refresh().await;
     let cache = Arc::new(DekCache::new(CacheSettings::default()));
-    let sweeper = cache.spawn_sweeper(CACHE_SWEEP);
+    // The sessions seen go to the control plane every heartbeat, for the console, and expired
+    // DEKs are purged: on timers, or from the request path on a host that freezes the process
+    // between requests ([`ls_gateway::upkeep`]).
+    let (timers, upkeep) = match config.upkeep {
+        config::Upkeep::Timer => (
+            vec![
+                auth.sessions().spawn(control_plane.clone()),
+                cache.spawn_sweeper(CACHE_SWEEP),
+            ],
+            None,
+        ),
+        config::Upkeep::Request => (
+            Vec::new(),
+            Some(Upkeep::new(
+                auth.sessions(),
+                control_plane.clone(),
+                cache.clone(),
+            )),
+        ),
+    };
     let decryptor = Decryptor::new(
         config.bindings.org_id,
         control_plane.clone(),
-        Arc::new(transit),
+        unwrapper,
         cache,
     );
     // Grants (S4 task 2.2): read through the internal endpoint with the service token, cached for
@@ -245,12 +298,18 @@ async fn main() -> ExitCode {
         }
     };
 
-    let router = app::build(
+    let mut router = app::build(
         AppState::new(readiness)
             .with_relay(relay)
             .with_mcp(mcp)
             .with_tool_policy(tool_policy),
     );
+    if let Some(upkeep) = upkeep {
+        router = router.layer(axum::middleware::from_fn_with_state(
+            upkeep,
+            ls_gateway::upkeep::layer,
+        ));
+    }
     let listener = match tokio::net::TcpListener::bind(config.bind).await {
         Ok(l) => l,
         Err(e) => {
@@ -265,13 +324,16 @@ async fn main() -> ExitCode {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await;
-    probe.abort();
-    sweeper.abort();
-    heartbeat.abort();
+    for t in timers {
+        t.abort();
+    }
     if let Some(t) = pg_task {
         t.abort();
     }
-    database.close().await;
+    if let Some((database, probe)) = database {
+        probe.abort();
+        database.close().await;
+    }
     let _ = tokio::task::spawn_blocking(move || telemetry.shutdown()).await;
     match served {
         Ok(()) => ExitCode::SUCCESS,

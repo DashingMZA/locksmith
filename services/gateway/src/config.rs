@@ -37,6 +37,19 @@ pub const ENV_MCP_ALLOWED_HOSTS: &str = "LOCKSMITH_GATEWAY_MCP_ALLOWED_HOSTS";
 /// `true` serves `/mcp` without sessions, so any instance can answer any call (Lambda, several
 /// containers). Default `false`.
 pub const ENV_MCP_STATELESS: &str = "LOCKSMITH_GATEWAY_MCP_STATELESS";
+/// ARN (or id) of the AWS KMS key that unwraps DEKs. Set, the gateway unwraps with AWS KMS
+/// (credentials from the AWS environment, e.g. a Lambda function's role) instead of OpenBao,
+/// and the `OPENBAO_*` variables must be unset.
+pub const ENV_AWS_KMS_KEY_ARN: &str = "LOCKSMITH_GATEWAY_AWS_KMS_KEY_ARN";
+/// The key name recorded in wrapped DEKs (the core's `LOCKSMITH_CORE_AWS_KMS_KEY_NAME`).
+/// Default `aws`.
+pub const ENV_AWS_KMS_KEY_NAME: &str = "LOCKSMITH_GATEWAY_AWS_KMS_KEY_NAME";
+/// The AWS region of the KMS key (required with [`ENV_AWS_KMS_KEY_ARN`]; Lambda sets it).
+pub const ENV_AWS_REGION: &str = "AWS_REGION";
+/// How background upkeep runs: `timer` (default; a long-running server sends the session
+/// heartbeat and purges expired keys on timers) or `request` (a host that freezes the process
+/// between requests, such as Lambda: both run from the request path when due).
+pub const ENV_UPKEEP: &str = "LOCKSMITH_GATEWAY_UPKEEP";
 
 /// Shortest accepted bearer token, in bytes. Shorter values are rejected, not accepted as a
 /// guessable credential.
@@ -44,6 +57,7 @@ pub const MIN_TOKEN_BYTES: usize = 32;
 
 const DEFAULT_BIND: &str = "127.0.0.1:8090";
 const DEFAULT_TRANSIT_KEY: &str = "gateway";
+const DEFAULT_AWS_KMS_KEY_NAME: &str = "aws";
 
 /// Why configuration was rejected. Holds only names, never values.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,14 +112,17 @@ impl std::error::Error for ConfigError {}
 /// Gateway settings. No `Debug`/`Clone`: it holds tokens and a database URL with a password.
 pub struct Config {
     pub bind: SocketAddr,
-    pub database_url: SecretString,
+    /// Only for the readiness probe. Unset, the gateway needs no database and is ready while
+    /// it serves (it reads everything through the control plane).
+    pub database_url: Option<SecretString>,
     pub otlp_endpoint: Option<String>,
     /// The control plane: internal endpoints (material, grants) and the agent-token JWKS
     /// (`/.well-known/jwks.json`) that authenticates callers (S4 task 2.1).
     pub control_plane_url: Url,
     /// Presented to the control plane's internal material endpoint (S3 task 1).
     pub service_token: SecretString,
-    pub openbao: OpenBaoConfig,
+    /// Which KMS unwraps DEKs.
+    pub unwrap: UnwrapConfig,
     pub bindings: Bindings,
     /// [`ENV_AWS_STS_ENDPOINT`]: tests and the local Floci smoke only.
     pub aws_sts_endpoint: Option<String>,
@@ -115,6 +132,30 @@ pub struct Config {
     pub mcp_allowed_hosts: Vec<String>,
     /// `/mcp` without sessions ([`ENV_MCP_STATELESS`]).
     pub mcp_stateless: bool,
+    /// [`ENV_UPKEEP`].
+    pub upkeep: Upkeep,
+}
+
+/// [`ENV_UPKEEP`]: where the session heartbeat and the DEK purge run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upkeep {
+    Timer,
+    Request,
+}
+
+/// The KMS that unwraps DEKs: exactly one is configured.
+pub enum UnwrapConfig {
+    OpenBao(OpenBaoConfig),
+    AwsKms(AwsKmsConfig),
+}
+
+/// AWS KMS settings (no secret: credentials come from the AWS environment).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AwsKmsConfig {
+    pub region: String,
+    pub key_arn: String,
+    /// The key name recorded in wrapped DEKs.
+    pub key: String,
 }
 
 /// Where the Postgres listener binds and the TLS files it serves (paths only; the key is read
@@ -441,7 +482,9 @@ impl Config {
         let bind = get(ENV_BIND).unwrap_or_else(|| DEFAULT_BIND.to_owned());
         let bind: SocketAddr = bind.parse().map_err(|_| ConfigError::Invalid(ENV_BIND))?;
 
-        let database_url = SecretString::from(required(ENV_DATABASE_URL)?);
+        let database_url = get(ENV_DATABASE_URL)
+            .filter(|v| !v.trim().is_empty())
+            .map(SecretString::from);
         let otlp_endpoint = get(ENV_OTLP_ENDPOINT).filter(|v| !v.trim().is_empty());
         let service_token = token(ENV_SERVICE_TOKEN)?;
 
@@ -450,19 +493,34 @@ impl Config {
             .filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
             .ok_or(ConfigError::Invalid(ENV_CONTROL_PLANE_URL))?;
 
-        let openbao = OpenBaoConfig {
-            addr: required(ENV_OPENBAO_ADDR)?,
-            token: token(ENV_OPENBAO_TOKEN).or_else(|e| match e {
-                // OpenBao tokens are not required to be 32 bytes; only reject emptiness.
-                ConfigError::Invalid(var) => get(var)
-                    .filter(|v| !v.trim().is_empty() && v.trim() == v)
-                    .map(SecretString::from)
-                    .ok_or(ConfigError::Invalid(var)),
-                other => Err(other),
-            })?,
-            key: get(ENV_OPENBAO_KEY)
-                .filter(|v| !v.trim().is_empty())
-                .unwrap_or_else(|| DEFAULT_TRANSIT_KEY.to_owned()),
+        let aws_kms = get(ENV_AWS_KMS_KEY_ARN).filter(|v| !v.trim().is_empty());
+        let unwrap = match aws_kms {
+            Some(_) if get(ENV_OPENBAO_ADDR).is_some_and(|v| !v.trim().is_empty()) => {
+                return Err(ConfigError::Invalid(ENV_AWS_KMS_KEY_ARN));
+            }
+            Some(key_arn) => UnwrapConfig::AwsKms(AwsKmsConfig {
+                region: get(ENV_AWS_REGION)
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or(ConfigError::Missing(ENV_AWS_REGION))?,
+                key_arn: key_arn.trim().to_owned(),
+                key: get(ENV_AWS_KMS_KEY_NAME)
+                    .filter(|v| !v.trim().is_empty())
+                    .unwrap_or_else(|| DEFAULT_AWS_KMS_KEY_NAME.to_owned()),
+            }),
+            None => UnwrapConfig::OpenBao(OpenBaoConfig {
+                addr: required(ENV_OPENBAO_ADDR)?,
+                token: token(ENV_OPENBAO_TOKEN).or_else(|e| match e {
+                    // OpenBao tokens are not required to be 32 bytes; only reject emptiness.
+                    ConfigError::Invalid(var) => get(var)
+                        .filter(|v| !v.trim().is_empty() && v.trim() == v)
+                        .map(SecretString::from)
+                        .ok_or(ConfigError::Invalid(var)),
+                    other => Err(other),
+                })?,
+                key: get(ENV_OPENBAO_KEY)
+                    .filter(|v| !v.trim().is_empty())
+                    .unwrap_or_else(|| DEFAULT_TRANSIT_KEY.to_owned()),
+            }),
         };
 
         let path = required(ENV_BINDINGS)?;
@@ -510,18 +568,25 @@ impl Config {
             Some(_) => return Err(ConfigError::Invalid(ENV_MCP_STATELESS)),
         };
 
+        let upkeep = match get(ENV_UPKEEP).as_deref().map(str::trim) {
+            None | Some("" | "timer") => Upkeep::Timer,
+            Some("request") => Upkeep::Request,
+            Some(_) => return Err(ConfigError::Invalid(ENV_UPKEEP)),
+        };
+
         Ok(Self {
             bind,
             database_url,
             otlp_endpoint,
             control_plane_url,
             service_token,
-            openbao,
+            unwrap,
             bindings,
             aws_sts_endpoint,
             pg_listen,
             mcp_allowed_hosts,
             mcp_stateless,
+            upkeep,
         })
     }
 }
@@ -556,6 +621,73 @@ mod tests {
     }
 
     #[test]
+    fn database_url_is_optional() {
+        let mut e = env();
+        e.remove(ENV_DATABASE_URL);
+        assert!(load(&e, &bindings_toml("")).unwrap().database_url.is_none());
+        e.insert(ENV_DATABASE_URL, " ".to_owned());
+        assert!(load(&e, &bindings_toml("")).unwrap().database_url.is_none());
+    }
+
+    #[test]
+    fn aws_kms_replaces_openbao() {
+        let toml = bindings_toml("");
+        let arn = "arn:aws:kms:us-east-1:111122223333:key/0000";
+        let mut e = env();
+        e.remove(ENV_OPENBAO_ADDR);
+        e.remove(ENV_OPENBAO_TOKEN);
+        e.insert(ENV_AWS_KMS_KEY_ARN, arn.to_owned());
+        // The region is required with the key.
+        assert_eq!(
+            load(&e, &toml).err(),
+            Some(ConfigError::Missing(ENV_AWS_REGION))
+        );
+        e.insert(ENV_AWS_REGION, "us-east-1".to_owned());
+        match load(&e, &toml).unwrap().unwrap {
+            UnwrapConfig::AwsKms(k) => assert_eq!(
+                k,
+                AwsKmsConfig {
+                    region: "us-east-1".to_owned(),
+                    key_arn: arn.to_owned(),
+                    key: "aws".to_owned(),
+                }
+            ),
+            UnwrapConfig::OpenBao(_) => panic!("expected AWS KMS"),
+        }
+        e.insert(ENV_AWS_KMS_KEY_NAME, "prod".to_owned());
+        match load(&e, &toml).unwrap().unwrap {
+            UnwrapConfig::AwsKms(k) => assert_eq!(k.key, "prod"),
+            UnwrapConfig::OpenBao(_) => panic!("expected AWS KMS"),
+        }
+        // Both KMSes configured is ambiguous: refused.
+        e.insert(ENV_OPENBAO_ADDR, "http://localhost:8200".to_owned());
+        assert_eq!(
+            load(&e, &toml).err(),
+            Some(ConfigError::Invalid(ENV_AWS_KMS_KEY_ARN))
+        );
+    }
+
+    #[test]
+    fn upkeep_is_timer_by_default_and_parsed_strictly() {
+        let toml = bindings_toml("");
+        for (v, want) in [
+            ("timer", Upkeep::Timer),
+            ("", Upkeep::Timer),
+            ("request", Upkeep::Request),
+        ] {
+            let mut e = env();
+            e.insert(ENV_UPKEEP, v.to_owned());
+            assert_eq!(load(&e, &toml).unwrap().upkeep, want, "{v:?}");
+        }
+        let mut e = env();
+        e.insert(ENV_UPKEEP, "lambda".to_owned());
+        assert_eq!(
+            load(&e, &toml).err(),
+            Some(ConfigError::Invalid(ENV_UPKEEP))
+        );
+    }
+
+    #[test]
     fn mcp_stateless_is_off_by_default_and_parsed_strictly() {
         let toml = bindings_toml("");
         assert!(!load(&env(), &toml).unwrap().mcp_stateless);
@@ -582,7 +714,12 @@ mod tests {
     fn config_loads_with_defaults() {
         let c = load(&env(), &bindings_toml("")).expect("valid config");
         assert_eq!(c.bind, DEFAULT_BIND.parse().unwrap());
-        assert_eq!(c.openbao.key, "gateway");
+        match &c.unwrap {
+            UnwrapConfig::OpenBao(o) => assert_eq!(o.key, "gateway"),
+            UnwrapConfig::AwsKms(_) => panic!("OpenBao is the default"),
+        }
+        assert!(c.database_url.is_some());
+        assert_eq!(c.upkeep, Upkeep::Timer);
         assert_eq!(c.bindings.bindings.len(), 1);
         assert!(!c.bindings.bindings[0].allow_private_hosts);
         assert!(c.bindings.for_secret(SECRET.parse().unwrap()).is_some());
@@ -591,7 +728,6 @@ mod tests {
     #[test]
     fn config_requires_each_variable() {
         for var in [
-            ENV_DATABASE_URL,
             ENV_SERVICE_TOKEN,
             ENV_CONTROL_PLANE_URL,
             ENV_OPENBAO_ADDR,
