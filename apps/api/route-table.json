@@ -27,6 +27,11 @@
       "owner": "rust"
     },
     {
+      "method": "POST",
+      "path": "/internal/v1/audit/agent-refusals",
+      "owner": "rust"
+    },
+    {
       "method": "PUT",
       "path": "/internal/v1/gateway/bindings",
       "owner": "rust"

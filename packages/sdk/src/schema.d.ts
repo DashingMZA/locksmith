@@ -101,6 +101,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/audit/agent-refusals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a request the gateway refused because the org's agents are paused (gateway only)
+         * @description Appends `agent.refused` (outcome `denied`, `reason` `agents_paused`) with the agent as actor and target. The gateway sends it for each request it refuses while the org is paused, off the request path: the request is refused whether or not this succeeds. Unknown fields and reasons are a `400`.
+         */
+        post: operations["append_agent_refusal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/audit/events": {
         parameters: {
             query?: never;
@@ -2179,6 +2199,11 @@ export interface components {
             revoked: boolean;
         };
         /**
+         * @description Why the gateway refused an agent's request after its token verified.
+         * @enum {string}
+         */
+        AgentRefusalReason: "agents_paused";
+        /**
          * @description A minted agent token (RFC 6749 section 5.1 shape). No `Debug`: the token is a bearer
          *     credential for the gateway only.
          */
@@ -2544,6 +2569,18 @@ export interface components {
             agent_id: string;
             /** @description The client's display name from `initialize`; stored capped at 200 characters. */
             client_name: string;
+        };
+        /**
+         * @description One refused agent request. The agent and a reason code only: nothing of the request (no
+         *     token, secret, host or path) can reach the ledger.
+         */
+        NewAgentRefusal: {
+            /**
+             * Format: uuid
+             * @description The agent whose verified token made the request (the event's actor and target).
+             */
+            agent_id: string;
+            reason: components["schemas"]["AgentRefusalReason"];
         };
         NewEnvironment: {
             description?: string;
@@ -3334,6 +3371,87 @@ export interface operations {
             };
             /** @description Not found (including another org's secret) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    append_agent_refusal: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The org the agent belongs to (the agent token's `org`) */
+                "X-Locksmith-Org": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAgentRefusal"];
+            };
+        };
+        responses: {
+            /** @description Appended */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppendedEvent"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid service token or org header */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported media type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

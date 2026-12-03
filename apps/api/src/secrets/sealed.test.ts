@@ -8,7 +8,8 @@ import pg from "pg";
 import request from "supertest";
 import { GenericContainer, Wait, type StartedTestContainer } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { AUDIT_SINK } from "../audit/audit-sink.js";
+import { ServiceUnavailableException } from "@nestjs/common";
+import { AUDIT_SINK, type AdminAuditEvent } from "../audit/audit-sink.js";
 import { CORE_CLIENT } from "../core/core.tokens.js";
 import { createKysely, KYSELY, type Database } from "../db/db.module.js";
 import { ProblemFilter } from "../platform/problem.js";
@@ -41,11 +42,22 @@ const core = {
   }),
 };
 
+/** Records admin events; `fail` makes the next appends fail, as a core that is down would. */
+const sink = {
+  events: [] as AdminAuditEvent[],
+  fail: false,
+  append: async () => {},
+  async appendAdmin(e: AdminAuditEvent) {
+    if (this.fail) throw new ServiceUnavailableException();
+    this.events.push(e);
+  },
+};
+
 @Global()
 @Module({
   providers: [
     { provide: KYSELY, useFactory: () => db },
-    { provide: AUDIT_SINK, useValue: { append: async () => {}, appendAdmin: async () => {} } },
+    { provide: AUDIT_SINK, useValue: sink },
     { provide: CORE_CLIENT, useValue: core },
   ],
   exports: [KYSELY, AUDIT_SINK, CORE_CLIENT],
@@ -168,6 +180,37 @@ describe("sealed versions", () => {
     const list = (await http.get(`${env}/secrets/${s}/versions`).set(DEV_ORG, o).expect(200)).body.items;
     expect(list.map((v: { version: number }) => v.version)).toEqual([1, 2]);
     expect((await http.get(`${env}/secrets/${s}`).set(DEV_ORG, o).expect(200)).body.version_count).toBe(2);
+    await a.close();
+  });
+
+  it("records each saved version in the ledger, ids and the version only, and saves nothing it cannot record", async () => {
+    const { a, http, o, env, s, versions } = await setup();
+    const k = (await http.get(`${env}/seal-key`).set(DEV_ORG, o).expect(200)).body;
+    const body = (version: number) => ({
+      version,
+      key_id: k.key_id,
+      ciphertext: payload(),
+      wrapped_dek: hpke(k.key_id),
+    });
+    sink.events.length = 0;
+    await http.post(versions).set(DEV_ORG, o).send(body(1)).expect(201);
+    expect(sink.events).toEqual([
+      {
+        kind: "secret.version_created",
+        orgId: o,
+        actor: { type: "service", code: "dev_auth" },
+        target: { type: "secret", id: s },
+        attrs: { version: 1 },
+      },
+    ]);
+    expect(JSON.stringify(sink.events)).not.toContain(body(1).ciphertext);
+    sink.fail = true;
+    await http.post(versions).set(DEV_ORG, o).send(body(2)).expect(503);
+    sink.fail = false;
+    // The unrecorded version was rolled back, so 2 is still the next one.
+    expect((await http.get(`${env}/secrets/${s}`).set(DEV_ORG, o).expect(200)).body.version_count).toBe(1);
+    await http.post(versions).set(DEV_ORG, o).send(body(2)).expect(201);
+    expect(sink.events.map((e) => e.attrs)).toEqual([{ version: 1 }, { version: 2 }]);
     await a.close();
   });
 

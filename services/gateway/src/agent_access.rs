@@ -26,6 +26,7 @@ use crate::decrypt::{BoxFuture, ControlPlane};
 use crate::ttl::TtlCell;
 
 const ACCESS_PATH: &str = "internal/v1/agent-access";
+const REFUSALS_PATH: &str = "internal/v1/audit/agent-refusals";
 const SESSIONS_PATH: &str = "internal/v1/agent-sessions";
 const MAX_RESPONSE: usize = 256 * 1024;
 /// How often the seen sessions are reported (T8 design decision 1). The control plane counts a
@@ -88,11 +89,44 @@ impl AccessSource for ControlPlane {
     }
 }
 
+/// Records a refused request in the org's audit ledger: `agent.refused`, the agent and the reason.
+pub trait RefusalSink: Send + Sync {
+    fn record(&self, agent_id: Uuid, refusal: Refusal) -> BoxFuture<'_, Result<(), AccessError>>;
+}
+
+#[derive(Serialize)]
+struct RefusalBody {
+    agent_id: Uuid,
+    reason: &'static str,
+}
+
+impl RefusalSink for ControlPlane {
+    fn record(&self, agent_id: Uuid, refusal: Refusal) -> BoxFuture<'_, Result<(), AccessError>> {
+        Box::pin(async move {
+            // Only a pause is recorded: the one refusal an admin chose, so the ledger shows what it stopped.
+            let reason = match refusal {
+                Refusal::Paused => "agents_paused",
+                Refusal::Revoked | Refusal::Unavailable => return Err(AccessError),
+            };
+            let body =
+                serde_json::to_vec(&RefusalBody { agent_id, reason }).map_err(|_| AccessError)?;
+            match self
+                .internal_post_json(REFUSALS_PATH, body, MAX_RESPONSE)
+                .await
+            {
+                Ok((201, _)) => Ok(()),
+                _ => Err(AccessError),
+            }
+        })
+    }
+}
+
 /// The check [`crate::auth::AgentAuth`] runs after verifying a token: one read of the source
 /// for at most the TTL. Errors are never cached.
 pub struct AccessCheck {
     source: Arc<dyn AccessSource>,
     cell: TtlCell<AccessState>,
+    refusals: Option<Arc<dyn RefusalSink>>,
 }
 
 impl AccessCheck {
@@ -101,7 +135,30 @@ impl AccessCheck {
         Self {
             source,
             cell: TtlCell::new(ttl),
+            refusals: None,
         }
+    }
+
+    /// Record every request refused because the org's agents are paused (`agent.refused`).
+    pub fn with_refusals(mut self, sink: Arc<dyn RefusalSink>) -> Self {
+        self.refusals = Some(sink);
+        self
+    }
+
+    /// [`Self::check`] for a request by `agent_id`: a request refused because the org is paused
+    /// is recorded in the ledger. The record is written off the request path and never changes
+    /// the answer: the request is refused either way, and a record that fails is logged.
+    pub async fn check_agent(&self, agent_id: Uuid, jti: Option<Uuid>) -> Result<(), Refusal> {
+        let result = self.check(jti).await;
+        if let (Err(Refusal::Paused), Some(sink)) = (result, &self.refusals) {
+            let sink = sink.clone();
+            tokio::spawn(async move {
+                if sink.record(agent_id, Refusal::Paused).await.is_err() {
+                    tracing::warn!(agent.id = %agent_id, "paused refusal could not be recorded");
+                }
+            });
+        }
+        result
     }
 
     /// `Ok` when an agent holding a token with `jti` may proceed. A token without a `jti`
@@ -250,6 +307,29 @@ pub(crate) mod testkit {
         }
     }
 
+    /// Records every refusal; `fail` fails them.
+    #[derive(Default)]
+    pub struct StubRefusals {
+        pub recorded: Mutex<Vec<(Uuid, Refusal)>>,
+        pub fail: std::sync::atomic::AtomicBool,
+    }
+
+    impl RefusalSink for StubRefusals {
+        fn record(
+            &self,
+            agent_id: Uuid,
+            refusal: Refusal,
+        ) -> BoxFuture<'_, Result<(), AccessError>> {
+            self.recorded.lock().unwrap().push((agent_id, refusal));
+            let r = if self.fail.load(Ordering::SeqCst) {
+                Err(AccessError)
+            } else {
+                Ok(())
+            };
+            Box::pin(async move { r })
+        }
+    }
+
     /// Records every report.
     #[derive(Default)]
     pub struct StubSink {
@@ -269,7 +349,7 @@ pub(crate) mod testkit {
 
 #[cfg(test)]
 mod tests {
-    use super::testkit::{StubAccess, StubSink};
+    use super::testkit::{StubAccess, StubRefusals, StubSink};
     use super::*;
     use std::sync::atomic::Ordering;
 
@@ -321,6 +401,58 @@ mod tests {
 
         src.set(AccessState::default());
         assert_eq!(check.check(None).await, Ok(()), "resume restores access");
+    }
+
+    /// Wait for the spawned records to land.
+    async fn settle(sink: &StubRefusals, n: usize) -> Vec<(Uuid, Refusal)> {
+        for _ in 0..100 {
+            if sink.recorded.lock().unwrap().len() >= n {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        sink.recorded.lock().unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn each_request_refused_while_paused_is_recorded_and_nothing_else_is() {
+        let src = Arc::new(StubAccess::default());
+        let sink = Arc::new(StubRefusals::default());
+        let check = AccessCheck::new(src.clone(), Duration::ZERO).with_refusals(sink.clone());
+        assert_eq!(check.check_agent(AGENT, Some(JTI)).await, Ok(()));
+        src.set(AccessState {
+            paused: false,
+            revoked: HashSet::from([JTI]),
+        });
+        assert_eq!(
+            check.check_agent(AGENT, Some(JTI)).await,
+            Err(Refusal::Revoked)
+        );
+        src.fail.store(true, Ordering::SeqCst);
+        assert_eq!(
+            check.check_agent(AGENT, None).await,
+            Err(Refusal::Unavailable)
+        );
+        src.fail.store(false, Ordering::SeqCst);
+        // The pause check of a long-lived session is not a request: never recorded.
+        src.set(AccessState {
+            paused: true,
+            revoked: HashSet::new(),
+        });
+        assert_eq!(check.check(Some(JTI)).await, Err(Refusal::Paused));
+        assert_eq!(
+            check.check_agent(AGENT, Some(JTI)).await,
+            Err(Refusal::Paused)
+        );
+        assert_eq!(check.check_agent(AGENT, None).await, Err(Refusal::Paused));
+        assert_eq!(
+            settle(&sink, 2).await,
+            vec![(AGENT, Refusal::Paused), (AGENT, Refusal::Paused)]
+        );
+        // A record that cannot be written leaves the answer as it was.
+        sink.fail.store(true, Ordering::SeqCst);
+        assert_eq!(check.check_agent(AGENT, None).await, Err(Refusal::Paused));
+        assert_eq!(settle(&sink, 3).await.len(), 3);
     }
 
     #[tokio::test]

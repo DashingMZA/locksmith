@@ -116,7 +116,10 @@ async fn main() -> ExitCode {
             Arc::new(jwks),
             JwksSettings::default(),
         )
-        .with_access(AccessCheck::new(control_plane.clone(), HEARTBEAT)),
+        .with_access(
+            // Every request refused while paused is recorded in the audit ledger (`agent.refused`).
+            AccessCheck::new(control_plane.clone(), HEARTBEAT).with_refusals(control_plane.clone()),
+        ),
     );
     // The sessions seen go to the control plane every heartbeat, for the console.
     let heartbeat = auth.sessions().spawn(control_plane.clone());
