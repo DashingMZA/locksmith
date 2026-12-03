@@ -16,16 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
 import { Input } from "@locksmith-hq/ui/input";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@locksmith-hq/ui/alert-dialog";
+import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
@@ -1872,37 +1863,6 @@ const AgentIcon = ({ a }: { a?: Agent }) =>
     <Icon name={a?.icon ?? "s_unknown"} />
   );
 
-/**
- * A yes-or-no question before a destructive action, composed from the kit's AlertDialog.
- * shortcut: the kit's ConfirmDialog sets its own `data-slot`, so the theme's alert-dialog styles (background, padding)
- * do not reach it and it renders unstyled. Use ConfirmDialog here once the kit fixes that.
- */
-function Confirm(p: {
-  open: boolean;
-  onClose: () => void;
-  onConfirm: () => void;
-  title: string;
-  confirmLabel: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <AlertDialog open={p.open} onOpenChange={(open) => !open && p.onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{p.title}</AlertDialogTitle>
-          <AlertDialogDescription>{p.children}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={p.onConfirm}>
-            {p.confirmLabel}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 /** What a session reported by the gateway is for, when it names no secret the console can place. */
 const KIND: Record<string, string> = {
   http: "HTTP relay",
@@ -1999,7 +1959,8 @@ function Overview({ db }: { db: Db }) {
           </Button>
         )}
       </Head>
-      <Confirm
+      <ConfirmDialog
+        danger
         open={asking === "revoke"}
         onClose={() => setAsking(null)}
         onConfirm={() => db.revoke(live.map((s) => s.id))}
@@ -2008,8 +1969,9 @@ function Overview({ db }: { db: Db }) {
       >
         Each agent loses its current token within 10 seconds. Agents keep their grants, so one that signs in again opens
         a new session.
-      </Confirm>
-      <Confirm
+      </ConfirmDialog>
+      <ConfirmDialog
+        danger
         open={asking === "pause"}
         onClose={() => setAsking(null)}
         onConfirm={db.pause}
@@ -2018,7 +1980,7 @@ function Overview({ db }: { db: Db }) {
       >
         Within 10 seconds every agent in this workspace is refused, including new ones and live database sessions, until
         you resume. Unlocking and exporting your own secrets is not affected.
-      </Confirm>
+      </ConfirmDialog>
       <SectionHead inset>
         <h2>Sessions</h2>
         <span className="n">

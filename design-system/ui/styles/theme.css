@@ -156,7 +156,7 @@
 [data-slot="dialog-description"] { font-size: var(--font-size-md); color: var(--muted-foreground); }
 [data-slot="dialog-footer"] { flex-direction: row; justify-content: flex-end; gap: 8px; margin: 14px -20px -20px; padding: 12px 20px; border-top: 1px solid var(--border); border-radius: 0 0 6px 6px; background: var(--secondary); }
 [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"] { background: rgba(20, 18, 15, 0.46); backdrop-filter: none; }
-[data-slot="alert-dialog-content"] { gap: 12px; width: min(440px, calc(100% - 32px)); max-width: none; padding: 20px; border: 1px solid var(--input); border-radius: var(--radius-xl); background: var(--card); box-shadow: var(--shadow-md); }
+[data-slot="alert-dialog-content"], [data-slot="confirm-dialog"] { gap: 12px; width: min(440px, calc(100% - 32px)); max-width: none; padding: 20px; border: 1px solid var(--input); border-radius: var(--radius-xl); background: var(--card); box-shadow: var(--shadow-md); }
 [data-slot="alert-dialog-header"] { gap: 6px; text-align: left; place-items: start; }
 [data-slot="alert-dialog-title"], [data-slot="sheet-title"] { font-size: var(--font-size-lg); line-height: 22px; font-weight: 600; }
 [data-slot="alert-dialog-description"], [data-slot="sheet-description"] { font-size: var(--font-size-md); color: var(--muted-foreground); }
