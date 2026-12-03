@@ -21,11 +21,11 @@ describe("contract drift", () => {
   });
 
   const ops = Object.values(spec.paths).flatMap((p) => Object.values(p).map((o) => o.operationId));
-  it("has exactly the eight OC-9 G1 operations, the two B1-5 enrollment ones, the JWKS read the two T6 invite ones and the two t7 seal-key ones", () => {
+  it("has exactly the six OC-9 G1 operations left after the DEK endpoints went (AR-4), the two B1-5 enrollment ones, the JWKS read the two T6 invite ones and the two t7 seal-key ones", () => {
     expect([...ops].sort()).toEqual([
       "appendAuditEvent", "generateEnrollmentSecret", "getAgentTokenJwks", "getSealVerifyingKey", "hashInviteToken", "mintAgentToken",
-      "mintInviteToken", "mintWorkloadToken", "provisionSealKey", "signAuditCheckpoint", "unwrapDek", "verifyAgentToken", "verifyEnrollmentSecret",
-      "verifyWorkloadToken", "wrapDek",
+      "mintInviteToken", "mintWorkloadToken", "provisionSealKey", "signAuditCheckpoint", "verifyAgentToken", "verifyEnrollmentSecret",
+      "verifyWorkloadToken",
     ]);
   });
   it("has a fixture and a client method for every operation", () => {
@@ -43,12 +43,12 @@ describe("contract drift", () => {
 
 describe("core client", () => {
   it("posts to the right path with the bearer token and returns the fixture", async () => {
-    const f = vi.fn().mockImplementation(async () => json(fixtures.wrapDek));
+    const f = vi.fn().mockImplementation(async () => json(fixtures.provisionSealKey));
     const c = createCoreClient({ baseUrl: "http://core", token: () => "svc", fetch: f });
-    const out = await c.wrapDek({ binding: { org_id: fixtureIds.org, secret_id: fixtureIds.agent, version: 1, purpose: "dek_wrap" } });
-    expect(out).toEqual(fixtures.wrapDek);
+    const out = await c.provisionSealKey({ org_id: fixtureIds.org, environment_id: fixtureIds.agent });
+    expect(out).toEqual(fixtures.provisionSealKey);
     const req = f.mock.calls[0]![0] as Request;
-    expect(req.url).toBe("http://core/v1/deks/wrap");
+    expect(req.url).toBe("http://core/v1/seal-keys/provision");
     expect(req.headers.get("authorization")).toBe("Bearer svc");
   });
   it("generates and verifies enrollment secrets without sending the secret back on verify", async () => {

@@ -22,10 +22,6 @@ export type VerifyTokenRequest = S["VerifyTokenRequest"];
 export type VerifyWorkloadTokenRequest = S["VerifyWorkloadTokenRequest"];
 export type AgentTokenVerdict = S["AgentTokenVerdict"];
 export type WorkloadTokenVerdict = S["WorkloadTokenVerdict"];
-export type WrapDekRequest = S["WrapDekRequest"];
-export type WrapDekResponse = S["WrapDekResponse"];
-export type UnwrapDekRequest = S["UnwrapDekRequest"];
-export type UnwrapDekResponse = S["UnwrapDekResponse"];
 export type GenerateEnrollmentSecretRequest = S["GenerateEnrollmentSecretRequest"];
 export type GeneratedEnrollmentSecret = S["GeneratedEnrollmentSecret"];
 export type VerifyEnrollmentSecretRequest = S["VerifyEnrollmentSecretRequest"];
@@ -84,8 +80,6 @@ export function createCoreClient(opts: CoreClientOptions) {
     verifyWorkloadToken: async (body: VerifyWorkloadTokenRequest) => unwrap(await raw.POST("/v1/workload-tokens/verify", { body })),
     /** The public key set agent tokens verify against (public keys only). */
     getAgentTokenJwks: async () => unwrap(await raw.GET("/v1/agent-tokens/jwks")),
-    wrapDek: async (body: WrapDekRequest) => unwrap(await raw.POST("/v1/deks/wrap", { body })),
-    unwrapDek: async (body: UnwrapDekRequest) => unwrap(await raw.POST("/v1/deks/unwrap", { body })),
     /**
      * A new environment seal key (t7): public key, KMS-wrapped private key and the core's signature. Store it as
      * returned; the private key is never in the answer unwrapped.

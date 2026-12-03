@@ -61,8 +61,8 @@ async fn main() -> ExitCode {
         }
     }
     let dek_kms = match (&config.dek_kms, &config.aws_kms) {
-        (Some(kms), _) => Some(ls_core_service::dek_api::openbao(kms)),
-        (None, Some(kms)) => Some(ls_core_service::dek_api::aws(kms)),
+        (Some(kms), _) => Some(ls_core_service::kms::openbao(kms)),
+        (None, Some(kms)) => Some(ls_core_service::kms::aws(kms)),
         (None, None) => None,
     };
     if let Some(kms) = dek_kms {

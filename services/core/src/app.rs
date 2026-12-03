@@ -15,9 +15,9 @@ use crate::agent_token_api;
 use crate::audit_api;
 use crate::auth::{self, ServiceToken};
 use crate::checkpoint_api::{self, CheckpointSigner};
-use crate::dek_api::{self, DekKeyWrapper, HandleStore};
 use crate::enrollment_api;
 use crate::invite_api;
+use crate::kms::DekKeyWrapper;
 use crate::seal_key_api;
 use crate::workload_api;
 
@@ -30,7 +30,6 @@ pub struct AppState {
     workload_verifier: Option<Arc<ExternalVerifier>>,
     workload_abuse: Arc<AbuseGuard>,
     dek_kms: Option<Arc<dyn DekKeyWrapper>>,
-    deks: Arc<HandleStore>,
     seal_signer: Option<Arc<crate::seal_key_api::SealSigner>>,
 }
 
@@ -44,7 +43,6 @@ impl AppState {
             workload_verifier: None,
             workload_abuse: Arc::new(AbuseGuard::default()),
             dek_kms: None,
-            deks: Arc::new(HandleStore::default()),
             seal_signer: None,
         }
     }
@@ -73,7 +71,7 @@ impl AppState {
         self
     }
 
-    /// The KMS data keys are wrapped and unwrapped with.
+    /// The KMS seal private keys are wrapped with (wrap only).
     pub fn with_dek_kms(mut self, kms: Arc<dyn DekKeyWrapper>) -> Self {
         self.dek_kms = Some(kms);
         self
@@ -81,10 +79,6 @@ impl AppState {
 
     pub(crate) fn dek_kms(&self) -> Option<&Arc<dyn DekKeyWrapper>> {
         self.dek_kms.as_ref()
-    }
-
-    pub(crate) fn deks(&self) -> &HandleStore {
-        &self.deks
     }
 
     pub(crate) fn workload_verifier(&self) -> Option<&Arc<ExternalVerifier>> {
@@ -138,8 +132,6 @@ pub fn router(state: AppState) -> Router {
             post(agent_token_api::mint_workload),
         )
         .route("/v1/workload-tokens/verify", post(workload_api::verify))
-        .route("/v1/deks/wrap", post(dek_api::wrap))
-        .route("/v1/deks/unwrap", post(dek_api::unwrap))
         .route("/v1/seal-keys/provision", post(seal_key_api::provision))
         .route(
             "/v1/seal-keys/verifying-key",
