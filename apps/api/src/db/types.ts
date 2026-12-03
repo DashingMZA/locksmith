@@ -202,6 +202,8 @@ export interface GatewayBindingDefs {
   kind: string;
   name: string;
   org_id: string;
+  pinned_by: string | null;
+  source: Generated<string>;
   spec: Json;
   updated_at: Generated<Timestamp>;
 }

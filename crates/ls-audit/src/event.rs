@@ -190,6 +190,9 @@ pub mod kind {
     pub const BINDING_CREATED: Code = Code::new("binding.created");
     pub const BINDING_UPDATED: Code = Code::new("binding.updated");
     pub const BINDING_DELETED: Code = Code::new("binding.deleted");
+    /// The shared gateway pinned a secret that had no binding to the first host an agent relayed it to (GW-2).
+    /// The actor is the agent; records `binding_id`, `binding_kind`, `secret_id` and `host`, never the template.
+    pub const BINDING_PINNED: Code = Code::new("binding.pinned");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -248,6 +251,7 @@ pub mod kind {
         BINDING_CREATED,
         BINDING_UPDATED,
         BINDING_DELETED,
+        BINDING_PINNED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.

@@ -470,6 +470,11 @@
       "method": "DELETE",
       "path": "/v1/gateway-bindings/{binding_id}",
       "owner": "nest"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/v1/gateway/org-bindings/pin",
+      "owner": "nest"
     }
   ]
 }

@@ -150,11 +150,17 @@ export function parseSpec(kind: BindingKind, spec: unknown): Record<string, unkn
   return SPECS[kind].parse(spec) as Record<string, unknown>;
 }
 
+const BINDING_SOURCES = ["manual", "catalog", "first_use"] as const;
+
 export const GatewayBinding = z.object({
   id: z.string(),
   kind: z.enum(BINDING_KINDS),
   name: z.string(),
   spec: z.record(z.string(), z.unknown()),
+  /** `manual` (Bindings page), `catalog` (a known service's secret) or `first_use` (pinned by the gateway, GW-2). */
+  source: z.enum(BINDING_SOURCES),
+  /** The agent whose relay set a `first_use` pin. */
+  pinned_by: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -162,6 +168,27 @@ export type GatewayBinding = z.infer<typeof GatewayBinding>;
 
 export const GatewayBindingList = z.object({ items: z.array(GatewayBinding) });
 export const GatewayBindingParams = z.object({ binding_id: z.string() });
+
+/**
+ * `POST /internal/v1/gateway/org-bindings/pin` (GW-2): the shared gateway asks to pin a secret with no binding to the
+ * origin an agent relayed it to. Create-only: a secret that has any binding keeps it.
+ */
+export const PinRequest = z.strictObject({
+  agent_id: secretId,
+  secret_id: secretId,
+  origin,
+  header,
+  template,
+});
+export type PinRequest = z.infer<typeof PinRequest>;
+
+/** The secret's relay binding after the pin, as the gateway's document names its fields. */
+export const PinnedBinding = z.object({
+  secret_id: z.string(),
+  origin: z.string(),
+  header: z.string(),
+  template: z.string(),
+});
 
 /** What `GET /internal/v1/gateway/org-bindings` serves: the gateway's bindings document, as JSON. */
 export const OrgBindingsDocument = z.object({

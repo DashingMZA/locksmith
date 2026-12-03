@@ -323,6 +323,7 @@ mod tests {
             mcp_stateless: true,
             aws: Default::default(),
             upkeep: UpkeepMode::Request,
+            first_use_pins: true,
         }
     }
 

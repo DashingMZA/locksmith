@@ -507,6 +507,15 @@ impl Bindings {
         self.git_bindings.iter().find(|b| b.secret_id == secret_id)
     }
 
+    /// Whether `secret_id` has a binding of any kind (relay, Git, AWS, Postgres or MCP).
+    pub fn binds(&self, secret_id: Uuid) -> bool {
+        self.for_secret(secret_id).is_some()
+            || self.git_for_secret(secret_id).is_some()
+            || self.aws_for_secret(secret_id).is_some()
+            || self.pg.iter().any(|b| b.secret_id == secret_id)
+            || self.mcp_upstreams.iter().any(|m| m.secret_id == secret_id)
+    }
+
     /// The binding for `secret_id`, if any.
     pub fn for_secret(&self, secret_id: Uuid) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.secret_id == secret_id)

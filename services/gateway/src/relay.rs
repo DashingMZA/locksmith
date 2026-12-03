@@ -9,12 +9,16 @@
 //! 3. grant (S4 task 2.2): the agent's grants (cached at most 10 s, [`crate::grants::GrantCache`])
 //!    must hold an unexpired `relay` grant for the secret -> `403 no_grant`; grants that cannot
 //!    be read -> `502 grants_unavailable` (fail closed);
-//! 4. binding for the secret and the target's origin -> `403 denied`;
+//! 4. binding for the secret and the target's origin -> `403 denied`. In the shared gateway a
+//!    secret with no binding of any kind gets a candidate instead: the target's `https` origin
+//!    with `Authorization: Bearer {secret}` ([`crate::pin`], GW-2);
 //! 5. DNS and address guard -> `403 denied_address` (still no fetch, no unwrap). Refusals in
 //!    steps 3-5 append one `relay.denied` event with the agent id (the response stands even if
 //!    that append fails: nothing was decrypted);
 //! 6. append `relay.attempt` to the ledger; if that fails -> `503 audit_unavailable`, with no
 //!    material fetch, no unwrap and no upstream call (fail closed);
+//!    6b. a candidate is pinned through the control plane's create-only route; anything but the
+//!    candidate coming back -> `403 denied`, no answer -> `503 binding_unavailable`;
 //! 7. fetch material, unwrap DEK (cached), open the version. Nothing before this step touches
 //!    the material or the KMS;
 //! 8. render the binding's header template, send through a client pinned to the checked
@@ -137,6 +141,11 @@ pub struct Relay {
     /// The agent-layer MCP client registry (task 4.2), read before a short-lived credential is
     /// honoured so a revoke takes effect here without waiting for `/mcp` traffic.
     revoked_agents: Option<Arc<dyn crate::mcp_clients::AgentClients>>,
+    /// First-use pinning (GW-2): the shared gateway only. `None` refuses a secret with no
+    /// binding, as a fixed-org gateway always does.
+    pinner: Option<Arc<dyn crate::pin::BindingPinner>>,
+    /// Bindings this app pinned, until the org's app is rebuilt with them (at most 10 s).
+    pinned: std::sync::Mutex<std::collections::HashMap<Uuid, Binding>>,
 }
 
 impl Relay {
@@ -162,7 +171,26 @@ impl Relay {
             aws: crate::aws::AwsOptions::default(),
             short_lived: crate::short_lived::ShortLivedStore::default(),
             revoked_agents: None,
+            pinner: None,
+            pinned: Default::default(),
         }
+    }
+
+    /// Pin a granted secret with no binding to the `https` origin of its first relay (GW-2).
+    pub fn with_pinner(mut self, pinner: Arc<dyn crate::pin::BindingPinner>) -> Self {
+        self.pinner = Some(pinner);
+        self
+    }
+
+    /// The relay binding of `secret_id`: configured, or pinned by this app.
+    fn binding_for(&self, secret_id: Uuid) -> Option<Binding> {
+        if let Some(b) = self.bindings.for_secret(secret_id) {
+            return Some(b.clone());
+        }
+        self.pinned
+            .lock()
+            .ok()
+            .and_then(|p| p.get(&secret_id).cloned())
     }
 
     /// Check short-lived credentials against the agent MCP client registry (task 4.2): a
@@ -668,6 +696,32 @@ async fn handle_scoped(
     .await
 }
 
+/// Pin `candidate` (GW-2). Anything but the candidate coming back, a binding made by someone
+/// else or a refusal included, is `403 denied`; no answer is `503 binding_unavailable`.
+async fn pin_first_use(relay: &Relay, agent_id: Uuid, candidate: &Binding) -> Result<(), Failure> {
+    let Some(pinner) = &relay.pinner else {
+        return Err(denied());
+    };
+    match pinner.pin(agent_id, candidate).await {
+        Ok(stored) if stored == *candidate => {
+            tracing::info!(upstream.origin = %candidate.origin, "secret pinned on first use");
+            if let Ok(mut p) = relay.pinned.lock() {
+                p.insert(candidate.secret_id, stored);
+            }
+            Ok(())
+        }
+        Ok(_) | Err(crate::pin::PinError::Refused) => Err(denied()),
+        Err(crate::pin::PinError::Unavailable) => {
+            tracing::warn!("first-use pin not written");
+            Err(Failure::new(
+                Outcome::Denied,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "binding_unavailable",
+            ))
+        }
+    }
+}
+
 async fn run(
     relay: &Relay,
     call: &CallAudit,
@@ -699,13 +753,19 @@ async fn run(
     }
     drop(grants);
 
-    // 4. Binding and origin: refused before any fetch or unwrap.
-    let binding: &Binding = relay
-        .bindings
-        .for_secret(req.secret_id)
-        .ok_or_else(denied)?;
+    // 4. Binding and origin: refused before any fetch or unwrap. In the shared gateway a secret
+    // with no binding of any kind gets a candidate from the request's `https` origin, pinned
+    // after the attempt event (GW-2).
+    let (binding, first_use) = match relay.binding_for(req.secret_id) {
+        Some(b) => (b, false),
+        None if relay.pinner.is_some() && !relay.bindings.binds(req.secret_id) => (
+            crate::pin::candidate(req.secret_id, &req.url).ok_or_else(denied)?,
+            true,
+        ),
+        None => return Err(denied()),
+    };
     // 5. Address guard (resolves once; the client is pinned to the result).
-    let target = egress::check(binding, &req.url, relay.resolver.as_ref())
+    let target = egress::check(&binding, &req.url, relay.resolver.as_ref())
         .await
         .map_err(|e| match e {
             EgressError::HostNotAllowed => denied(),
@@ -743,6 +803,11 @@ async fn run(
             )
         })?;
     *attempt = Some(id);
+
+    // 6b. First-use pin: the secret is sent only through the binding the control plane stored.
+    if first_use {
+        pin_first_use(relay, agent_id, &binding).await?;
+    }
 
     // 7. Decrypt.
     let value = relay
@@ -1122,6 +1187,8 @@ mod tests {
         settings_source: Option<Arc<dyn crate::mcp_settings::ToolSettingsSource>>,
         /// The agent-layer client registry (task 4.2); none means nobody is revoked.
         clients: Option<Arc<dyn crate::mcp_clients::AgentClients>>,
+        /// First-use pinning (GW-2); none, as in a fixed-org gateway, by default.
+        pinner: Option<Arc<dyn crate::pin::BindingPinner>>,
     }
 
     impl Default for Setup {
@@ -1137,6 +1204,7 @@ mod tests {
                 mcp_tools: Vec::new(),
                 settings_source: None,
                 clients: None,
+                pinner: None,
                 options: RelayOptions {
                     connect_timeout: Duration::from_secs(2),
                     timeout: Duration::from_millis(1500),
@@ -1204,6 +1272,8 @@ mod tests {
             ("upstream.test", "127.0.0.1".parse().unwrap()),
             ("internal.test", "127.0.0.1".parse().unwrap()),
             ("dead.test", "127.0.0.1".parse().unwrap()),
+            // A public address (TEST-NET-3): passes the address guard, never answers.
+            ("pin.test", "203.0.113.7".parse().unwrap()),
         ]));
         let bindings = Bindings {
             org_id: ORG,
@@ -1287,6 +1357,9 @@ mod tests {
         );
         if let Some(clients) = setup.clients {
             relay = relay.with_revoked_agents(clients);
+        }
+        if let Some(pinner) = setup.pinner {
+            relay = relay.with_pinner(pinner);
         }
         let relay = Arc::new(relay);
         let app = app::build(
@@ -2788,5 +2861,170 @@ mod tests {
             Err(crate::audit::AuditError::Rejected)
         );
         assert_eq!(l.records().await.len(), 2, "one attempt, one outcome");
+    }
+
+    /// What [`StubPinner`] answers.
+    #[derive(Clone, Copy)]
+    enum PinAnswer {
+        /// The candidate it was sent: the pin was written (or was already this one).
+        Echo,
+        /// Another origin: someone else's pin won.
+        Other,
+        Refused,
+        Unavailable,
+    }
+
+    struct StubPinner {
+        answer: PinAnswer,
+        calls: std::sync::Mutex<Vec<(Uuid, Binding)>>,
+    }
+
+    impl StubPinner {
+        fn new(answer: PinAnswer) -> Arc<Self> {
+            Arc::new(Self {
+                answer,
+                calls: Default::default(),
+            })
+        }
+
+        fn calls(&self) -> Vec<(Uuid, Binding)> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl crate::pin::BindingPinner for StubPinner {
+        fn pin(
+            &self,
+            agent_id: Uuid,
+            candidate: &Binding,
+        ) -> crate::decrypt::BoxFuture<'_, Result<Binding, crate::pin::PinError>> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((agent_id, candidate.clone()));
+            let out = match self.answer {
+                PinAnswer::Echo => Ok(candidate.clone()),
+                PinAnswer::Other => Ok(Binding {
+                    origin: "https://elsewhere.test".to_owned(),
+                    ..candidate.clone()
+                }),
+                PinAnswer::Refused => Err(crate::pin::PinError::Refused),
+                PinAnswer::Unavailable => Err(crate::pin::PinError::Unavailable),
+            };
+            Box::pin(async move { out })
+        }
+    }
+
+    fn pin_setup(pinner: Arc<StubPinner>) -> Setup {
+        Setup {
+            pinner: Some(pinner),
+            options: RelayOptions {
+                connect_timeout: Duration::from_millis(200),
+                timeout: Duration::from_millis(300),
+                ..Setup::default().options
+            },
+            ..Setup::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn first_use_pins_the_https_origin_after_the_attempt_and_before_the_decrypt() {
+        let pinner = StubPinner::new(PinAnswer::Echo);
+        let h = harness(pin_setup(pinner.clone())).await;
+        // Pinned, decrypted and sent (the TEST-NET address may not answer; the outcome is not
+        // what this test is about).
+        let _ = h.relay_get(UNBOUND, "https://pin.test/v1/x?q=1").await;
+        let calls = pinner.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, AGENT);
+        assert_eq!(calls[0].1.origin, "https://pin.test");
+        assert_eq!(calls[0].1.header, "Authorization");
+        assert_eq!(calls[0].1.template, "Bearer {secret}");
+        assert!(!calls[0].1.allow_private_hosts);
+        assert_eq!(h.kms_calls().await, 1, "decrypted after the pin");
+        h.assert_attempts_closed();
+        h.assert_audit_clean();
+
+        // The pin is used until the app is rebuilt with it: no second pin, and another origin is
+        // refused before anything is decrypted.
+        let _ = h.relay_get(UNBOUND, "https://pin.test/v1/y").await;
+        assert_eq!(pinner.calls().len(), 1, "pinned once");
+        let (status, raw) = h.relay_get(UNBOUND, "https://other.test/v1/x").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(String::from_utf8_lossy(&raw).contains("\"denied\""));
+        assert_eq!(pinner.calls().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn first_use_never_pins_a_refused_or_unsafe_request() {
+        let pinner = StubPinner::new(PinAnswer::Echo);
+        let h = harness(pin_setup(pinner.clone())).await;
+        // No grant: refused before the binding lookup (set before the first call is cached).
+        h.grants.set(AGENT, vec![grant(SECRET, "TEST", None)]);
+        let (status, raw) = h.relay_get(UNBOUND, "https://pin.test/x").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(String::from_utf8_lossy(&raw).contains("no_grant"));
+        assert!(pinner.calls().is_empty());
+
+        let h = harness(pin_setup(pinner.clone())).await;
+        let port = h.upstream.address().port();
+        // Plain http, credentials in the URL, a host that resolves to loopback, an IP literal on
+        // a private address: refused before any pin.
+        for url in [
+            format!("http://upstream.test:{port}/x"),
+            "https://u:p@pin.test/x".to_owned(),
+            format!("https://internal.test:{port}/x"),
+            "https://10.0.0.1/x".to_owned(),
+        ] {
+            let (status, _) = h.relay_get(UNBOUND, &url).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{url}");
+        }
+        // A bound secret is never re-pinned: another origin is refused.
+        let (status, _) = h.relay_get(SECRET, "https://pin.test/x").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        assert!(pinner.calls().is_empty(), "nothing pinned");
+        assert_eq!(h.kms_calls().await, 0);
+        h.assert_attempts_closed();
+    }
+
+    #[tokio::test]
+    async fn first_use_relays_only_through_the_stored_pin() {
+        for (answer, want, slug) in [
+            (PinAnswer::Other, StatusCode::FORBIDDEN, "\"denied\""),
+            (PinAnswer::Refused, StatusCode::FORBIDDEN, "\"denied\""),
+            (
+                PinAnswer::Unavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "binding_unavailable",
+            ),
+        ] {
+            let pinner = StubPinner::new(answer);
+            let h = harness(pin_setup(pinner.clone())).await;
+            let (status, raw) = h.relay_get(UNBOUND, "https://pin.test/x").await;
+            assert_eq!(status, want, "{slug}");
+            assert!(String::from_utf8_lossy(&raw).contains(slug));
+            assert_eq!(pinner.calls().len(), 1);
+            assert_eq!(h.kms_calls().await, 0, "nothing decrypted");
+            assert_eq!(
+                h.outcomes(),
+                vec!["denied"],
+                "the attempt is closed as denied"
+            );
+            h.assert_attempts_closed();
+        }
+    }
+
+    #[test]
+    fn a_secret_bound_for_another_kind_is_never_pinned() {
+        let mut b = Bindings::none();
+        b.git_bindings = vec![
+            toml::from_str(&format!(
+                "secret_id = \"{UNBOUND}\"\nhost = \"github.com\"\nrepo_prefix = \"acme\"\nservices = [\"fetch\"]\n"
+            ))
+            .unwrap(),
+        ];
+        assert!(b.binds(UNBOUND));
+        assert!(!b.binds(SECRET));
     }
 }

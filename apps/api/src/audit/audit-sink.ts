@@ -67,7 +67,8 @@ export interface AdminAuditEvent {
     | "project_role.removed"
     | "binding.created"
     | "binding.updated"
-    | "binding.deleted";
+    | "binding.deleted"
+    | "binding.pinned";
   orgId: string;
   /** Defaults to `ok`; a refused workload exchange is `denied`. */
   outcome?: "ok" | "denied" | "error";

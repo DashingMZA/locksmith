@@ -56,6 +56,8 @@ import {
   GatewayBindingUpdate,
   NewGatewayBinding,
   OrgBindingsDocument,
+  PinnedBinding,
+  PinRequest,
 } from "../gateway-bindings/gateway-bindings.schemas.js";
 import { defineRoute, type RouteDef } from "./build.js";
 
@@ -348,6 +350,12 @@ routes.push(
     method: "GET",
     path: "/internal/v1/gateway/org-bindings",
     responses: { 200: OrgBindingsDocument, ...E(401, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: "/internal/v1/gateway/org-bindings/pin",
+    body: PinRequest,
+    responses: { 200: PinnedBinding, ...E(400, 401, 409, 503) },
   }),
 );
 

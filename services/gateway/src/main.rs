@@ -164,6 +164,8 @@ async fn main() -> ExitCode {
             sts_endpoint: config.aws_sts_endpoint.clone(),
         },
         upkeep: config.upkeep,
+        // GW-2: the shared gateway pins a granted secret with no binding on its first relay.
+        first_use_pins: config.bindings.is_none(),
     };
 
     let mut pg_task = None;

@@ -185,6 +185,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "gateway binding defs",
         include_str!("../migrations/0037_gateway_binding_defs.sql"),
     ),
+    (
+        38,
+        "binding source",
+        include_str!("../migrations/0038_binding_source.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.
