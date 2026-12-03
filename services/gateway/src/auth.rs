@@ -114,6 +114,7 @@ pub trait JwksSource: Send + Sync {
 pub struct HttpJwks {
     client: reqwest::Client,
     url: Url,
+    sigv4: Option<std::sync::Arc<crate::aws_sign::AwsSigner>>,
 }
 
 impl HttpJwks {
@@ -123,16 +124,28 @@ impl HttpJwks {
             .join(JWKS_PATH)
             .map_err(|_| http_client::ClientBuildError)?;
         let client = http_client::build(Duration::from_secs(2), Duration::from_secs(5), None)?;
-        Ok(Self { client, url })
+        Ok(Self {
+            client,
+            url,
+            sigv4: None,
+        })
+    }
+
+    /// Sign the fetch with SigV4 (a control plane behind an `AWS_IAM` endpoint).
+    pub fn with_sigv4(mut self, signer: std::sync::Arc<crate::aws_sign::AwsSigner>) -> Self {
+        self.sigv4 = Some(signer);
+        self
     }
 
     async fn get(&self) -> Result<Vec<Jwk>, JwksError> {
-        let resp = self
-            .client
-            .get(self.url.clone())
-            .send()
-            .await
-            .map_err(|_| JwksError)?;
+        let mut req = self.client.get(self.url.clone());
+        if let Some(signer) = &self.sigv4 {
+            let now = std::time::SystemTime::now();
+            for (k, v) in signer.sign(&reqwest::Method::GET, &self.url, &[], &[], now) {
+                req = req.header(k, v);
+            }
+        }
+        let resp = req.send().await.map_err(|_| JwksError)?;
         if !resp.status().is_success() {
             return Err(JwksError);
         }

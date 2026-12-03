@@ -12,6 +12,7 @@ pub mod audit;
 pub mod auth;
 pub mod aws;
 pub mod aws_policy;
+pub mod aws_sign;
 pub mod bindings_publish;
 pub mod config;
 pub mod decrypt;
@@ -27,6 +28,7 @@ pub mod mcp_upstream;
 pub mod pg;
 pub mod relay;
 pub mod short_lived;
+pub mod ssm_env;
 #[cfg(test)]
 mod test_capture;
 pub mod ttl;

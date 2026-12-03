@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -33,6 +33,7 @@ use serde::Deserialize;
 use url::Url;
 use uuid::Uuid;
 
+use crate::aws_sign::AwsSigner;
 use crate::http_client;
 
 /// A boxed, sendable future (the traits here are used as trait objects).
@@ -109,7 +110,13 @@ pub struct ControlPlane {
     base: Url,
     org_id: Uuid,
     token: SecretString,
+    /// Set behind an `AWS_IAM` endpoint ([`crate::config::ENV_CONTROL_PLANE_SIGV4`]).
+    sigv4: Option<Arc<AwsSigner>>,
 }
+
+/// Where the service token rides when SigV4 owns `Authorization`; the control plane's host
+/// moves it back.
+pub const SIGNED_TOKEN_HEADER: &str = "x-locksmith-authorization";
 
 impl ControlPlane {
     pub fn new(
@@ -123,21 +130,63 @@ impl ControlPlane {
             base,
             org_id,
             token,
+            sigv4: None,
         })
+    }
+
+    /// Sign every call with SigV4; the service token moves to [`SIGNED_TOKEN_HEADER`].
+    pub fn with_sigv4(mut self, signer: Arc<AwsSigner>) -> Self {
+        self.sigv4 = Some(signer);
+        self
+    }
+
+    /// A request to `path` with the service token, the org header and, for a body, the JSON
+    /// content type; signed when [`Self::with_sigv4`] was set.
+    fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<reqwest::RequestBuilder, Internal> {
+        let url = self.base.join(path).map_err(|_| Internal::BadResponse)?;
+        let mut auth = HeaderValue::try_from(format!("Bearer {}", self.token.expose_secret()))
+            .map_err(|_| Internal::Denied)?;
+        auth.set_sensitive(true);
+        let org = self.org_id.to_string();
+        let mut req = self
+            .client
+            .request(method.clone(), url.clone())
+            .header(ORG_HEADER, org.as_str());
+        let json = "application/json";
+        if body.is_some() {
+            req = req.header(reqwest::header::CONTENT_TYPE, json);
+        }
+        match &self.sigv4 {
+            None => req = req.header(AUTHORIZATION, auth),
+            Some(signer) => {
+                req = req.header(SIGNED_TOKEN_HEADER, auth);
+                // The token header stays unsigned (it is checked by the control plane itself).
+                let mut signed: Vec<(&str, &str)> = vec![(ORG_HEADER, org.as_str())];
+                if body.is_some() {
+                    signed.push(("content-type", json));
+                }
+                let bytes = body.as_deref().unwrap_or_default();
+                for (k, v) in signer.sign(&method, &url, &signed, bytes, SystemTime::now()) {
+                    req = req.header(k, v);
+                }
+            }
+        }
+        if let Some(body) = body {
+            req = req.body(body);
+        }
+        Ok(req)
     }
 
     /// `GET` an `/internal/v1` path with the service token and the org header; the body, read up
     /// to `max` bytes. Errors carry the status class only, never a response body.
     pub(crate) async fn internal_get(&self, path: &str, max: usize) -> Result<Vec<u8>, Internal> {
-        let url = self.base.join(path).map_err(|_| Internal::BadResponse)?;
-        let mut auth = HeaderValue::try_from(format!("Bearer {}", self.token.expose_secret()))
-            .map_err(|_| Internal::Denied)?;
-        auth.set_sensitive(true);
         let mut resp = self
-            .client
-            .get(url)
-            .header(AUTHORIZATION, auth)
-            .header(ORG_HEADER, self.org_id.to_string())
+            .request(reqwest::Method::GET, path, None)?
             .send()
             .await
             .map_err(|_| Internal::Unavailable)?;
@@ -188,17 +237,8 @@ impl ControlPlane {
         body: Vec<u8>,
         max: usize,
     ) -> Result<(u16, Vec<u8>), Internal> {
-        let url = self.base.join(path).map_err(|_| Internal::BadResponse)?;
-        let mut auth = HeaderValue::try_from(format!("Bearer {}", self.token.expose_secret()))
-            .map_err(|_| Internal::Denied)?;
-        auth.set_sensitive(true);
         let mut resp = self
-            .client
-            .request(method, url)
-            .header(AUTHORIZATION, auth)
-            .header(ORG_HEADER, self.org_id.to_string())
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body)
+            .request(method, path, Some(body))?
             .send()
             .await
             .map_err(|_| Internal::Unavailable)?;
@@ -828,6 +868,38 @@ mod tests {
             client.fetch(SECRET, 2).await.err(),
             Some(MaterialError::NotFound)
         );
+    }
+
+    #[tokio::test]
+    async fn signed_calls_move_the_token_and_carry_sigv4() {
+        let cp = MockServer::start().await;
+        let token = "t".repeat(32);
+        // Signed: SigV4 owns Authorization, the service token rides in its own header.
+        Mock::given(method("POST"))
+            .and(path("/internal/v1/x"))
+            .and(header(SIGNED_TOKEN_HEADER, format!("Bearer {token}").as_str()))
+            .and(header(ORG_HEADER, ORG.to_string().as_str()))
+            .and(header("content-type", "application/json"))
+            .and(wiremock::matchers::header_exists("x-amz-date"))
+            .and(wiremock::matchers::header_exists("x-amz-content-sha256"))
+            .and(wiremock::matchers::header_regex(
+                "authorization",
+                "^AWS4-HMAC-SHA256 Credential=AKID/[0-9]{8}/us-east-1/lambda/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$",
+            ))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&cp)
+            .await;
+        let signer =
+            AwsSigner::new("AKID".into(), "secret".into(), None, "us-east-1", "lambda").unwrap();
+        let client = ControlPlane::new(cp.uri().parse().unwrap(), ORG, token.clone().into())
+            .unwrap()
+            .with_sigv4(Arc::new(signer));
+        let (status, _) = client
+            .internal_post_json("/internal/v1/x", b"{}".to_vec(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(status, 204);
     }
 
     #[test]

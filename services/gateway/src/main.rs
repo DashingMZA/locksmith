@@ -8,6 +8,7 @@ use ls_gateway::agent_access::{AccessCheck, HEARTBEAT};
 use ls_gateway::app::{self, AppState};
 use ls_gateway::audit::HttpAudit;
 use ls_gateway::auth::{AgentAuth, HttpJwks, JwksSettings};
+use ls_gateway::aws_sign::AwsSigner;
 use ls_gateway::bindings_publish;
 use ls_gateway::config::{self, Config, UnwrapConfig};
 use ls_gateway::decrypt::{CacheSettings, ControlPlane, Decryptor, DekCache, Unwrapper};
@@ -18,6 +19,7 @@ use ls_gateway::mcp_endpoint::McpEndpoint;
 use ls_gateway::mcp_settings::SettingsCache;
 use ls_gateway::pg::{Connector, PgListener, PgListenerOptions, PgRelayUpstream, tls_acceptor};
 use ls_gateway::relay::{Relay, RelayOptions};
+use ls_gateway::ssm_env::SsmEnv;
 use ls_gateway::ttl::MAX_CACHE_TTL;
 use ls_gateway::upkeep::Upkeep;
 use ls_service::readiness::{Readiness, ReadyFlag};
@@ -40,7 +42,21 @@ fn env_filter() -> EnvFilter {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let config = match Config::from_env() {
+    // Settings that live in SSM (Lambda): read once, before the configuration loads.
+    let ssm = match SsmEnv::load_from_env().await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing_subscriber::fmt()
+                .with_env_filter(env_filter())
+                .init();
+            tracing::error!(error = %e, "settings could not be read from SSM");
+            return ExitCode::FAILURE;
+        }
+    };
+    let config = match Config::from_lookup(
+        |k| ssm.get(k).or_else(|| std::env::var(k).ok()),
+        |path| std::fs::read_to_string(path).ok(),
+    ) {
         Ok(c) => c,
         Err(e) => {
             tracing_subscriber::fmt()
@@ -112,11 +128,11 @@ async fn main() -> ExitCode {
         }
     };
     // Agent tokens (S4 task 2.1): verified through the control plane's JWKS, cached by kid.
-    let Ok(jwks) = HttpJwks::new(&config.control_plane_url) else {
+    let Ok(mut jwks) = HttpJwks::new(&config.control_plane_url) else {
         tracing::error!("JWKS client could not be configured");
         return ExitCode::FAILURE;
     };
-    let Ok(control_plane) = ControlPlane::new(
+    let Ok(mut control_plane) = ControlPlane::new(
         config.control_plane_url.clone(),
         config.bindings.org_id,
         config.service_token,
@@ -124,6 +140,18 @@ async fn main() -> ExitCode {
         tracing::error!("control-plane client could not be configured");
         return ExitCode::FAILURE;
     };
+    // Behind an AWS_IAM endpoint (a Lambda function URL), every control-plane call is signed.
+    if let Some(service) = &config.control_plane_sigv4 {
+        let signer = match AwsSigner::from_env(service) {
+            Ok(s) => Arc::new(s),
+            Err(e) => {
+                tracing::error!(error = %e, "control-plane SigV4 could not be configured ({})", config::ENV_CONTROL_PLANE_SIGV4);
+                return ExitCode::FAILURE;
+            }
+        };
+        jwks = jwks.with_sigv4(signer.clone());
+        control_plane = control_plane.with_sigv4(signer);
+    }
     let control_plane = Arc::new(control_plane);
     // T8: every verified token is refused while the org's agents are paused or its session is
     // revoked. The state is cached for one heartbeat (5 s) and refuses everyone when unreadable.

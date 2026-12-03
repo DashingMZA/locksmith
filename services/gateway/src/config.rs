@@ -49,6 +49,15 @@ pub const ENV_AWS_REGION: &str = "AWS_REGION";
 /// heartbeat and purges expired keys on timers) or `request` (a host that freezes the process
 /// between requests, such as Lambda: both run from the request path when due).
 pub const ENV_UPKEEP: &str = "LOCKSMITH_GATEWAY_UPKEEP";
+/// The bindings TOML itself, instead of a file named by [`ENV_BINDINGS`] (set only one). For
+/// hosts that hand settings in as values, such as Lambda reading them from SSM
+/// ([`crate::ssm_env`]).
+pub const ENV_BINDINGS_TOML: &str = "LOCKSMITH_GATEWAY_BINDINGS_TOML";
+/// The SigV4 signing name (`lambda`) when the control plane sits behind an `AWS_IAM` endpoint,
+/// such as a Lambda function URL. Set, every control-plane and JWKS call is signed with the
+/// AWS credentials from the environment (region `AWS_REGION`), and the service token moves to
+/// `X-Locksmith-Authorization`, which the control plane's host moves back to `Authorization`.
+pub const ENV_CONTROL_PLANE_SIGV4: &str = "LOCKSMITH_GATEWAY_CONTROL_PLANE_SIGV4";
 
 /// Shortest accepted bearer token, in bytes. Shorter values are rejected, not accepted as a
 /// guessable credential.
@@ -130,6 +139,8 @@ pub struct Config {
     pub mcp_stateless: bool,
     /// [`ENV_UPKEEP`].
     pub upkeep: Upkeep,
+    /// [`ENV_CONTROL_PLANE_SIGV4`]: the SigV4 service name, when control-plane calls are signed.
+    pub control_plane_sigv4: Option<String>,
 }
 
 /// [`ENV_UPKEEP`]: where the session heartbeat and the DEK purge run.
@@ -516,8 +527,14 @@ impl Config {
             }),
         };
 
-        let path = required(ENV_BINDINGS)?;
-        let text = read_file(&path).ok_or(ConfigError::BindingsUnreadable)?;
+        let inline = get(ENV_BINDINGS_TOML).filter(|v| !v.trim().is_empty());
+        let path = get(ENV_BINDINGS).filter(|v| !v.trim().is_empty());
+        let text = match (inline, path) {
+            (Some(_), Some(_)) => return Err(ConfigError::Invalid(ENV_BINDINGS_TOML)),
+            (Some(text), None) => text,
+            (None, Some(path)) => read_file(&path).ok_or(ConfigError::BindingsUnreadable)?,
+            (None, None) => return Err(ConfigError::Missing(ENV_BINDINGS)),
+        };
         let bindings = Bindings::parse(&text)?;
 
         let aws_sts_endpoint = match get(ENV_AWS_STS_ENDPOINT).filter(|v| !v.trim().is_empty()) {
@@ -567,6 +584,24 @@ impl Config {
             Some(_) => return Err(ConfigError::Invalid(ENV_UPKEEP)),
         };
 
+        let control_plane_sigv4 = match get(ENV_CONTROL_PLANE_SIGV4)
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            None => None,
+            Some(v)
+                if v.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') =>
+            {
+                if get(ENV_AWS_REGION).is_none_or(|r| r.trim().is_empty()) {
+                    return Err(ConfigError::Missing(ENV_AWS_REGION));
+                }
+                Some(v.to_owned())
+            }
+            Some(_) => return Err(ConfigError::Invalid(ENV_CONTROL_PLANE_SIGV4)),
+        };
+
         Ok(Self {
             bind,
             otlp_endpoint,
@@ -579,6 +614,7 @@ impl Config {
             mcp_allowed_hosts,
             mcp_stateless,
             upkeep,
+            control_plane_sigv4,
         })
     }
 }
@@ -666,6 +702,50 @@ mod tests {
         assert_eq!(
             load(&e, &toml).err(),
             Some(ConfigError::Invalid(ENV_UPKEEP))
+        );
+    }
+
+    #[test]
+    fn bindings_come_inline_or_from_a_file_never_both() {
+        let toml = bindings_toml("");
+        let mut e = env();
+        e.remove(ENV_BINDINGS);
+        e.insert(ENV_BINDINGS_TOML, toml.clone());
+        // No file is read for inline bindings.
+        let c = Config::from_lookup(|k| e.get(k).cloned(), |_| None).unwrap();
+        assert_eq!(c.bindings.org_id.to_string(), ORG);
+        e.insert(ENV_BINDINGS, "/etc/bindings.toml".to_owned());
+        assert_eq!(
+            load(&e, &toml).err(),
+            Some(ConfigError::Invalid(ENV_BINDINGS_TOML))
+        );
+        e.remove(ENV_BINDINGS);
+        e.remove(ENV_BINDINGS_TOML);
+        assert_eq!(
+            load(&e, &toml).err(),
+            Some(ConfigError::Missing(ENV_BINDINGS))
+        );
+    }
+
+    #[test]
+    fn control_plane_sigv4_is_off_by_default_and_needs_a_region() {
+        let toml = bindings_toml("");
+        assert_eq!(load(&env(), &toml).unwrap().control_plane_sigv4, None);
+        let mut e = env();
+        e.insert(ENV_CONTROL_PLANE_SIGV4, "lambda".to_owned());
+        assert_eq!(
+            load(&e, &toml).err(),
+            Some(ConfigError::Missing(ENV_AWS_REGION))
+        );
+        e.insert(ENV_AWS_REGION, "us-east-1".to_owned());
+        assert_eq!(
+            load(&e, &toml).unwrap().control_plane_sigv4.as_deref(),
+            Some("lambda")
+        );
+        e.insert(ENV_CONTROL_PLANE_SIGV4, "Lambda Url".to_owned());
+        assert_eq!(
+            load(&e, &toml).err(),
+            Some(ConfigError::Invalid(ENV_CONTROL_PLANE_SIGV4))
         );
     }
 
