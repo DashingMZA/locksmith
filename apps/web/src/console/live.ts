@@ -373,7 +373,7 @@ export const remote = {
 };
 
 /** A notification as the console's stores keep it. The words come from the API, the same as the email's. */
-export function toNotice(n: Notification) {
+function toNotice(n: Notification) {
   return {
     id: n.id,
     at: secs(n.created_at),
@@ -387,7 +387,7 @@ export function toNotice(n: Notification) {
 }
 
 /** Reads the inbox again and replaces the bell's and the inbox's rows. A failed read keeps what is shown. */
-export async function refreshNotices(): Promise<void> {
+async function refreshNotices(): Promise<void> {
   if (!api) return;
   try {
     const page = await api.listNotifications();
@@ -399,13 +399,13 @@ export async function refreshNotices(): Promise<void> {
 }
 
 /** How often an open console reads the inbox. Each read also delivers what email is due. */
-export const NOTICE_POLL_MS = 30_000;
+const NOTICE_POLL_MS = 30_000;
 let polling: ReturnType<typeof setInterval> | undefined;
 /**
  * Reads the inbox every 30 seconds while the page is visible, and at once when it comes back into view. A console
  * left in a background tab reads nothing, so the API (and its database) can sleep.
  */
-export function pollNotices(): void {
+function pollNotices(): void {
   if (polling || typeof document === "undefined") return;
   polling = setInterval(() => {
     if (document.visibilityState === "visible") void refreshNotices();

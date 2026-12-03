@@ -94,7 +94,6 @@
     },
     "packages/emails": {
       "entry": [
-        "scripts/logo.tsx",
         "src/**/*.test.ts"
       ],
       "project": [

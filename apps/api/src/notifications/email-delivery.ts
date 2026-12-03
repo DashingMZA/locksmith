@@ -11,7 +11,7 @@ import { NotificationPayload } from "./notifications.schemas.js";
 /** Final failure after this many tries (N1 decision 7). */
 export const MAX_ATTEMPTS = 5;
 /** Emails per org per minute (N1 risks); the rest wait for the next minute. */
-export const ORG_CAP_PER_MINUTE = 60;
+const ORG_CAP_PER_MINUTE = 60;
 /** Deliveries claimed per org and pass, so a request that delivers on the way stays quick. */
 const BATCH = 20;
 /** A claimed delivery is not tried by anyone else for this long (a process that dies mid-send frees it). */
@@ -24,7 +24,7 @@ export interface DeliveryOutcome {
 }
 
 /** Seconds before try `attempts + 1`: 30 s, 1, 2, 4 minutes. */
-export const backoffSeconds = (attempts: number) => 30 * 2 ** Math.max(0, attempts - 1);
+const backoffSeconds = (attempts: number) => 30 * 2 ** Math.max(0, attempts - 1);
 
 /**
  * Email delivery (N1 task 5.1). Claims an org's pending email rows that are due (`FOR UPDATE SKIP LOCKED`, then a

@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { chromium } from "playwright";
+import { chromium } from "@playwright/test";
 
 // The kit is compiled with the classic JSX transform here (its files are outside this tsconfig).
 (globalThis as { React?: typeof React }).React = React;

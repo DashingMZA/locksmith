@@ -12,7 +12,7 @@ export interface RenderedEmail {
 }
 
 /** A console address for a payload's route, or null when the deployment did not say where its console is. */
-export function consoleLink(consoleUrl: string | undefined, route: string): string | null {
+function consoleLink(consoleUrl: string | undefined, route: string): string | null {
   if (!consoleUrl) return null;
   return `${consoleUrl.replace(/\/+$/, "")}/#${route.startsWith("/") ? route : `/${route}`}`;
 }

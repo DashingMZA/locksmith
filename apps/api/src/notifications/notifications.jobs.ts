@@ -4,7 +4,7 @@ import { PG_BOSS } from "../jobs/jobs.service.js";
 import { EmailDelivery } from "./email-delivery.js";
 import { NotificationFanout } from "./fanout.js";
 
-export const NOTIFY_QUEUE = "notify.tick";
+const NOTIFY_QUEUE = "notify.tick";
 
 /**
  * In a long-running server, fan-out and email delivery also run every minute from pg-boss, so an event the

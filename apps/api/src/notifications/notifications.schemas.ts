@@ -21,9 +21,6 @@ export type NotifyKind = z.infer<typeof NotifyKind>;
 export const NotifyChannel = z.enum(["inbox", "email", "slack"]);
 export type NotifyChannel = z.infer<typeof NotifyChannel>;
 
-/** Who receives a kind on a channel: the org's owners, or one named member. */
-export const NotifyAudience = z.enum(["owner", "user"]);
-
 /**
  * The allow-listed payload (N1 decision 6): built from typed ledger columns and names looked up by id, never a
  * copy of the event body, so no secret value can reach a notification. Adding a field is a reviewed act.
@@ -46,7 +43,7 @@ export type NotificationPayload = z.infer<typeof NotificationPayload>;
 export const NotifyLevel = z.enum(["info", "action", "urgent"]);
 export type NotifyLevel = z.infer<typeof NotifyLevel>;
 
-export const Notification = z.object({
+const Notification = z.object({
   id: z.string(),
   kind: NotifyKind,
   /** One line and a sentence, written from the payload when read (the same words as the email). */
