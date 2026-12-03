@@ -49,6 +49,14 @@ export type NotificationRule = Json<paths["/v1/notification-rules"]["get"]["resp
 export type NotificationChannels = Json<paths["/v1/notification-channels"]["get"]["responses"][200]>;
 /** One live agent session (T8): ids, a kind, a slug and times; never a token. */
 export type AgentSession = Json<paths["/v1/agent-sessions"]["get"]["responses"][200]>["items"][number];
+/** One of the org's gateway bindings (GW-1): which secret may go to which upstream. Never a secret value. */
+export type GatewayBinding = Json<paths["/v1/gateway-bindings"]["post"]["responses"][201]>;
+export type NewGatewayBinding = NonNullable<
+  paths["/v1/gateway-bindings"]["post"]["requestBody"]
+>["content"]["application/json"];
+export type GatewayBindingUpdate = NonNullable<
+  paths["/v1/gateway-bindings/{binding_id}"]["put"]["requestBody"]
+>["content"]["application/json"];
 export type Secret = components["schemas"]["Secret"];
 export type SecretVersion = components["schemas"]["SecretVersion"];
 /** An environment's seal key: public half and the core's signature. Check it before sealing to it. */
@@ -261,6 +269,11 @@ export interface Client {
   listMcpClients(): Promise<McpClient[]>;
   /** The gateway's bindings for the org, non-secret fields only. */
   listBindings(): Promise<BindingSummary[]>;
+  /** The org's gateway bindings, by name (the shared gateway reads them). */
+  listGatewayBindings(): Promise<GatewayBinding[]>;
+  createGatewayBinding(body: NewGatewayBinding): Promise<GatewayBinding>;
+  replaceGatewayBinding(bindingId: string, body: GatewayBindingUpdate): Promise<GatewayBinding>;
+  deleteGatewayBinding(bindingId: string): Promise<void>;
   /** Revoke a client by its row `id` (not the OAuth `client_id`). Idempotent. */
   revokeMcpClient(id: string): Promise<McpClient>;
   /** The org's live agent sessions (T8), most recently seen first. */
@@ -470,6 +483,13 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     setMcpTool: (layer, tool, enabled) =>
       run(c.PUT("/v1/mcp/tools/{layer}/{tool}", { params: { path: { layer, tool } }, body: { enabled } })),
     listBindings: async () => (await run(c.GET("/v1/bindings"))).items,
+    listGatewayBindings: async () => (await run(c.GET("/v1/gateway-bindings"))).items,
+    createGatewayBinding: (body) => run(c.POST("/v1/gateway-bindings", { body })),
+    replaceGatewayBinding: (binding_id, body) =>
+      run(c.PUT("/v1/gateway-bindings/{binding_id}", { params: { path: { binding_id } }, body })),
+    deleteGatewayBinding: async (binding_id) => {
+      await run(c.DELETE("/v1/gateway-bindings/{binding_id}", { params: { path: { binding_id } } }));
+    },
     listMcpClients: () => all((cursor) => run(c.GET("/v1/mcp/clients", { params: { query: q(cursor) } }))),
     revokeMcpClient: (client_row_id) =>
       run(c.POST("/v1/mcp/clients/{client_row_id}/revoke", { params: { path: { client_row_id } } })),

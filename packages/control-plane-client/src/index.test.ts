@@ -194,6 +194,28 @@ describe("console client", () => {
     ]);
   });
 
+  it("lists, creates, replaces and deletes gateway bindings (GW-1)", async () => {
+    const spec = {
+      secret_id: "s",
+      origin: "https://api.example.com",
+      header: "Authorization",
+      template: "Bearer {secret}",
+    };
+    const b = { id: "b/1", kind: "http" as const, name: "api", spec, created_at: "t", updated_at: "t" };
+    const f = stub(json({ items: [b] }), json(b, 201), json(b), new Response(null, { status: 204 }));
+    const c = createClient("org");
+    expect(await c.listGatewayBindings()).toEqual([b]);
+    expect(await c.createGatewayBinding({ kind: "http", name: "api", spec })).toEqual(b);
+    expect(await c.replaceGatewayBinding("b/1", { name: "api", spec })).toEqual(b);
+    expect(await c.deleteGatewayBinding("b/1")).toBeUndefined();
+    expect(f.mock.calls.map((a) => `${(a[1] as RequestInit).method} ${a[0]}`)).toEqual([
+      "GET /v1/gateway-bindings",
+      "POST /v1/gateway-bindings",
+      "PUT /v1/gateway-bindings/b%2F1",
+      "DELETE /v1/gateway-bindings/b%2F1",
+    ]);
+  });
+
   it("reads the inbox and switches rules and email alerts (n1)", async () => {
     const page = { items: [], unread_count: 0 };
     const channels = {
