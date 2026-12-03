@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "../alert-dialog";
 import { Input } from "../input";
+import { Spinner } from "../spinner";
 import { Label } from "../label";
 import { useLabels } from "../labels";
 
@@ -19,8 +20,12 @@ export interface ConfirmDialogProps {
   open: boolean;
   /** Called when it should close: on Escape, Cancel, or after confirming. */
   onClose: () => void;
-  /** Called when the person confirms. `onClose` is called right after. */
-  onConfirm: () => void;
+  /**
+   * Called when the person confirms. `onClose` is called right after. When it returns a promise, the dialog stays open
+   * while it runs, with a spinner on the confirm button and both buttons off, and closes when it resolves. A rejected
+   * promise leaves the dialog open, so the person can try again or cancel; show its error yourself.
+   */
+  onConfirm: () => void | Promise<unknown>;
   /** The question, naming the thing: "Revoke deploy-bot's grant?" */
   title: string;
   /** What will happen, and whether it can be undone. */
@@ -41,12 +46,30 @@ export function ConfirmDialog(p: ConfirmDialogProps) {
   const t = useLabels();
   const id = useId();
   const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!p.open) setTyped("");
+    if (!p.open) {
+      setTyped("");
+      setBusy(false);
+    }
   }, [p.open]);
+  const confirm = (e: MouseEvent) => {
+    const done = p.onConfirm();
+    if (!(done instanceof Promise)) return;
+    // Radix closes on Action; a running confirm keeps it open until the work is done.
+    e.preventDefault();
+    setBusy(true);
+    done.then(
+      () => {
+        setBusy(false);
+        p.onClose();
+      },
+      () => setBusy(false),
+    );
+  };
   return (
-    <AlertDialog open={p.open} onOpenChange={(open) => !open && p.onClose()}>
-      <AlertDialogContent data-slot="confirm-dialog">
+    <AlertDialog open={p.open} onOpenChange={(open) => !open && !busy && p.onClose()}>
+      <AlertDialogContent data-slot="confirm-dialog" aria-busy={busy || undefined}>
         <AlertDialogHeader>
           <AlertDialogTitle>{p.title}</AlertDialogTitle>
           {p.children ? <AlertDialogDescription>{p.children}</AlertDialogDescription> : null}
@@ -62,17 +85,19 @@ export function ConfirmDialog(p: ConfirmDialogProps) {
               autoComplete="off"
               spellCheck={false}
               value={typed}
+              readOnly={busy}
               onChange={(e) => setTyped(e.target.value)}
             />
           </div>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{t.cancel}</AlertDialogCancel>
           <AlertDialogAction
             variant={p.danger ? "destructive" : "default"}
-            disabled={!!p.confirmText && typed !== p.confirmText}
-            onClick={p.onConfirm}
+            disabled={busy || (!!p.confirmText && typed !== p.confirmText)}
+            onClick={confirm}
           >
+            {busy ? <Spinner /> : null}
             {p.confirmLabel || "Confirm"}
           </AlertDialogAction>
         </AlertDialogFooter>

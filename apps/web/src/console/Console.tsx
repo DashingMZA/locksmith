@@ -17,6 +17,7 @@ import { Button } from "@locksmith-hq/ui/button";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
 import { Input } from "@locksmith-hq/ui/input";
 import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
+import { PasswordField } from "@locksmith-hq/ui/password-field";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
@@ -29,7 +30,7 @@ import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn, type IconName } from
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
-import { hasOlderEvents, startWorkspace, switchOrg, write } from "./live";
+import { hasOlderEvents, isLive, send, startWorkspace, switchOrg, warmSeal, write } from "./live";
 import { paid } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
@@ -82,12 +83,6 @@ const until = (ts: number | null) =>
     : ts - NOW < 86400
       ? `expires in ${Math.ceil((ts - NOW) / 3600)}h`
       : `expires in ${Math.ceil((ts - NOW) / 86400)}d`;
-const EXPIRY: [string, number | null][] = [
-  ["1 hour", 3600],
-  ["8 hours", 8 * 3600],
-  ["7 days", 7 * 86400],
-  ["No expiry", null],
-];
 
 function useRoute() {
   const read = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -2608,7 +2603,9 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   const [start, setStart] = useState<{ step?: DetailStep; n: number }>({ n: 0 });
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<Secret | null>(null);
   const role = acl.roleIn(id);
+  const canEdit = role !== "Viewer";
   if (!p || !role)
     return (
       <EmptyState
@@ -2655,6 +2652,19 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   );
   const patch = (sid: string, f: (s: Secret) => Secret) =>
     db.setSecrets((ss) => ss.map((s) => (s.id === sid ? f(s) : s)));
+  // The row leaves the table as soon as the API confirms; the dialog's button spins until then and stays open on a failure.
+  const remove = (s: Secret) =>
+    send((r) => r.deleteSecret(s.project, s.env, s.id)).then(
+      () => {
+        db.setSecrets((ss) => ss.filter((x) => x.id !== s.id));
+        if (open === s.id) setOpen(null);
+        toast.success(`Deleted ${s.name}`, { description: `It is gone from ${s.env}.` });
+      },
+      (e: Error) => {
+        toast.error(`${s.name} was not deleted`, { description: e.message });
+        throw e;
+      },
+    );
   // Opens a row on a step its menu picked; with no step, a click toggles the row.
   const show = (sid: string, step?: DetailStep) => {
     setStart((x) => ({ step, n: x.n + 1 }));
@@ -2703,7 +2713,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
         ]);
         toast.success(`Saved ${name}`, {
           id: busy,
-          description: `Encrypted in ${env}. Grant an agent access from its row.`,
+          description: `Encrypted in ${env}. Let an agent use it from Agent Gateway.`,
         });
         setSaving(false);
         setAdding(false);
@@ -2742,8 +2752,11 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
         </label>
         <Button
           type="button"
-          onClick={() => setAdding(true)}
-          disabled={adding || role === "Viewer"}
+          onClick={() => {
+            setAdding(true);
+            warmSeal(id, env);
+          }}
+          disabled={adding || !canEdit}
           title={role === "Viewer" ? "Viewers cannot add secrets" : undefined}
         >
           <Icon name="plus" />
@@ -2807,7 +2820,9 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
             Nothing in {env} has that name.
           </EmptyState>
         ) : (
-          <EmptyState title={`No secrets in ${env} yet`}>Add one, then grant an agent access to it.</EmptyState>
+          <EmptyState title={`No secrets in ${env} yet`}>
+            Add one, then let an agent use it from Agent Gateway.
+          </EmptyState>
         )
       ) : (
         <div className="table-wrap">
@@ -2817,7 +2832,6 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                 <TableHead>Name</TableHead>
                 <TableHead>Version</TableHead>
                 <TableHead>Updated</TableHead>
-                <TableHead>Agents with access</TableHead>
                 <TableHead>Last used</TableHead>
                 <TableHead className="w-12">
                   <span className="sr-only">Actions</span>
@@ -2827,7 +2841,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
             <TableBody>
               {rows.map((s) => (
                 <Fragment key={s.id}>
-                  <TableRow>
+                  <TableRow data-state={open === s.id ? "selected" : undefined}>
                     <TableCell>
                       <Button
                         variant="ghost"
@@ -2842,13 +2856,6 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                     </TableCell>
                     <TableCell className="mono">v{s.version}</TableCell>
                     <TableCell>{ago(s.updated)}</TableCell>
-                    <TableCell>
-                      {s.grants.length ? (
-                        s.grants.map((g) => g.agent).join(", ")
-                      ) : (
-                        <span className="text-muted-foreground">No agent</span>
-                      )}
-                    </TableCell>
                     <TableCell className={s.lastUsed === null ? "text-muted-foreground" : undefined}>
                       {ago(s.lastUsed)}
                     </TableCell>
@@ -2857,21 +2864,28 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                         name={s.name}
                         actions={[
                           { label: open === s.id ? "Hide details" : "Details", run: () => show(s.id) },
-                          ...(role === "Viewer"
-                            ? []
-                            : [
-                                { label: "Grant access", run: () => show(s.id, "grant") },
+                          ...(canEdit
+                            ? [
                                 { label: "New version", run: () => show(s.id, "rotate") },
-                                { label: "Delete", run: () => show(s.id, "delete"), danger: true },
-                              ]),
+                                { label: "Delete", run: () => setDeleting(s), danger: true },
+                              ]
+                            : []),
                         ]}
                       />
                     </TableCell>
                   </TableRow>
                   {open === s.id && (
-                    <TableRow className="detail">
-                      <TableCell colSpan={6}>
-                        <SecretDetail key={start.n} s={s} db={db} start={start.step} patch={(f) => patch(s.id, f)} />
+                    <TableRow className="detail hover:bg-transparent">
+                      <TableCell colSpan={5} className="p-0 whitespace-normal">
+                        <SecretDetail
+                          key={start.n}
+                          s={s}
+                          db={db}
+                          canEdit={canEdit}
+                          start={start.step}
+                          patch={(f) => patch(s.id, f)}
+                          onDelete={() => setDeleting(s)}
+                        />
                       </TableCell>
                     </TableRow>
                   )}
@@ -2881,214 +2895,180 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
           </Table>
         </div>
       )}
+      <ConfirmDialog
+        danger
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => (deleting ? remove(deleting) : undefined)}
+        title={deleting ? `Delete ${deleting.name} from ${deleting.env}?` : ""}
+        confirmLabel="Delete secret"
+        confirmText={deleting?.name}
+      >
+        Every version is removed and any agent that uses it is refused from its next call. This cannot be undone here.
+      </ConfirmDialog>
     </section>
   );
 }
 
-type DetailStep = "grant" | "rotate" | "delete";
+type DetailStep = "rotate";
 
+/** A secret's row, opened: its versions, a new version, and delete. Never a value: nobody can read one back here. */
 function SecretDetail({
   s,
   db,
+  canEdit,
   start,
   patch,
+  onDelete,
 }: {
   s: Secret;
   db: Db;
+  canEdit: boolean;
   start?: DetailStep;
   patch: (f: (s: Secret) => Secret) => void;
+  onDelete: () => void;
 }) {
-  const [rotating, setRotating] = useState(start === "rotate");
-  const [deleting, setDeleting] = useState(start === "delete");
-  const [confirmName, setConfirmName] = useState("");
-  const free = db.agents.filter((a) => !s.grants.some((g) => g.agent === a.name));
-  const grant = (e: React.FormEvent<HTMLFormElement>) => {
+  const [rotating, setRotating] = useState(canEdit && start === "rotate");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  // From the API when it answers; until then (and on sample data) the versions the row already knows.
+  const [versions, setVersions] = useState<{ version: number; at: number | null }[] | null>(null);
+  useEffect(() => {
+    if (!isLive()) return;
+    let on = true;
+    send((r) => r.versions(s.project, s.env, s.id)).then(
+      (v) => on && v && setVersions(v),
+      () => undefined,
+    );
+    return () => {
+      on = false;
+    };
+  }, [s.project, s.env, s.id]);
+  // The sealer and the environment's seal key load while the value is pasted, so Save only waits for the write.
+  useEffect(() => {
+    if (rotating) warmSeal(s.project, s.env);
+  }, [rotating, s.project, s.env]);
+
+  const shown =
+    versions ?? Array.from({ length: s.version }, (_, i) => ({ version: s.version - i, at: i ? null : s.updated }));
+  const next = s.version + 1;
+
+  const save = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const secs = EXPIRY[Number(f.get("expiry"))]![1];
-    const agent = String(f.get("agent")),
-      expires = secs === null ? null : NOW + secs;
-    write(
-      (r) => r.grant(s.id, agent, expires),
-      () => {
-        patch((x) => ({ ...x, grants: [...x.grants, { agent, expires }] }));
-        db.say(`Granted ${agent} access to ${s.name}`);
+    if (saving) return;
+    // Read once, sent once, and the field is cleared now: the console never keeps what was typed.
+    const form = e.currentTarget;
+    const value = String(new FormData(form).get("value") ?? "");
+    form.reset();
+    if (!value) {
+      setError("Paste the new value first.");
+      form.querySelector("input")?.focus();
+      return;
+    }
+    setError(undefined);
+    setSaving(true);
+    send((r) => r.newVersion(s.project, s.env, s.id, s.version, value)).then(
+      (version) => {
+        const v = version ?? next;
+        patch((x) => ({ ...x, version: v, updated: NOW }));
+        setVersions((vs) => (vs ? [{ version: v, at: NOW }, ...vs.filter((x) => x.version !== v)] : vs));
+        setSaving(false);
+        setRotating(false);
+        db.say(`${s.name} is now v${v}`);
       },
-      warn,
+      (err: Error) => {
+        setSaving(false);
+        setError(`v${next} was not saved: ${err.message} Paste the value again to retry.`);
+      },
     );
   };
+
   return (
-    <div className="detail-cols">
-      <div>
-        <h3>Agents with access</h3>
-        {s.grants.length === 0 && (
-          <p className="text-muted-foreground small" style={{ margin: "0 0 10px" }}>
-            No agent can use this secret.
+    <div className="flex flex-col gap-5 border-l-2 border-(--brand-border,var(--border)) bg-muted/40 px-6 py-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="m-0 text-sm font-semibold">Versions</h3>
+          <p className="m-0 text-[13px] text-muted-foreground">
+            Agents always get the current version. Older versions are kept for the record.
           </p>
-        )}
-        <ul className="m-0 mb-2.5 p-0 list-none">
-          {s.grants.map((g) => (
-            <li
-              key={g.agent}
-              className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0"
-            >
-              <span className="strong">{g.agent}</span>
-              <span className="text-muted-foreground small">relay · {until(g.expires)}</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="ml-auto text-(--destructive-text)"
-                type="button"
-                onClick={() =>
-                  write(
-                    (r) => r.revoke(s.id, g.agent),
-                    () => {
-                      patch((x) => ({ ...x, grants: x.grants.filter((y) => y !== g) }));
-                      db.say(`Revoked ${g.agent} from ${s.name}`);
-                    },
-                    warn,
-                  )
-                }
-              >
-                Revoke
-              </Button>
-            </li>
-          ))}
-        </ul>
-        {free.length > 0 && (
-          <form className="flex flex-wrap items-center gap-2" onSubmit={grant}>
-            <Dropdown name="agent" aria-label="Agent" autoFocus={start === "grant"}>
-              {free.map((a) => (
-                <Option key={a.name}>{a.name}</Option>
-              ))}
-            </Dropdown>
-            <Dropdown name="expiry" aria-label="Expiry" defaultValue={1}>
-              {EXPIRY.map(([l], i) => (
-                <Option key={l} value={i}>
-                  {l}
-                </Option>
-              ))}
-            </Dropdown>
-            <Button variant="outline" size="sm" type="submit">
-              Grant access
-            </Button>
-          </form>
-        )}
-      </div>
-      <div>
-        <h3>Versions</h3>
-        <ul className="m-0 mb-2.5 p-0 list-none">
-          {Array.from({ length: Math.min(3, s.version) }, (_, i) => (
-            <li key={i} className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0">
-              <span className="mono">v{s.version - i}</span>
-              <span className="text-muted-foreground small">
-                {i === 0 ? `current · ${ago(s.updated)}` : ago(s.updated - i * 30 * 86400)}
-              </span>
-            </li>
-          ))}
-        </ul>
-        {rotating ? (
-          <form
-            className="flex flex-wrap items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              // Read once, sent once, and the field is cleared now: the console never keeps what was typed.
-              const value = String(new FormData(e.currentTarget).get("value") ?? "");
-              e.currentTarget.reset();
-              if (!value) return;
-              write(
-                (r) => r.newVersion(s.project, s.env, s.id, s.version, value),
-                (version) => {
-                  const next = version ?? s.version + 1;
-                  patch((x) => ({ ...x, version: next, updated: NOW }));
-                  db.say(`${s.name} is now v${next}`);
-                  setRotating(false);
-                },
-                warn,
-              );
-            }}
-          >
-            <Input
-              name="value"
-              type="password"
-              required
-              autoFocus
-              autoComplete="off"
-              aria-label="New value"
-              placeholder="Paste the new value"
-            />
-            <Button variant="outline" size="sm" type="submit">
-              Save v{s.version + 1}
-            </Button>
-            <Button variant="ghost" size="sm" type="button" onClick={() => setRotating(false)}>
-              Cancel
-            </Button>
-          </form>
-        ) : (
+        </div>
+        {canEdit && !rotating && (
           <Button variant="outline" size="sm" type="button" onClick={() => setRotating(true)}>
             <Icon name="rotate" />
             New version
           </Button>
         )}
-        <h3 className="mt-6">Delete</h3>
-        {deleting ? (
-          <form
-            className="flex flex-col items-start gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (confirmName !== s.name) return;
-              write(
-                (r) => r.deleteSecret(s.project, s.env, s.id),
-                () => {
-                  db.setSecrets((ss) => ss.filter((x) => x.id !== s.id));
-                  db.say(`Deleted ${s.name}`);
-                },
-                (m) => {
-                  setDeleting(false);
-                  warn(m);
-                },
-              );
-            }}
-          >
-            <span className="small">
-              {s.grants.length === 0
-                ? "No agent uses it. "
-                : `${plural(s.grants.length, "agent")} ${s.grants.length === 1 ? "loses" : "lose"} access right away. `}
-              Type <b className="mono">{s.name}</b> to delete it from {s.env}.
-            </span>
-            <Input
-              aria-label="Secret name to confirm"
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              value={confirmName}
-              onChange={(e) => setConfirmName(e.target.value)}
-            />
-            <div className="flex gap-2">
-              <Button variant="destructive" size="sm" type="submit" disabled={confirmName !== s.name}>
-                Delete secret
+      </div>
+
+      {rotating && (
+        <Card variant="panel" className="p-4">
+          <form noValidate onSubmit={save} aria-label={`New version of ${s.name}`} aria-busy={saving}>
+            <div className="flex flex-wrap items-end gap-3">
+              <PasswordField
+                className="min-w-64 flex-1"
+                label={`Value for v${next}`}
+                name="value"
+                required
+                disabled={saving}
+                placeholder="Paste the new value"
+                error={error}
+                help="Encrypted in this browser before it is sent."
+                ref={(el: HTMLDivElement | null) => {
+                  if (el && !el.dataset["focused"]) {
+                    el.dataset["focused"] = "1";
+                    el.querySelector("input")?.focus();
+                  }
+                }}
+                onChange={() => error && setError(undefined)}
+              />
+            </div>
+            <div className="mt-3 flex gap-2">
+              <Button type="submit" size="sm" disabled={saving}>
+                {saving && <Spinner />}
+                {saving ? `Saving v${next}…` : `Save v${next}`}
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
                 type="button"
+                disabled={saving}
                 onClick={() => {
-                  setDeleting(false);
-                  setConfirmName("");
+                  setRotating(false);
+                  setError(undefined);
                 }}
               >
                 Cancel
               </Button>
             </div>
           </form>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-(--destructive-text)"
-            type="button"
-            onClick={() => setDeleting(true)}
+        </Card>
+      )}
+
+      <ol className="m-0 list-none overflow-hidden rounded-lg border border-border bg-card p-0">
+        {shown.slice(0, 5).map((v, i) => (
+          <li
+            key={v.version}
+            className="flex min-h-11 items-center gap-3 border-t border-border px-4 text-[13px] first:border-t-0"
           >
+            <span className="mono w-10 font-semibold">v{v.version}</span>
+            {i === 0 ? <Badge variant="secondary">Current</Badge> : null}
+            <span className="ml-auto text-muted-foreground">{v.at === null ? "Earlier" : `Saved ${ago(v.at)}`}</span>
+          </li>
+        ))}
+        {shown.length > 5 && (
+          <li className="border-t border-border px-4 py-2.5 text-[13px] text-muted-foreground">
+            And {plural(shown.length - 5, "older version")}.
+          </li>
+        )}
+      </ol>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+        <p className="m-0 flex items-center gap-2 text-[13px] text-muted-foreground">
+          <Icon name="lock" />
+          Nobody can read a value back here, not you and not an agent. It can only be replaced.
+        </p>
+        {canEdit && (
+          <Button variant="ghost" size="sm" type="button" className="text-(--destructive-text)" onClick={onDelete}>
             <Trash2 />
             Delete secret
           </Button>

@@ -138,20 +138,54 @@ function pinnedSealKey(): string {
   return k;
 }
 
-async function writeSealed(
-  pid: string,
-  eid: string,
-  secretId: string,
-  version: number,
-  value: string,
-  verifyingKey: string,
-  key: SealKey,
-) {
-  // Loaded on first use: the sealing code is WebAssembly that most pages never need.
-  const { sealValue } = await import("@locksmith/seal");
-  const sealed = await sealValue({ value, verifyingKey, key, environmentId: eid, secretId, version });
-  const v = await api!.createSealedVersion(pid, eid, secretId, { version, key_id: key.key_id, ...sealed });
-  return v.version;
+// Loaded on first use: the sealing code is WebAssembly that most pages never need. One import for the page's life.
+let sealer: Promise<typeof import("@locksmith/seal")> | undefined;
+const loadSealer = () =>
+  (sealer ??= import("@locksmith/seal").catch((e: unknown) => {
+    sealer = undefined;
+    throw e;
+  }));
+
+// Each environment's seal key, fetched once per page. Only its public half and signature are here, and `sealValue`
+// checks that signature against the pinned key on every write, so a kept key is trusted no more than a fresh one.
+// A failed fetch or write drops it, so a rotated key is fetched again on the next try.
+const sealKeys = new Map<string, Promise<SealKey>>();
+function sealKey(pid: string, eid: string): Promise<SealKey> {
+  let k = sealKeys.get(eid);
+  if (!k) {
+    k = api!.getSealKey(pid, eid);
+    sealKeys.set(eid, k);
+    k.catch(() => sealKeys.delete(eid));
+  }
+  return k;
+}
+
+/**
+ * Starts loading what a sealed write needs (the WebAssembly sealer and the environment's seal key) while the person is
+ * still typing, so Save only waits for the write itself. Safe to call often; does nothing on sample data.
+ */
+export function warmSeal(project: string, env: string) {
+  if (!api) return;
+  try {
+    const pid = id("project", project);
+    void loadSealer().catch(() => undefined);
+    void sealKey(pid, id("env", `${project}/${env}`)).catch(() => undefined);
+  } catch {
+    // An unknown id is reported by the write itself.
+  }
+}
+
+async function writeSealed(pid: string, eid: string, secretId: string, version: number, value: string) {
+  const verifyingKey = pinnedSealKey();
+  const [{ sealValue }, key] = await Promise.all([loadSealer(), sealKey(pid, eid)]);
+  try {
+    const sealed = await sealValue({ value, verifyingKey, key, environmentId: eid, secretId, version });
+    const v = await api!.createSealedVersion(pid, eid, secretId, { version, key_id: key.key_id, ...sealed });
+    return v.version;
+  } catch (e) {
+    sealKeys.delete(eid);
+    throw e;
+  }
 }
 
 /** An agent token lives 15 minutes (`ls_agent_token::DEFAULT_TTL`). */
@@ -325,11 +359,13 @@ export const remote = {
   async addSecret(project: string, env: string, name: string, value: string) {
     const pid = id("project", project);
     const eid = id("env", `${project}/${env}`);
-    const verifyingKey = pinnedSealKey();
-    const key = await api!.getSealKey(pid, eid);
+    pinnedSealKey();
+    // The secret's metadata, the seal key and the sealer load at the same time; the sealed write needs all three.
+    void loadSealer().catch(() => undefined);
+    void sealKey(pid, eid).catch(() => undefined);
     const s = await api!.createSecret(pid, eid, { name });
     try {
-      await writeSealed(pid, eid, s.id, 1, value, verifyingKey, key);
+      await writeSealed(pid, eid, s.id, 1, value);
     } catch (e) {
       await api!.deleteSecret(pid, eid, s.id).catch(() => undefined);
       throw e;
@@ -338,11 +374,12 @@ export const remote = {
   },
   /** The next version of a secret, sealed in this browser the same way. Returns its number. */
   async newVersion(project: string, env: string, secretId: string, current: number, value: string) {
-    const pid = id("project", project);
-    const eid = id("env", `${project}/${env}`);
-    const verifyingKey = pinnedSealKey();
-    const key = await api!.getSealKey(pid, eid);
-    return writeSealed(pid, eid, secretId, current + 1, value, verifyingKey, key);
+    return writeSealed(id("project", project), id("env", `${project}/${env}`), secretId, current + 1, value);
+  },
+  /** A secret's versions, newest first, with when each was written. Never a value. */
+  async versions(project: string, env: string, secretId: string): Promise<{ version: number; at: number }[]> {
+    const list = await api!.listSecretVersions(id("project", project), id("env", `${project}/${env}`), secretId);
+    return list.map((v) => ({ version: v.version, at: secs(v.created_at) })).reverse();
   },
   /** The control plane keeps a deleted secret until the retention purge; no read returns it again. */
   async deleteSecret(project: string, env: string, secretId: string) {
@@ -456,6 +493,20 @@ export function write<T>(
   if (!api) return local();
   call(remote).then(local, (e: unknown) => fail(e instanceof Error ? e.message : String(e)));
 }
+
+/**
+ * `write` as a promise, for a button that shows it is busy until the change is done: resolves with the API's answer
+ * (undefined on sample data), rejects with the message to show.
+ */
+export function send<T>(call: (r: typeof remote) => Promise<T>): Promise<T | undefined> {
+  if (!api) return Promise.resolve(undefined);
+  return call(remote).catch((e: unknown) => {
+    throw new Error(e instanceof Error ? e.message : String(e));
+  });
+}
+
+/** True when the console talks to an API, false on sample data. */
+export const isLive = () => api !== undefined;
 
 /** `orgId` is "current" for a signed-in person: the control plane takes the organization from the token. */
 export async function load(

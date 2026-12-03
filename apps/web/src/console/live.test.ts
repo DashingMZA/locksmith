@@ -794,6 +794,7 @@ test("adding a secret seals the value in the browser; a failed seal leaves no em
   expect(JSON.stringify(calls)).not.toContain("plain-value");
 
   // A key the pinned signer did not sign: the just-created metadata is deleted again, and the page says why.
+  // The environment's key was fetched once for the page, so this write does not fetch it again.
   calls.length = 0;
   write(
     (r) => r.addSecret("shop", "prod", "OTHER", "refuse"),
@@ -801,10 +802,10 @@ test("adding a secret seals the value in the browser; a failed seal leaves no em
     (m) => said.push(m),
   );
   await settle();
-  expect(calls.map((c) => c[0])).toEqual(["getSealKey", "createSecret", "deleteSecret"]);
+  expect(calls.map((c) => c[0])).toEqual(["createSecret", "deleteSecret"]);
   expect(said.at(-1)).toMatch(/not signed/);
 
-  // A new version is the next number, sealed for it.
+  // A failed write drops the kept key, so the next one fetches it again. A new version is the next number, sealed for it.
   calls.length = 0;
   write(
     (r) => r.newVersion("shop", "prod", "s9", 4, "next-value"),
@@ -812,6 +813,7 @@ test("adding a secret seals the value in the browser; a failed seal leaves no em
     (m) => said.push(m),
   );
   await settle();
+  expect(calls.map((c) => c[0])).toEqual(["getSealKey", "createSealedVersion"]);
   expect(calls.at(-1)).toEqual([
     "createSealedVersion",
     "p1",

@@ -86,7 +86,7 @@ test("a secret's value is sealed in the browser: add, new version, still there a
   // A new version, sealed the same way, started from the row's menu.
   await page.getByRole("button", { name: `Actions for ${name}` }).click();
   await page.getByRole("menuitem", { name: "New version" }).click();
-  await page.getByLabel("New value").fill(`${value}-2`);
+  await page.getByLabel("Value for v2").fill(`${value}-2`);
   const second = page.waitForResponse((r) => r.url().endsWith("/sealed-versions"));
   await page.getByRole("button", { name: "Save v2" }).click();
   expect((await second).status()).toBe(201);
@@ -99,13 +99,16 @@ test("a secret's value is sealed in the browser: add, new version, still there a
   expect(sent.filter((b) => b.includes(value))).toEqual([]);
   expect(calls.filter((c) => /^\d+ POST .*\/versions$/.test(c))).toEqual([]);
 
-  // Delete: type the name to confirm.
+  // Delete: type the name to confirm. The dialog stays open, its button spinning, until the API answers.
   await page.getByRole("button", { name }).first().click();
   await page.getByRole("button", { name: "Delete secret" }).click();
-  await page.getByLabel("Secret name to confirm").fill(name);
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByLabel(/to confirm/).fill(name);
   const deleted = page.waitForResponse((r) => r.request().method() === "DELETE" && /\/secrets\/[^/]+$/.test(r.url()));
-  await page.getByRole("button", { name: "Delete secret" }).click();
+  await dialog.getByRole("button", { name: "Delete secret" }).click();
   expect((await deleted).status()).toBe(204);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(`No secrets in prod yet`)).toBeVisible();
   await reload(page);
   await open(page, `#/secrets/${project}/secrets/prod`);
   await expect(page.getByText(`No secrets in prod yet`)).toBeVisible();
