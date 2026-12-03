@@ -587,6 +587,9 @@ async fn handle(
             return fail(StatusCode::FORBIDDEN, slug, &request_id);
         }
     };
+    relay
+        .auth()
+        .touch(&agent, "git", binding.secret_id.to_string());
     let call = Call {
         relay: &relay,
         agent_id: agent.agent_id,

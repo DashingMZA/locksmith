@@ -6,6 +6,7 @@ use std::time::Duration;
 use ls_control_plane::db::{self, Database, DbReadiness, PROBE_INTERVAL, PoolSettings};
 use ls_control_plane::telemetry;
 use ls_envelope::{BaoToken, OpenBaoTransit, WrapKeyId};
+use ls_gateway::agent_access::{AccessCheck, HEARTBEAT};
 use ls_gateway::app::{self, AppState};
 use ls_gateway::audit::HttpAudit;
 use ls_gateway::auth::{AgentAuth, HttpJwks, JwksSettings};
@@ -93,6 +94,11 @@ async fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
+    // Agent tokens (S4 task 2.1): verified through the control plane's JWKS, cached by kid.
+    let Ok(jwks) = HttpJwks::new(&config.control_plane_url) else {
+        tracing::error!("JWKS client could not be configured");
+        return ExitCode::FAILURE;
+    };
     let Ok(control_plane) = ControlPlane::new(
         config.control_plane_url.clone(),
         config.bindings.org_id,
@@ -101,21 +107,23 @@ async fn main() -> ExitCode {
         tracing::error!("control-plane client could not be configured");
         return ExitCode::FAILURE;
     };
-    // Agent tokens (S4 task 2.1): verified through the control plane's JWKS, cached by kid.
-    let Ok(jwks) = HttpJwks::new(&config.control_plane_url) else {
-        tracing::error!("JWKS client could not be configured");
-        return ExitCode::FAILURE;
-    };
-    let auth = Arc::new(AgentAuth::new(
-        config.bindings.org_id,
-        Arc::new(jwks),
-        JwksSettings::default(),
-    ));
+    let control_plane = Arc::new(control_plane);
+    // T8: every verified token is refused while the org's agents are paused or its session is
+    // revoked. The state is cached for one heartbeat (5 s) and refuses everyone when unreadable.
+    let auth = Arc::new(
+        AgentAuth::new(
+            config.bindings.org_id,
+            Arc::new(jwks),
+            JwksSettings::default(),
+        )
+        .with_access(AccessCheck::new(control_plane.clone(), HEARTBEAT)),
+    );
+    // The sessions seen go to the control plane every heartbeat, for the console.
+    let heartbeat = auth.sessions().spawn(control_plane.clone());
     // Warm the key cache; a failure here is retried on the first request.
     auth.refresh().await;
     let cache = Arc::new(DekCache::new(CacheSettings::default()));
     let sweeper = cache.spawn_sweeper(CACHE_SWEEP);
-    let control_plane = Arc::new(control_plane);
     let decryptor = Decryptor::new(
         config.bindings.org_id,
         control_plane.clone(),
@@ -255,6 +263,7 @@ async fn main() -> ExitCode {
         .await;
     probe.abort();
     sweeper.abort();
+    heartbeat.abort();
     if let Some(t) = pg_task {
         t.abort();
     }

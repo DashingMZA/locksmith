@@ -55,6 +55,7 @@ pub(super) fn token(exp_in: i64) -> String {
             aud: AUDIENCE.to_owned(),
             iat: now,
             exp: now + exp_in,
+            jti: None,
         })
         .unwrap()
 }

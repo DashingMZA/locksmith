@@ -484,9 +484,15 @@ pub async fn handle(relay: Arc<Relay>, headers: HeaderMap, body: Bytes) -> Respo
                 error(StatusCode::UNAUTHORIZED, "unauthenticated", &request_id)
             }
             Some(s) => {
+                // A short-lived credential has no token id: only a pause stops it (T8).
+                if let Err(e) = relay.auth.check_access(None).await {
+                    tracing::info!(reason = e.as_str(), "relay credential refused");
+                    return error(StatusCode::UNAUTHORIZED, "unauthenticated", &request_id);
+                }
                 let agent = crate::auth::AgentIdentity {
                     agent_id: s.agent_id,
                     org_id: s.org_id,
+                    jti: None,
                 };
                 let only = Only {
                     secret_id: s.secret_id,
@@ -559,6 +565,7 @@ async fn handle_scoped(
     if let Some(o) = only {
         span.record("credential.id", tracing::field::display(o.credential_id));
     }
+    relay.auth.touch(&agent, "http", req.secret_id.to_string());
     let call = CallAudit {
         agent_id: agent.agent_id,
         secret_id: req.secret_id,
@@ -1010,6 +1017,7 @@ mod tests {
             aud: aud.to_owned(),
             iat: now,
             exp: now + exp_in,
+            jti: None,
         }
     }
 

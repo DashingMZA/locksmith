@@ -154,6 +154,13 @@ pub mod kind {
     /// person's consent for it (m1-remote-mcp task 4.2). Outcome `ok`, or `error` when the issuer
     /// call failed (the database revoke still stands). Records the layer and a static reason only.
     pub const MCP_ISSUER_REVOKE: Code = Code::new("mcp.issuer_revoke");
+    /// A member revoked one live agent session, or all of them (T8). Target the agent and
+    /// `session_id` for one; target the org and `sessions_revoked` for all. Never the token.
+    pub const SESSION_REVOKED: Code = Code::new("session.revoked");
+    /// A member paused every agent of the org (T8): the gateway refuses them all until resumed.
+    pub const AGENTS_PAUSED: Code = Code::new("agents.paused");
+    /// A member resumed the org's agents (T8).
+    pub const AGENTS_RESUMED: Code = Code::new("agents.resumed");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -195,6 +202,9 @@ pub mod kind {
         MCP_UPSTREAM_OUTCOME,
         CREDENTIAL_ISSUED,
         MCP_ISSUER_REVOKE,
+        SESSION_REVOKED,
+        AGENTS_PAUSED,
+        AGENTS_RESUMED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
@@ -272,6 +282,10 @@ pub mod attr {
     pub const INVITE_ID: Code = Code::new("invite_id");
     /// A member role (`owner`, `admin`, `member`).
     pub const ROLE: Code = Code::new("role");
+    /// The id of an agent session (T8), never its token or `jti`.
+    pub const SESSION_ID: Code = Code::new("session_id");
+    /// How many live sessions a revoke-all ended (T8).
+    pub const SESSIONS_REVOKED: Code = Code::new("sessions_revoked");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -302,6 +316,8 @@ pub mod attr {
         MEMBER_ID,
         INVITE_ID,
         ROLE,
+        SESSION_ID,
+        SESSIONS_REVOKED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.

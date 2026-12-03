@@ -260,6 +260,7 @@ impl Harness {
                 aud: aud.to_owned(),
                 iat: now - 1,
                 exp: now + exp_in,
+                jti: None,
             })
             .unwrap()
     }
@@ -480,6 +481,7 @@ async fn pg_auth_bad_token_is_refused_28p01() {
             aud: AUDIENCE.to_owned(),
             iat: 0,
             exp: i64::MAX / 2,
+            jti: None,
         })
         .unwrap();
     for token in [

@@ -32,6 +32,13 @@ import {
 } from "../workload-identities/workload-identities.schemas.js";
 import { NewSealedVersion, SealKey, SealKeyParams } from "../secrets/sealed.schemas.js";
 import { NewSecret, Secret, SecretParams, SecretVersion, SecretVersionListSchema } from "../secrets/secrets.schemas.js";
+import {
+  AgentPause,
+  AgentSessionList,
+  AgentSessionParams,
+  NewAgentPause,
+  RevokedSessions,
+} from "../sessions/sessions.schemas.js";
 import { defineRoute, type RouteDef } from "./build.js";
 
 /**
@@ -235,6 +242,37 @@ routes.push(
     params: SecretParams,
     body: NewSealedVersion,
     responses: { 201: SecretVersion, ...E(400, 401, 403, 404, 409, 503) },
+  }),
+);
+
+// T8 live agent sessions, revoke and the org-wide pause: Nest-only (NC-1).
+routes.push(
+  defineRoute({
+    method: "GET",
+    path: "/v1/agent-sessions",
+    responses: { 200: AgentSessionList, ...E(401, 403, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: "/v1/agent-sessions/{session_id}/revoke",
+    params: AgentSessionParams,
+    responses: { 204: null, ...E(401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "POST",
+    path: "/v1/agent-sessions/revoke-all",
+    responses: { 200: RevokedSessions, ...E(401, 403, 503) },
+  }),
+  defineRoute({
+    method: "GET",
+    path: "/v1/orgs/current/agent-pause",
+    responses: { 200: AgentPause, ...E(401, 403, 503) },
+  }),
+  defineRoute({
+    method: "PUT",
+    path: "/v1/orgs/current/agent-pause",
+    body: NewAgentPause,
+    responses: { 200: AgentPause, ...E(400, 401, 403, 503) },
   }),
 );
 

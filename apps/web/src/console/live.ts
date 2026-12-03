@@ -1,10 +1,11 @@
 // Real data for the console. `load` reads the control plane once, before the first render, and replaces the sample
 // rows in ./data with what it returns; the pages keep reading ./data. Sample rows for things the API cannot serve
-// yet (sessions, members, groups, sharing, integrations) are removed, so nothing invented sits next to real data.
+// yet (groups, sharing, integrations) are removed, so nothing invented sits next to real data.
 // shortcut: read once per page load. Changes go through `write`; an action that is not wired to it yet still
 // changes only the page's own copy.
 import {
   buildWorkloadIdentity,
+  type AgentSession,
   type AuditEvent,
   type Client,
   type SealKey,
@@ -140,6 +141,32 @@ async function writeSealed(
   const sealed = await sealValue({ value, verifyingKey, key, environmentId: eid, secretId, version });
   const v = await api!.createSealedVersion(pid, eid, secretId, { version, key_id: key.key_id, ...sealed });
   return v.version;
+}
+
+/** An agent token lives 15 minutes (`ls_agent_token::DEFAULT_TTL`). */
+const TOKEN_SECS = 900;
+
+/**
+ * A live session as the Sessions page shows it. The slug is the secret the session uses (its project, environment and
+ * name come from the secrets already loaded), or `agent` for the agent MCP endpoint.
+ * shortcut: the API reports when the gateway first saw the token, not when it expires, so the expiry shown is that
+ * time plus a token's lifetime: never earlier than the real one, at most a few minutes later. Upgrade when the
+ * gateway reports the token's `exp`.
+ */
+function toSession(s: AgentSession): seed.Session {
+  const secret = seed.secrets.find((x) => x.id === s.slug);
+  const started = secs(s.started_at);
+  return {
+    id: s.id,
+    agent: s.agent_name,
+    project: secret?.project ?? "",
+    env: secret?.env ?? "",
+    secrets: [secret?.name ?? (s.kind === "mcp" ? "Agent MCP" : "A secret you cannot see")],
+    started,
+    expires: started + TOKEN_SECS,
+    state: "active",
+    kind: s.kind,
+  };
 }
 
 /** The changes the console can make through the API, by the names the pages use. */
@@ -301,6 +328,20 @@ export const remote = {
     seed.events.push(...page.items.map(toEvent));
     older = page.next ?? null;
   },
+  /** The live agent sessions now, as the gateway last reported them. */
+  async sessions(): Promise<seed.Session[]> {
+    return (await api!.listAgentSessions()).map(toSession);
+  },
+  /** Revokes the sessions' tokens (the gateway refuses them within 10 seconds), then reads what is still live. */
+  async revokeSessions(ids: string[], all: boolean): Promise<seed.Session[]> {
+    if (all) await api!.revokeAllAgentSessions();
+    else for (const id of ids) await api!.revokeAgentSession(id);
+    return remote.sessions();
+  },
+  /** Pauses or resumes every agent of the workspace. */
+  async pauseAgents(paused: boolean) {
+    seed.agentPause.on = await api!.setAgentPause(paused);
+  },
   /** For an action no endpoint serves: it refuses, so the console never says it saved what it did not. */
   async unsupported(what: string): Promise<never> {
     throw new Error(`${what} is not connected to the control plane yet.`);
@@ -328,17 +369,20 @@ export async function load(
   own?: { orgs: OrgChoice[]; chosen: OrgChoice },
 ): Promise<void> {
   const api = client;
-  const [org, projects, agents, audit, tools, clients, members, workloads, defaultEnvs] = await Promise.all([
-    api.getOrg(orgId),
-    api.listProjects(),
-    api.listAgents(),
-    api.listAuditEvents({ limit: 100 }),
-    api.listMcpTools(),
-    api.listMcpClients(),
-    api.listMembers(),
-    api.listWorkloadIdentities(),
-    api.listDefaultEnvironments(),
-  ]);
+  const [org, projects, agents, audit, tools, clients, members, workloads, defaultEnvs, sessions, paused] =
+    await Promise.all([
+      api.getOrg(orgId),
+      api.listProjects(),
+      api.listAgents(),
+      api.listAuditEvents({ limit: 100 }),
+      api.listMcpTools(),
+      api.listMcpClients(),
+      api.listMembers(),
+      api.listWorkloadIdentities(),
+      api.listDefaultEnvironments(),
+      api.listAgentSessions(),
+      api.getAgentPause(),
+    ]);
   const envs = await Promise.all(projects.map((p) => api.listEnvironments(p.id)));
   const grants = (await Promise.all(agents.map((a) => api.listGrants(a.id)))).flat();
   const agentName = new Map(agents.map((a) => [a.id, a.name]));
@@ -448,7 +492,9 @@ export async function load(
       ? [...people, ...pending]
       : [{ name: viewer?.name || "You", email: viewer?.email ?? "", role: "Owner", team: "", seen: NOW }, ...pending],
   );
-  put(seed.sessions, []);
+  // After the secrets: a session names the secret it uses.
+  put(seed.sessions, sessions.map(toSession));
+  seed.agentPause.on = paused;
   put(seed.shares, []);
   put(seed.connections, []);
   put(seed.groups, []);

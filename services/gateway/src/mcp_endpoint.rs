@@ -352,6 +352,7 @@ pub(crate) async fn admit(
             if agent_revoked(endpoint, relay, &identity).await {
                 return Err(Box::new(unauthorized(true)));
             }
+            endpoint.auth.touch(&identity, "mcp", "agent");
             request.extensions_mut().insert(identity);
             Ok(identity)
         }
@@ -437,6 +438,7 @@ mod tests {
                 aud: aud.to_owned(),
                 iat: now,
                 exp: now + exp_in,
+                jti: None,
             })
             .unwrap()
     }

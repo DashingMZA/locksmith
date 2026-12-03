@@ -253,6 +253,7 @@ fn decryptor() -> (Decryptor, Arc<FakeMaterial>) {
 const ME: AgentIdentity = AgentIdentity {
     agent_id: AGENT,
     org_id: ORG,
+    jti: None,
 };
 
 struct Kit {

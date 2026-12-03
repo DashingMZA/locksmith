@@ -69,6 +69,11 @@ test("load replaces the sample rows with the control plane's and drops what it c
     ],
     listWorkloadIdentities: async () => [],
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
+    listAgentSessions: async () => [
+      { id: "ss1", agent_id: "a1", agent_name: "ci", kind: "http", slug: "s1", started_at: at, last_seen_at: at },
+      { id: "ss2", agent_id: "a1", agent_name: "ci", kind: "mcp", slug: "agent", started_at: at, last_seen_at: at },
+    ],
+    getAgentPause: async () => true,
     listInvites: async () => [],
     listMcpClients: async () => [
       {
@@ -115,13 +120,24 @@ test("load replaces the sample rows with the control plane's and drops what it c
   expect(seed.agents.map((a) => a.name)).toEqual(["ci"]);
   // An outcome the console does not know is shown as a denial, never as a success.
   expect(seed.events).toMatchObject([{ seq: 7, label: "relay.denied", outcome: "denied", digest: "abcdef01" }]);
-  expect([seed.sessions, seed.shares, seed.connections, seed.groups, Object.keys(seed.projectMembers)]).toEqual([
-    [],
-    [],
-    [],
-    [],
-    [],
+  // Live sessions (T8): one names a secret, so it is placed in its project and environment; the MCP one names none.
+  // The expiry is the first sighting plus a token's 15 minutes.
+  expect(seed.sessions).toEqual([
+    {
+      id: "ss1",
+      agent: "ci",
+      project: "shop",
+      env: "prod",
+      secrets: ["DB_URL"],
+      started: 1793491200,
+      expires: 1793491200 + 900,
+      state: "active",
+      kind: "http",
+    },
+    expect.objectContaining({ id: "ss2", project: "", env: "", secrets: ["Agent MCP"], kind: "mcp" }),
   ]);
+  expect(seed.agentPause.on).toBe(true);
+  expect([seed.shares, seed.connections, seed.groups, Object.keys(seed.projectMembers)]).toEqual([[], [], [], []]);
   // The viewer comes first, under the name in their token; other members are shown by email.
   expect(seed.members.map((m) => [m.name, m.email, m.role, m.joined])).toEqual([
     ["Ada Lovelace", "ada@real.example", "Owner", 1793491200],
@@ -175,6 +191,8 @@ test("write calls the API with the API's ids and changes the page only when the 
     listMembers: async () => [{ user_id: "u2", email: "dana@real.example", role: "member", created_at: at }],
     listWorkloadIdentities: async () => [],
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
+    listAgentSessions: async () => [],
+    getAgentPause: async () => false,
     listInvites: async () => [
       {
         id: "i1",
@@ -214,6 +232,9 @@ test("write calls the API with the API's ids and changes the page only when the 
     setDefaultEnvironments: async (...a: unknown[]) => (calls.push(["setDefaultEnvironments", ...a]), []),
     revokeGrant: async (...a: unknown[]) => void calls.push(["revokeGrant", ...a]),
     createGrant: async (...a: unknown[]) => (calls.push(["createGrant", ...a]), { id: "g2" }),
+    revokeAgentSession: async (...a: unknown[]) => void calls.push(["revokeAgentSession", ...a]),
+    revokeAllAgentSessions: async (...a: unknown[]) => (calls.push(["revokeAllAgentSessions", ...a]), 2),
+    setAgentPause: async (...a: unknown[]) => (calls.push(["setAgentPause", ...a]), a[0]),
     deleteAgent: async () => {
       throw new Error("agent is in use");
     },
@@ -265,6 +286,36 @@ test("write calls the API with the API's ids and changes the page only when the 
     ["setDefaultEnvironments", [{ name: "main", production: true }]],
   ]);
   expect(tagged).toBe(2);
+
+  // T8: revoking sessions goes to the API one by one, or all at once; then the live list is read again. A pause is
+  // one call, and the console remembers the answer.
+  calls.length = 0;
+  const after: seed.Session[][] = [];
+  write(
+    (r) => r.revokeSessions(["ss1", "ss2"], false),
+    (now) => now && after.push(now),
+    (m) => said.push(m),
+  );
+  await settle();
+  write(
+    (r) => r.revokeSessions([], true),
+    (now) => now && after.push(now),
+    (m) => said.push(m),
+  );
+  write(
+    (r) => r.pauseAgents(true),
+    () => {},
+    (m) => said.push(m),
+  );
+  await settle();
+  expect(calls).toEqual([
+    ["revokeAgentSession", "ss1"],
+    ["revokeAgentSession", "ss2"],
+    ["revokeAllAgentSessions"],
+    ["setAgentPause", true],
+  ]);
+  expect(after).toEqual([[], []]);
+  expect(seed.agentPause.on).toBe(true);
 
   // The API gives a new project its environments; the console learns them, so a secret can go in at once.
   calls.length = 0;
@@ -393,6 +444,8 @@ test("the console opens the organization this browser last chose, if the person 
     listMembers: async () => [],
     listWorkloadIdentities: async () => [],
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
+    listAgentSessions: async () => [],
+    getAgentPause: async () => false,
     listInvites: async () => [],
   } as unknown as Client;
   const renamed: unknown[][] = [];
@@ -463,6 +516,8 @@ test("machines are the organization's workload identities, reading what their ag
     listInvites: async () => [],
     listWorkloadIdentities: async () => [gh],
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
+    listAgentSessions: async () => [],
+    getAgentPause: async () => false,
     createWorkloadIdentity: async (body: Record<string, unknown>) => (
       calls.push(["createWorkloadIdentity", body]),
       { ...gh, ...body, id: "w2", issuer: String(body.issuer ?? ""), last_used_at: null }
@@ -548,6 +603,8 @@ test("a member's console opens without the invite list, which only owners and ad
     listMembers: async () => [{ user_id: "u2", email: "bob@real.example", role: "member", created_at: at }],
     listWorkloadIdentities: async () => [],
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
+    listAgentSessions: async () => [],
+    getAgentPause: async () => false,
     listInvites: async () => {
       asked = true;
       throw new Error("Forbidden");
@@ -583,6 +640,8 @@ test("adding a secret seals the value in the browser; a failed seal leaves no em
     listMembers: async () => [],
     listWorkloadIdentities: async () => [],
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
+    listAgentSessions: async () => [],
+    getAgentPause: async () => false,
     listInvites: async () => [],
     listMcpTools: async () => [],
     listMcpClients: async () => [],

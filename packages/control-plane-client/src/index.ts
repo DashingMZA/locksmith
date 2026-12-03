@@ -37,6 +37,8 @@ export type EnvironmentPatch = components["schemas"]["EnvironmentPatch"];
 export type DefaultEnvironment = Json<
   paths["/v1/orgs/current/default-environments"]["get"]["responses"][200]
 >["items"][number];
+/** One live agent session (T8): ids, a kind, a slug and times; never a token. */
+export type AgentSession = Json<paths["/v1/agent-sessions"]["get"]["responses"][200]>["items"][number];
 export type Secret = components["schemas"]["Secret"];
 export type SecretVersion = components["schemas"]["SecretVersion"];
 /** An environment's seal key: public half and the core's signature. Check it before sealing to it. */
@@ -240,6 +242,16 @@ export interface Client {
   listBindings(): Promise<BindingSummary[]>;
   /** Revoke a client by its row `id` (not the OAuth `client_id`). Idempotent. */
   revokeMcpClient(id: string): Promise<McpClient>;
+  /** The org's live agent sessions (T8), most recently seen first. */
+  listAgentSessions(): Promise<AgentSession[]>;
+  /** Revoke one session's token; the gateway refuses it within 10 seconds. */
+  revokeAgentSession(id: string): Promise<void>;
+  /** Revoke every live session; returns how many. Agents keep their grants. */
+  revokeAllAgentSessions(): Promise<number>;
+  /** Whether every agent of the org is paused. */
+  getAgentPause(): Promise<boolean>;
+  /** Pause or resume every agent of the org. */
+  setAgentPause(paused: boolean): Promise<boolean>;
 }
 
 /**
@@ -414,5 +426,12 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     listMcpClients: () => all((cursor) => run(c.GET("/v1/mcp/clients", { params: { query: q(cursor) } }))),
     revokeMcpClient: (client_row_id) =>
       run(c.POST("/v1/mcp/clients/{client_row_id}/revoke", { params: { path: { client_row_id } } })),
+    listAgentSessions: async () => (await run(c.GET("/v1/agent-sessions"))).items,
+    revokeAgentSession: async (session_id) => {
+      await run(c.POST("/v1/agent-sessions/{session_id}/revoke", { params: { path: { session_id } } }));
+    },
+    revokeAllAgentSessions: async () => (await run(c.POST("/v1/agent-sessions/revoke-all"))).revoked,
+    getAgentPause: async () => (await run(c.GET("/v1/orgs/current/agent-pause"))).paused,
+    setAgentPause: async (paused) => (await run(c.PUT("/v1/orgs/current/agent-pause", { body: { paused } }))).paused,
   };
 }

@@ -1,0 +1,219 @@
+//! Live agent sessions as the gateway reports them, and the pause and revoke state it enforces
+//! (T8 design decisions 1 to 3). Both routes are `/internal/v1`, reachable only with the gateway
+//! service token, and scoped to the org the gateway names.
+//!
+//! `POST /internal/v1/agent-sessions` is the gateway's heartbeat: every few seconds it sends the
+//! sessions it saw since the last one, each keyed by the agent token's `jti`, a kind and a slug.
+//! A session seen for the first time is opened; a known one has its `last_seen_at` moved on. A
+//! revoked session is never revived: its row keeps `revoked_at`, and the gateway refuses the
+//! token anyway. The console reads the rows (NestJS `GET /v1/agent-sessions`) and counts a
+//! session live while it was seen within the last 15 seconds.
+//!
+//! `GET /internal/v1/agent-access` is what the gateway checks right after verifying an agent
+//! token, before any grant lookup or decrypt: whether the org's agents are paused, and which
+//! token ids were revoked. The gateway caches it for at most its grant TTL and refuses every
+//! agent when it cannot read it (fail closed).
+//!
+//! Ids, a kind, a slug and times only: no token, secret, address or call content.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::extract::ApiJson;
+use super::responses::{InternalReadErrors, InternalWriteErrors};
+use crate::app::AppState;
+use crate::auth::ServiceOrgBinding;
+use crate::db::sql;
+use crate::problem::ApiError;
+
+/// Most sessions one report may carry: 200 items are about 26 KiB, under the 64 KiB body limit.
+pub const MAX_REPORTED: usize = 200;
+
+/// One session the gateway saw since its last report.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReportedSession {
+    /// The verified token's `sub`.
+    pub agent_id: Uuid,
+    /// The verified token's `jti`.
+    pub token_jti: Uuid,
+    /// What the session is for: `http`, `git`, `aws`, `pg` or `mcp`.
+    #[schema(max_length = 32)]
+    pub kind: String,
+    /// The binding's name, or `mcp` for the agent MCP endpoint. Never a host or URL.
+    #[schema(max_length = 128)]
+    pub slug: String,
+}
+
+/// A gateway heartbeat.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionReport {
+    #[schema(max_items = 200)]
+    pub items: Vec<ReportedSession>,
+}
+
+/// Lowercase letters, digits, `-`, `_` and `.`, 1 to `max` characters: a kind or a binding slug.
+fn label(s: &str, max: usize) -> bool {
+    !s.is_empty()
+        && s.len() <= max
+        && s.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')
+        })
+}
+
+#[utoipa::path(
+    post,
+    path = "/internal/v1/agent-sessions",
+    operation_id = "report_agent_sessions",
+    tag = "internal",
+    summary = "Report the agent sessions the gateway saw (gateway only)",
+    description = "Opens a session the first time a (`token_jti`, `kind`, `slug`) is reported and moves its `last_seen_at` on afterwards. A revoked session stays revoked. A session of an agent that does not exist in the org is skipped. At most 200 items (a full report stays well under the 64 KiB body limit); a kind or slug that is not a lowercase label is a `400`. Ids, labels and times only; never a token.",
+    params(
+        ("X-Locksmith-Org" = Uuid, Header, description = "The agents' org (the tokens' `org`)"),
+    ),
+    request_body = SessionReport,
+    responses(
+        (status = 204, description = "Recorded"),
+        InternalWriteErrors,
+    ),
+    security(("service_token" = []))
+)]
+pub async fn report(
+    State(state): State<AppState>,
+    org: ServiceOrgBinding,
+    ApiJson(input): ApiJson<SessionReport>,
+) -> Result<StatusCode, ApiError> {
+    if input.items.len() > MAX_REPORTED {
+        return Err(ApiError::validation("at most 200 sessions per report"));
+    }
+    // The error never echoes the value.
+    if input
+        .items
+        .iter()
+        .any(|s| !label(&s.kind, 32) || !label(&s.slug, 128))
+    {
+        return Err(ApiError::validation(
+            "`kind` and `slug` must be lowercase labels",
+        ));
+    }
+    let org_id = org.org_id;
+    let n = input.items.len();
+    state
+        .db()
+        .with_org(org_id, move |c| {
+            Box::pin(async move {
+                for s in input.items {
+                    let seen = sql::query(
+                        "UPDATE agent_sessions SET last_seen_at = now() \
+                         WHERE org_id = $1 AND token_jti = $2 AND kind = $3 AND slug = $4",
+                    )
+                    .bind(org_id)
+                    .bind(s.token_jti)
+                    .bind(&s.kind)
+                    .bind(&s.slug)
+                    .execute(&mut *c)
+                    .await?;
+                    if seen.rows_affected() == 0 {
+                        // Inserted only for an agent of this org (row-level security scopes the
+                        // select), so a deleted agent's session is skipped, not an error.
+                        sql::query(
+                            "INSERT INTO agent_sessions (org_id, agent_id, token_jti, kind, slug) \
+                             SELECT $1, a.id, $3, $4, $5 FROM agents a WHERE a.id = $2",
+                        )
+                        .bind(org_id)
+                        .bind(s.agent_id)
+                        .bind(s.token_jti)
+                        .bind(&s.kind)
+                        .bind(&s.slug)
+                        .execute(&mut *c)
+                        .await?;
+                    }
+                }
+                Ok::<_, ApiError>(())
+            })
+        })
+        .await?;
+    tracing::debug!(sessions = n, "agent sessions reported");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What the gateway enforces right after token verification.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AgentAccess {
+    /// Every agent of the org is refused while this is set.
+    pub agents_paused: bool,
+    /// Token ids whose sessions were revoked within the last hour; the gateway refuses them.
+    pub revoked_jtis: Vec<Uuid>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/internal/v1/agent-access",
+    operation_id = "get_internal_agent_access",
+    tag = "internal",
+    summary = "Read the org's agent pause flag and revoked token ids (gateway only)",
+    description = "The gateway reads this (cached for at most its grant TTL, failing closed when unreadable) and refuses every agent while `agents_paused` is set, and every token whose `jti` is listed, before any grant lookup or decrypt. Ids only.",
+    params(
+        ("X-Locksmith-Org" = Uuid, Header, description = "The org the gateway acts for"),
+    ),
+    responses(
+        (status = 200, description = "Pause flag and revoked token ids", body = AgentAccess),
+        InternalReadErrors,
+    ),
+    security(("service_token" = []))
+)]
+pub async fn access(
+    State(state): State<AppState>,
+    org: ServiceOrgBinding,
+) -> Result<Json<AgentAccess>, ApiError> {
+    let org_id = org.org_id;
+    let access = state
+        .db()
+        .with_org(org_id, move |c| {
+            Box::pin(async move {
+                let agents_paused: bool =
+                    sql::query_scalar("SELECT agents_paused FROM orgs WHERE id = $1")
+                        .bind(org_id)
+                        .fetch_optional(&mut *c)
+                        .await?
+                        .unwrap_or(false);
+                // A revoked `jti` stays listed for an hour: an agent token lives 15 minutes
+                // (`ls_agent_token::DEFAULT_TTL`) plus 30 seconds of leeway, so an hour covers
+                // every token that can still verify.
+                let revoked_jtis: Vec<Uuid> = sql::query_scalar(
+                    "SELECT DISTINCT token_jti FROM agent_sessions \
+                     WHERE org_id = $1 AND revoked_at > now() - interval '1 hour' \
+                     ORDER BY token_jti",
+                )
+                .bind(org_id)
+                .fetch_all(c)
+                .await?;
+                Ok::<_, ApiError>(AgentAccess {
+                    agents_paused,
+                    revoked_jtis,
+                })
+            })
+        })
+        .await?;
+    Ok(Json(access))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label;
+
+    #[test]
+    fn labels_are_lowercase_and_bounded() {
+        for ok in ["http", "pg", "mcp", "stripe-live", "db_main.v2"] {
+            assert!(label(ok, 32), "{ok}");
+        }
+        for bad in ["", "HTTP", "a b", "https://x", "a/b", &"x".repeat(33)] {
+            assert!(!label(bad, 32), "{bad:?}");
+        }
+    }
+}

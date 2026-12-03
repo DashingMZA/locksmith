@@ -8,6 +8,7 @@
 //! credential a response carries is an agent's enrollment secret (shown once, at registration or
 //! rotation) and the short-lived agent token from `POST /v1/agent-tokens` (`agents.rs`).
 
+mod agent_sessions;
 pub(crate) mod agents;
 pub(crate) mod audit;
 mod bindings;
@@ -98,6 +99,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(internal::append_mcp_upstream_call))
         .routes(routes!(internal::upsert_agent_mcp_client))
         .routes(routes!(internal::revoked_agent_clients))
+        .routes(routes!(agent_sessions::report))
+        .routes(routes!(agent_sessions::access))
         .routes(routes!(internal::append_event))
         .routes(routes!(internal::append_human_event))
 }

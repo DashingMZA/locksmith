@@ -3,7 +3,8 @@
 //! JWKS.
 //!
 //! A token carries only the agent id (`sub`), the org id (`org`), the audience (`aud`, always
-//! [`AUDIENCE`]) and its issue and expiry times. It never carries a secret, a grant or a name.
+//! [`AUDIENCE`]), its issue and expiry times and a random token id (`jti`). It never carries a
+//! secret, a grant or a name.
 //! Honest label: containment, not prevention. A stolen token works until it expires
 //! ([`DEFAULT_TTL`]); grants are checked on every relay call, so revoking a grant stops it
 //! sooner.
@@ -48,6 +49,11 @@ pub struct AgentClaims {
     pub iat: i64,
     /// Expiry (seconds since the Unix epoch).
     pub exp: i64,
+    /// The token's unique id (RFC 7519 section 4.1.7): the key of the session the gateway reports
+    /// and of a revoke-one (T8 design decision 6). Every minted token has one; a token signed
+    /// before T8 has none and can only be stopped by pausing agents or by its expiry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jti: Option<Uuid>,
 }
 
 /// The validation every verifier of agent tokens must use: EdDSA only (no algorithm
@@ -239,6 +245,7 @@ impl AgentTokenSigner {
             aud: AUDIENCE.to_owned(),
             iat,
             exp,
+            jti: Some(Uuid::now_v7()),
         })?;
         let expires_at = OffsetDateTime::from_unix_timestamp(exp).map_err(|_| SignerError::Key)?;
         Ok(MintedToken {
@@ -306,6 +313,10 @@ mod tests {
         assert_eq!(claims.aud, AUDIENCE);
         assert_eq!(claims.exp - claims.iat, 900);
         assert_eq!(claims.exp, minted.expires_at.unix_timestamp());
+        let other = s.mint(agent, org, now).unwrap();
+        let other = verify(&other.token, &s.jwk().decoding_key().unwrap()).unwrap();
+        assert!(claims.jti.is_some(), "every minted token has a jti");
+        assert_ne!(claims.jti, other.jti, "one jti per token");
     }
 
     #[test]
@@ -319,6 +330,7 @@ mod tests {
             aud: aud.to_owned(),
             iat: exp - 900,
             exp,
+            jti: None,
         };
         let expired = s.sign(&claims(AUDIENCE, now - 120)).unwrap();
         assert_eq!(verify(&expired, &key), Err(VerifyError::Expired));

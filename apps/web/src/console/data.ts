@@ -4,6 +4,8 @@ import { NOW } from "./time";
 
 /** Set by live.ts when the console shows a real organization: per-project sample rows are then not made up. */
 export const live = { on: false };
+/** Whether every agent of the workspace is paused (T8): read from the API when connected; sample data starts unpaused. */
+export const agentPause = { on: false };
 
 const m = 60,
   h = 3600,
@@ -81,6 +83,8 @@ export interface Session {
   expires: number;
   state: "active" | "revoked" | "expired";
   endedAt?: number;
+  /** What a session reported by the gateway is for (`http`, `git`, `aws`, `pg`, `mcp`); unset on sample rows. */
+  kind?: string;
 }
 type Outcome = "ok" | "denied" | "redaction_failed";
 export interface Event {

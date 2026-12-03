@@ -1485,6 +1485,140 @@ async fn gateway_records_agent_mcp_clients_and_reads_the_revoked_ones() {
     assert_eq!(no_token.status, StatusCode::UNAUTHORIZED);
 }
 
+/// T8 tasks 2.1 and 2.2: the gateway reports sessions (opened once, then heartbeaten; a revoked
+/// one is never revived) and reads the org's pause flag and revoked token ids, org-scoped,
+/// service token only, never echoing a token.
+#[tokio::test]
+async fn gateway_reports_agent_sessions_and_reads_pause_and_revoked_tokens() {
+    let f = Fixture::start().await;
+    let (a, b) = (f.org("sess-a").await, f.org("sess-b").await);
+    let auth = bearer(TOKEN);
+    let agent = {
+        let r = dev(
+            &f.app,
+            "POST",
+            "/v1/agents",
+            a,
+            Some(json!({"name": "one"})),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+        r.body["agent"]["id"]
+            .as_str()
+            .unwrap()
+            .parse::<Uuid>()
+            .unwrap()
+    };
+    let report = |org: Uuid, auth: Option<&str>, body: Value| {
+        let mut r = Request::builder()
+            .method("POST")
+            .uri("/internal/v1/agent-sessions")
+            .header("content-type", "application/json")
+            .header("x-locksmith-org", org.to_string());
+        if let Some(a) = auth {
+            r = r.header("authorization", a);
+        }
+        send(&f.app, r.body(Body::from(body.to_string())).unwrap())
+    };
+    let access = |org: Uuid| {
+        send(
+            &f.app,
+            Request::builder()
+                .method("GET")
+                .uri("/internal/v1/agent-access")
+                .header("authorization", bearer(TOKEN))
+                .header("x-locksmith-org", org.to_string())
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let rows = |org: Uuid| {
+        let pg = &f.pg;
+        async move {
+            let mut c = pg.admin().await;
+            let n: Vec<(Uuid, String, String, bool)> = sqlx_core::query_as::query_as(
+                "SELECT token_jti, kind, slug, revoked_at IS NOT NULL FROM agent_sessions \
+                 WHERE org_id = $1 ORDER BY kind",
+            )
+            .bind(org)
+            .fetch_all(&mut c)
+            .await
+            .unwrap();
+            c.close().await.unwrap();
+            n
+        }
+    };
+    let (jti, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let item = |jti: Uuid, kind: &str| json!({"agent_id": agent, "token_jti": jti, "kind": kind, "slug": "agent"});
+
+    // Opened once, then heartbeaten; another org's agent is skipped, not inserted.
+    for _ in 0..2 {
+        let r = report(
+            a,
+            Some(&auth),
+            json!({"items": [item(jti, "mcp"), item(jti, "http")]}),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.raw);
+    }
+    let r = report(b, Some(&auth), json!({"items": [item(other, "mcp")]})).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.raw);
+    assert_eq!(rows(a).await.len(), 2);
+    assert!(rows(b).await.is_empty());
+
+    // Refusals: no token, unknown fields, labels that are not lowercase, too many items.
+    assert_eq!(
+        report(a, None, json!({"items": []})).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    for bad in [
+        json!({"items": [], "token": "t"}),
+        json!({"items": [{"agent_id": agent, "token_jti": jti, "kind": "HTTP", "slug": "x"}]}),
+        json!({"items": [{"agent_id": agent, "token_jti": jti, "kind": "http", "slug": "https://api.example"}]}),
+        json!({"items": vec![item(jti, "http"); 201]}),
+    ] {
+        let r = report(a, Some(&auth), bad).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.raw);
+        assert!(!r.raw.contains("api.example"));
+    }
+
+    // Nothing paused or revoked yet.
+    let r = access(a).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body, json!({"agents_paused": false, "revoked_jtis": []}));
+
+    // A revoked session is listed by its jti and stays revoked across heartbeats; a pause shows.
+    let mut c = f.pg.admin().await;
+    sqlx_core::query::query(
+        "UPDATE agent_sessions SET revoked_at = now() WHERE org_id = $1 AND kind = 'mcp'",
+    )
+    .bind(a)
+    .execute(&mut c)
+    .await
+    .unwrap();
+    sqlx_core::query::query("UPDATE orgs SET agents_paused = true WHERE id = $1")
+        .bind(a)
+        .execute(&mut c)
+        .await
+        .unwrap();
+    c.close().await.unwrap();
+    let r = report(a, Some(&auth), json!({"items": [item(jti, "mcp")]})).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert!(
+        rows(a)
+            .await
+            .iter()
+            .any(|(_, k, _, revoked)| k == "mcp" && *revoked)
+    );
+    let r = access(a).await;
+    assert_eq!(
+        r.body,
+        json!({"agents_paused": true, "revoked_jtis": [jti.to_string()]})
+    );
+    let r = access(b).await;
+    assert_eq!(r.body, json!({"agents_paused": false, "revoked_jtis": []}));
+}
+
 const HUMAN_EVENTS: &str = "/internal/v1/audit/human-events";
 
 /// `POST /internal/v1/audit/human-events` with optional `Authorization` and `X-Locksmith-Org`.
