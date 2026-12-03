@@ -175,6 +175,34 @@ mod tests {
         }
     }
 
+    /// Groups and project roles (Team): org-targeted events with group, member and project ids.
+    #[test]
+    fn maps_group_and_project_role_events() {
+        for (kind_in, kind_out) in [
+            ("group.created", kind::GROUP_CREATED),
+            ("group.changed", kind::GROUP_CHANGED),
+            ("group.deleted", kind::GROUP_DELETED),
+            ("group.member_added", kind::GROUP_MEMBER_ADDED),
+            ("group.member_removed", kind::GROUP_MEMBER_REMOVED),
+            ("project_role.set", kind::PROJECT_ROLE_SET),
+            ("project_role.removed", kind::PROJECT_ROLE_REMOVED),
+        ] {
+            let mut v = base();
+            v["kind"] = json!(kind_in);
+            v["actor"] = json!({"type": "user", "id": "44444444-4444-4444-8444-444444444444"});
+            v["target"] = json!({"type": "org", "id": "11111111-1111-4111-8111-111111111111"});
+            v["attrs"] = json!({
+                "group_id": "66666666-6666-4666-8666-666666666666",
+                "member_id": "33333333-3333-4333-8333-333333333333",
+                "project_id": "77777777-7777-4777-8777-777777777777",
+                "role": "developer"
+            });
+            let e = req(v).unwrap().to_event().unwrap();
+            assert_eq!(e.kind, kind_out);
+            assert!(matches!(e.target, Some(Target::Org(_))));
+        }
+    }
+
     /// T6 task 4.2: the org lifecycle kinds are accepted, with the org as target and ids only.
     #[test]
     fn maps_org_lifecycle_events() {

@@ -5,6 +5,7 @@ import { type Page, paged } from "../platform/paging.js";
 import { ProblemException } from "../platform/problem.js";
 import type { Patch } from "../projects/projects.schemas.js";
 import { validateDescription, validatePatch } from "../projects/validate.js";
+import { ProjectAccess } from "../tenant/project-access.js";
 import { TenantService, type Tx } from "../tenant/tenant.service.js";
 import type { Secret, SecretVersionList } from "./secrets.schemas.js";
 
@@ -37,10 +38,16 @@ const versionCount =
     "version_count",
   );
 
-/** Secret metadata under a project and environment (Rust `api/secrets.rs`). No value field exists here, ever. */
+/**
+ * Secret metadata under a project and environment (Rust `api/secrets.rs`). No value field exists here, ever.
+ * Project roles: reading needs `viewer`, adding or changing a secret `developer`, deleting one `admin`.
+ */
 @Injectable()
 export class SecretsService {
-  constructor(@Inject(TenantService) private readonly tenant: TenantService) {}
+  constructor(
+    @Inject(TenantService) private readonly tenant: TenantService,
+    @Inject(ProjectAccess) private readonly access: ProjectAccess,
+  ) {}
 
   private get tx(): Tx {
     return this.tenant.tx();
@@ -59,6 +66,7 @@ export class SecretsService {
   async create(projectId: string, environmentId: string, name: string, description: string): Promise<Secret> {
     validateName(name);
     validateDescription(description);
+    await this.access.require(projectId, "developer");
     await this.requireEnvironment(projectId, environmentId);
     const row = await this.tx
       .insertInto("secrets")
@@ -75,6 +83,7 @@ export class SecretsService {
   }
 
   async get(projectId: string, environmentId: string, id: string): Promise<Secret> {
+    await this.access.require(projectId, "viewer");
     const row = await this.tx
       .selectFrom("secrets")
       .select([...COLS, versionCount])
@@ -87,6 +96,7 @@ export class SecretsService {
   }
 
   async list(projectId: string, environmentId: string, page: Page) {
+    await this.access.require(projectId, "viewer");
     await this.requireEnvironment(projectId, environmentId);
     let q = this.tx
       .selectFrom("secrets")
@@ -103,6 +113,7 @@ export class SecretsService {
 
   async patch(projectId: string, environmentId: string, id: string, patch: Patch): Promise<Secret> {
     validatePatch(patch);
+    await this.access.require(projectId, "developer");
     const updated = await this.tx
       .updateTable("secrets")
       .set({
@@ -120,6 +131,7 @@ export class SecretsService {
   }
 
   async remove(projectId: string, environmentId: string, id: string): Promise<void> {
+    await this.access.require(projectId, "admin");
     const res = await this.tx
       .deleteFrom("secrets")
       .where("id", "=", id)

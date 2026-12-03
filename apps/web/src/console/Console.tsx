@@ -1474,7 +1474,8 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
           </TabsTrigger>
           <TabsTrigger value="groups" asChild>
             <a href="#/members/groups">
-              Groups <span className="n">{seed.groups.length}</span>
+              {/* On real data the groups are the paid page's to read; the sample count would be wrong there. */}
+              Groups {!seed.live.on && <span className="n">{seed.groups.length}</span>}
               <GateBadge feature="groups" />
             </a>
           </TabsTrigger>
@@ -1674,103 +1675,18 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
   );
 }
 
-const ROLES: seed.ProjectRole[] = ["Admin", "Developer", "Viewer"];
+/**
+ * A project's members and their roles. Groups and project roles are Team features and paid code, so the page comes
+ * from a paid build (`paid.pages["projects/members"]`); without it, or on a plan without the feature, it is locked.
+ */
 function ProjectMembers({ acl, id }: { acl: Acl; id: string }) {
-  const here = acl.pm[id] ?? {};
-  const set = (email: string, role?: seed.ProjectRole) =>
-    acl.setPm((pm) => {
-      const next = { ...pm[id] };
-      if (role) next[email] = role;
-      else delete next[email];
-      return { ...pm, [id]: next };
-    });
-  const admins = seed.members.filter((m) => m.role !== "Member");
-  const added = seed.members.filter((m) => here[m.email]);
-  const free = seed.members.filter((m) => m.role === "Member" && !here[m.email]);
+  const locked = useLocked("groups");
+  const Page = paid.pages["projects/members"];
+  if (!locked && Page) return <Page acl={acl} id={id} />;
   return (
     <section>
-      <Head
-        title="Members"
-        sub={`People who can open ${id}. Admins manage members and settings, developers change secrets and grants, viewers only read names and activity.`}
-      />
-      <div className="table-wrap">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Role in this project</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {added.map((m) => (
-              <TableRow key={m.email}>
-                <TableCell className="strong">{m.name}</TableCell>
-                <TableCell className="mono">{m.email}</TableCell>
-                <TableCell>
-                  <Dropdown
-                    aria-label={`Role of ${m.name}`}
-                    value={here[m.email]}
-                    onChange={(e) => set(m.email, e as seed.ProjectRole)}
-                  >
-                    {ROLES.map((r) => (
-                      <Option key={r}>{r}</Option>
-                    ))}
-                  </Dropdown>
-                </TableCell>
-                <TableCell className="num">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-(--destructive-text)"
-                    type="button"
-                    aria-label={`Remove ${m.name} from ${id}`}
-                    onClick={() => set(m.email)}
-                  >
-                    Remove
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-            {admins.map((m) => (
-              <TableRow key={m.email}>
-                <TableCell className="strong">{m.name}</TableCell>
-                <TableCell className="mono">{m.email}</TableCell>
-                <TableCell className="text-muted-foreground">Admin, as organization {m.role.toLowerCase()}</TableCell>
-                <TableCell />
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-      {free.length > 0 && (
-        <form
-          className="flex flex-wrap items-center gap-2"
-          style={{ marginTop: 16 }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            set(String(f.get("who")), f.get("role") as seed.ProjectRole);
-          }}
-        >
-          <Dropdown name="who" aria-label="Member">
-            {free.map((m) => (
-              <Option key={m.email} value={m.email}>
-                {m.name}
-              </Option>
-            ))}
-          </Dropdown>
-          <Dropdown name="role" aria-label="Role" defaultValue="Developer">
-            {ROLES.map((r) => (
-              <Option key={r}>{r}</Option>
-            ))}
-          </Dropdown>
-          <Button variant="outline" size="sm" type="submit">
-            Add to project
-          </Button>
-        </form>
-      )}
+      <Head title="Members" sub={`People who can open ${id}, and their role in it.`} />
+      <Locked feature="groups" />
     </section>
   );
 }

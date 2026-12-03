@@ -44,6 +44,19 @@ export const NewDefaultEnvironments = z.strictObject({
   items: z.array(z.strictObject({ name: z.string(), production: z.boolean().optional() })),
 });
 
+/** A role on one project (groups and project roles, Team). */
+const ProjectRole = z.enum(["admin", "developer", "viewer"]);
+/**
+ * The caller's own reach: `everywhere` is the role they hold on every project of the workspace (null when they hold
+ * none), `projects` their roles on single projects. The higher of the two counts. The open build answers `admin`
+ * everywhere for every member.
+ */
+export const ProjectRoles = z.object({
+  everywhere: ProjectRole.nullable(),
+  projects: z.array(z.object({ project_id: z.string(), role: ProjectRole })),
+});
+export type ProjectRoles = z.infer<typeof ProjectRoles>;
+
 export const Paged = <T extends z.ZodType>(item: T) =>
   z.object({ items: z.array(item), next: z.string().nullable().optional() });
 

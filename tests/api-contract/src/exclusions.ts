@@ -16,7 +16,10 @@ const NEST_ONLY_NOTIFY =
   "Nest-only (N1): the Rust service has no notification route to compare; covered by apps/api notifications tests";
 const NEST_ONLY_ICON =
   "Nest-only (workspace icon): the Rust service has no icon route to compare; covered by apps/api org-actions.test.ts";
+const NEST_ONLY_PROJECT_ROLES =
+  "Nest-only (project roles seam): the Rust service has no such route to compare; covered by apps/api projects.test.ts";
 export const EXCLUDED: Record<string, string> = {
+  "GET /v1/orgs/current/project-roles": NEST_ONLY_PROJECT_ROLES,
   "GET /v1/orgs/current/icon": NEST_ONLY_ICON,
   "PUT /v1/orgs/current/icon": NEST_ONLY_ICON,
   "POST /internal/v1/audit/agent-refusals":

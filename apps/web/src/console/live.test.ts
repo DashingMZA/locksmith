@@ -110,6 +110,7 @@ test("load replaces the sample rows with the control plane's and drops what it c
       ],
     }),
     getOrgIcon: async () => "data:image/png;base64,iVBORw0KGgo=",
+    projectRoles: async () => ({ everywhere: "admin" as const, projects: [] }),
     listBindings: async () => [
       { kind: "http", name: "https://api.example.com", origin: "https://api.example.com", header: "Authorization" },
       { kind: "aws", name: "arn:aws:iam::1:role/r", role: "arn:aws:iam::1:role/r" },
@@ -182,7 +183,9 @@ test("load replaces the sample rows with the control plane's and drops what it c
     expect.objectContaining({ id: "ss2", project: "", env: "", secrets: ["Agent MCP"], kind: "mcp" }),
   ]);
   expect(seed.agentPause.on).toBe(true);
-  expect([seed.shares, seed.connections, seed.groups, Object.keys(seed.projectMembers)]).toEqual([[], [], [], []]);
+  expect([seed.shares, seed.connections, seed.groups]).toEqual([[], [], []]);
+  // Sample project members are dropped; the viewer's own project roles come from the API (the open build: admin).
+  expect(seed.projectMembers).toEqual({ shop: { "ada@real.example": "Admin" } });
   // The viewer comes first, under the name in their token; other members are shown by email.
   expect(seed.members.map((m) => [m.name, m.email, m.role, m.joined])).toEqual([
     ["Ada Lovelace", "ada@real.example", "Owner", 1793491200],
@@ -259,6 +262,7 @@ test("write calls the API with the API's ids and changes the page only when the 
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
     getOrgIcon: async () => null,
+    projectRoles: async () => ({ everywhere: "admin" as const, projects: [] }),
     listBindings: async () => [],
     listInvites: async () => [
       {
@@ -514,6 +518,7 @@ test("the console opens the organization this browser last chose, if the person 
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
     getOrgIcon: async () => null,
+    projectRoles: async () => ({ everywhere: "admin" as const, projects: [] }),
     listBindings: async () => [],
     listInvites: async () => [],
   } as unknown as Client;
@@ -588,6 +593,7 @@ test("machines are the organization's workload identities, reading what their ag
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
     getOrgIcon: async () => null,
+    projectRoles: async () => ({ everywhere: "admin" as const, projects: [] }),
     listBindings: async () => [],
     createWorkloadIdentity: async (body: Record<string, unknown>) => (
       calls.push(["createWorkloadIdentity", body]),
@@ -677,6 +683,7 @@ test("a member's console opens without the invite list, which only owners and ad
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
     getOrgIcon: async () => null,
+    projectRoles: async () => ({ everywhere: "admin" as const, projects: [] }),
     listBindings: async () => [],
     listInvites: async () => {
       asked = true;
@@ -695,6 +702,30 @@ test("a member's console opens without the invite list, which only owners and ad
   );
   expect(asked).toBe(false);
   expect(seed.members.map((m) => [m.email, m.role])).toEqual([["bob@real.example", "Member"]]);
+});
+
+test("a member opens the projects their project roles give them, with that role", async () => {
+  const project = (id: string, name: string) => ({ id, name, description: "", ...stamp });
+  const api = {
+    getOrg: async () => ({ id: "o2", name: "Team", region: "eu", ...stamp }),
+    listProjects: async () => [project("p1", "shop"), project("p2", "billing")],
+    listEnvironments: async () => [],
+    listAgents: async () => [],
+    listAuditEvents: async () => ({ items: [] }),
+    listMcpTools: async () => [],
+    listMcpClients: async () => [],
+    listMembers: async () => [{ user_id: "u2", email: "bob@real.example", role: "member", created_at: at }],
+    listWorkloadIdentities: async () => [],
+    listDefaultEnvironments: async () => [],
+    listAgentSessions: async () => [],
+    getAgentPause: async () => false,
+    getOrgIcon: async () => null,
+    projectRoles: async () => ({ everywhere: null, projects: [{ project_id: "p2", role: "viewer" }] }),
+    listBindings: async () => [],
+  } as unknown as Client;
+  const team = { id: "o2", name: "Team", personal: false, role: "member" };
+  await load(api, "current", { name: "Bob", email: "bob@real.example" }, { orgs: [team], chosen: team });
+  expect(seed.projectMembers).toEqual({ billing: { "bob@real.example": "Viewer" } });
 });
 
 test("adding a secret seals the value in the browser; a failed seal leaves no empty secret", async () => {
@@ -716,6 +747,7 @@ test("adding a secret seals the value in the browser; a failed seal leaves no em
     listAgentSessions: async () => [],
     getAgentPause: async () => false,
     getOrgIcon: async () => null,
+    projectRoles: async () => ({ everywhere: "admin" as const, projects: [] }),
     listBindings: async () => [],
     listInvites: async () => [],
     listMcpTools: async () => [],

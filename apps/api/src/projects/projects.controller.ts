@@ -25,7 +25,9 @@ import {
   NewProject,
   Patch as PatchBody,
   type Project,
+  type ProjectRoles,
 } from "./projects.schemas.js";
+import { ProjectAccess } from "../tenant/project-access.js";
 
 /**
  * Rust `api/projects.rs` and `api/environments.rs`. Check order matches axum's extractors: org binding (401), path ids
@@ -106,6 +108,22 @@ export class ProjectsController {
   @HttpCode(204)
   async removeEnvironment(@Param("projectId") projectId: string, @Param("environmentId") environmentId: string) {
     await this.svc.deleteEnvironment(pathId(projectId), pathId(environmentId));
+  }
+}
+
+/** The caller's own project roles, so the console shows only what they may do: a Nest-only route (NC-1). */
+@Controller("v1/orgs/current/project-roles")
+@UseGuards(OrgBindingGuard)
+export class ProjectRolesController {
+  constructor(@Inject(ProjectAccess) private readonly access: ProjectAccess) {}
+
+  @Get()
+  async mine(): Promise<ProjectRoles> {
+    const s = await this.access.scope();
+    return {
+      everywhere: s.everywhere ?? null,
+      projects: [...s.projects].map(([project_id, role]) => ({ project_id, role })),
+    };
   }
 }
 

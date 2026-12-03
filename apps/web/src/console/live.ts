@@ -18,6 +18,7 @@ import {
 import { buildAuditExport } from "./audit-export";
 import * as seed from "./data";
 import { hostsFrom, requestsFrom } from "./pages/gateway-live";
+import { live } from "./paid";
 import { NOW } from "./time";
 
 const secs = (iso: string) => Math.floor(Date.parse(iso) / 1000);
@@ -75,7 +76,12 @@ export function switchOrg(i: number): boolean {
 }
 
 let api: Client | undefined;
-const setApi = (c: Client) => void (api = c);
+const setApi = (c: Client) => {
+  api = c;
+  // What a paid page may use of the connection (paid.ts): the same token and workspace, and the API's ids.
+  live.send = c.send;
+  live.id = (kind, key) => ids[kind].get(key);
+};
 // The console names things (a project, an agent); the API wants their ids.
 const ids = {
   project: new Map<string, string>(),
@@ -473,6 +479,7 @@ export async function load(
     paused,
     icon,
     bindings,
+    reach,
   ] = await Promise.all([
     api.getOrg(orgId),
     api.listProjects(),
@@ -487,6 +494,7 @@ export async function load(
     api.getAgentPause(),
     api.getOrgIcon(),
     api.listBindings(),
+    api.projectRoles(),
   ]);
   // The inbox is not needed to open the console: a failed read shows an empty bell, and the next poll tries again.
   const notices = await Promise.resolve()
@@ -611,6 +619,19 @@ export async function load(
   put(seed.connections, []);
   put(seed.groups, []);
   for (const k of Object.keys(seed.projectMembers)) delete seed.projectMembers[k];
+  // The viewer's own project roles, as the API enforces them. The open build makes every member a project admin;
+  // with groups and project roles (Team) a member opens only the projects they were added to.
+  if (viewer?.email) {
+    const rank = { viewer: 1, developer: 2, admin: 3 } as const;
+    projects.forEach((p) => {
+      const one = reach.projects.find((x) => x.project_id === p.id)?.role;
+      const best = [reach.everywhere, one].reduce<keyof typeof rank | null | undefined>(
+        (a, b) => (!a ? b : !b ? a : rank[a] >= rank[b] ? a : b),
+        undefined,
+      );
+      if (best) seed.projectMembers[p.name] = { [viewer.email]: cap(best) as seed.ProjectRole };
+    });
+  }
 
   // The stores copy ./data when their modules are first evaluated, so they are imported only now.
   const [platform, gateway] = await Promise.all([import("./pages/platform-store"), import("./pages/gateway-data")]);
