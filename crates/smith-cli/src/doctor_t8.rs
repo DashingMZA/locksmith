@@ -47,7 +47,7 @@ fn outcome(a: &Answer) -> Outcome {
              was revoked",
         ),
         Answer::Http(s, _) => Outcome::warn(
-            &format!("the gateway answered {s}"),
+            format!("the gateway answered {s}"),
             "run `smith grants` for details",
         ),
     }
