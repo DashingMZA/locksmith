@@ -150,7 +150,8 @@ async fn main() -> ExitCode {
     // `/mcp` verifies with the same AgentAuth as `/v1` (one token, one verifier).
     let mcp = McpEndpoint::new(auth.clone(), &config.mcp_allowed_hosts)
         .with_settings_source(tool_settings)
-        .with_clients(clients.clone());
+        .with_clients(clients.clone())
+        .with_stateless(config.mcp_stateless);
     let binding_count = config.bindings.bindings.len();
     // The static per-tool rules of the MCP upstreams (m2-mcp-gateway task 3.1).
     let tool_policy: Arc<dyn ls_mcp_server::upstream::ToolPolicy> = Arc::new(

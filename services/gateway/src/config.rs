@@ -34,6 +34,9 @@ pub const ENV_PG_TLS_KEY: &str = "LOCKSMITH_GATEWAY_PG_TLS_KEY";
 /// Comma-separated public host names (`host` or `host:port`) `/mcp` accepts in the `Host`
 /// header, on top of loopback (DNS rebinding protection). Optional.
 pub const ENV_MCP_ALLOWED_HOSTS: &str = "LOCKSMITH_GATEWAY_MCP_ALLOWED_HOSTS";
+/// `true` serves `/mcp` without sessions, so any instance can answer any call (Lambda, several
+/// containers). Default `false`.
+pub const ENV_MCP_STATELESS: &str = "LOCKSMITH_GATEWAY_MCP_STATELESS";
 
 /// Shortest accepted bearer token, in bytes. Shorter values are rejected, not accepted as a
 /// guessable credential.
@@ -110,6 +113,8 @@ pub struct Config {
     pub pg_listen: Option<PgListenConfig>,
     /// Extra `Host` values `/mcp` accepts ([`ENV_MCP_ALLOWED_HOSTS`]).
     pub mcp_allowed_hosts: Vec<String>,
+    /// `/mcp` without sessions ([`ENV_MCP_STATELESS`]).
+    pub mcp_stateless: bool,
 }
 
 /// Where the Postgres listener binds and the TLS files it serves (paths only; the key is read
@@ -499,6 +504,12 @@ impl Config {
             })
             .unwrap_or_default();
 
+        let mcp_stateless = match get(ENV_MCP_STATELESS).as_deref().map(str::trim) {
+            None | Some("" | "false" | "0") => false,
+            Some("true" | "1") => true,
+            Some(_) => return Err(ConfigError::Invalid(ENV_MCP_STATELESS)),
+        };
+
         Ok(Self {
             bind,
             database_url,
@@ -510,6 +521,7 @@ impl Config {
             aws_sts_endpoint,
             pg_listen,
             mcp_allowed_hosts,
+            mcp_stateless,
         })
     }
 }
@@ -541,6 +553,29 @@ mod tests {
 
     fn load(env: &HashMap<&'static str, String>, toml: &str) -> Result<Config, ConfigError> {
         Config::from_lookup(|k| env.get(k).cloned(), |_| Some(toml.to_owned()))
+    }
+
+    #[test]
+    fn mcp_stateless_is_off_by_default_and_parsed_strictly() {
+        let toml = bindings_toml("");
+        assert!(!load(&env(), &toml).unwrap().mcp_stateless);
+        for (v, want) in [
+            ("true", true),
+            ("1", true),
+            ("false", false),
+            ("0", false),
+            ("", false),
+        ] {
+            let mut e = env();
+            e.insert(ENV_MCP_STATELESS, v.to_owned());
+            assert_eq!(load(&e, &toml).unwrap().mcp_stateless, want, "{v:?}");
+        }
+        let mut e = env();
+        e.insert(ENV_MCP_STATELESS, "yes".to_owned());
+        assert_eq!(
+            load(&e, &toml).err(),
+            Some(ConfigError::Invalid(ENV_MCP_STATELESS))
+        );
     }
 
     #[test]

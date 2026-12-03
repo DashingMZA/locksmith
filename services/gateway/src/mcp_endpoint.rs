@@ -11,6 +11,12 @@
 //! `RequestContext.extensions` as `http::request::Parts`). The default-on tools are in
 //! [`crate::mcp_tools`] (task 3.2). The `Host` allowlist is loopback plus the configured public
 //! hosts and is never disabled. No token text is logged or echoed.
+//!
+//! By default `/mcp` keeps a session per client in memory (rmcp's legacy session mode). In
+//! stateless mode ([`McpEndpoint::with_stateless`], `LOCKSMITH_GATEWAY_MCP_STATELESS`) every
+//! POST is answered on its own, as JSON where possible, and no session or stream outlives the
+//! request, so any gateway instance can answer any call (Lambda, or several containers). Auth,
+//! the revoke check and the tool switches run on every request in both modes.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -67,6 +73,8 @@ pub struct McpEndpoint {
     clients: Arc<dyn AgentClients>,
     /// Agents whose short-lived credentials were already dropped for a revoke (task 4.2).
     swept: Mutex<HashSet<Uuid>>,
+    /// Serve every request without a session (see the module docs).
+    stateless: bool,
 }
 
 impl McpEndpoint {
@@ -83,7 +91,16 @@ impl McpEndpoint {
             settings: Arc::new(StaticSettings::default()),
             clients: Arc::new(NoClients),
             swept: Mutex::new(HashSet::new()),
+            stateless: false,
         }
+    }
+
+    /// Serve `/mcp` without sessions: no `Mcp-Session-Id`, no held SSE stream, JSON replies for
+    /// plain request-response calls. For hosts where consecutive requests of one client can
+    /// reach different instances. Off by default.
+    pub fn with_stateless(mut self, stateless: bool) -> Self {
+        self.stateless = stateless;
+        self
     }
 
     /// Fixed tool switches over the registry defaults (tool name to on/off), for tests and for a
@@ -384,7 +401,8 @@ pub fn router(state: &AppState) -> Router<AppState> {
     };
     let config = StreamableHttpServerConfig::default()
         .with_allowed_hosts(endpoint.allowed_hosts().to_vec())
-        .with_legacy_session_mode(true);
+        .with_legacy_session_mode(!endpoint.stateless)
+        .with_json_response(endpoint.stateless);
     let relay = state.relay();
     let settings = endpoint.settings.clone();
     let clients = endpoint.clients.clone();
@@ -444,6 +462,10 @@ mod tests {
     }
 
     fn app(configured: bool) -> Router {
+        app_with(configured, false)
+    }
+
+    fn app_with(configured: bool, stateless: bool) -> Router {
         let mut state = AppState::new(Arc::new(ReadyFlag::new(true)));
         if configured {
             let auth = Arc::new(AgentAuth::new(
@@ -451,12 +473,22 @@ mod tests {
                 Arc::new(StubJwks::with(vec![signer().jwk().clone()])),
                 JwksSettings::default(),
             ));
-            state = state.with_mcp(McpEndpoint::new(auth, &[HOST.to_owned()]));
+            state = state
+                .with_mcp(McpEndpoint::new(auth, &[HOST.to_owned()]).with_stateless(stateless));
         }
         app::build(state)
     }
 
     async fn post(app: &Router, authorization: Option<&str>, host: &str) -> (Response, String) {
+        rpc(app, authorization, host, INITIALIZE).await
+    }
+
+    async fn rpc(
+        app: &Router,
+        authorization: Option<&str>,
+        host: &str,
+        message: &'static str,
+    ) -> (Response, String) {
         let mut b = Request::builder()
             .method("POST")
             .uri("/mcp")
@@ -468,7 +500,7 @@ mod tests {
         }
         let resp = app
             .clone()
-            .oneshot(b.body(Body::from(INITIALIZE)).unwrap())
+            .oneshot(b.body(Body::from(message)).unwrap())
             .await
             .unwrap();
         let (parts, body) = resp.into_parts();
@@ -538,6 +570,53 @@ mod tests {
     async fn mcp_host_allowlist_refuses_other_hostnames() {
         let t = token(AUDIENCE, 600, ORG);
         let (resp, _) = post(&app(true), Some(&format!("Bearer {t}")), "evil.test").await;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn mcp_session_mode_issues_a_session_id() {
+        let t = token(AUDIENCE, 600, ORG);
+        let (resp, body) = post(&app(true), Some(&format!("Bearer {t}")), HOST).await;
+        assert_eq!(resp.status(), StatusCode::OK, "{body}");
+        assert!(resp.headers().contains_key("mcp-session-id"));
+    }
+
+    #[tokio::test]
+    async fn mcp_stateless_answers_each_request_alone() {
+        let auth = format!("Bearer {}", token(AUDIENCE, 600, ORG));
+        // Initialize: no session id is issued and the reply is plain JSON.
+        let app = app_with(true, true);
+        let (resp, body) = post(&app, Some(&auth), HOST).await;
+        assert_eq!(resp.status(), StatusCode::OK, "{body}");
+        assert!(!resp.headers().contains_key("mcp-session-id"));
+        assert!(body.contains("protocolVersion"), "{body}");
+        // A later call without any session reaches the tools, even on another instance.
+        let other_instance = app_with(true, true);
+        let (resp, body) = rpc(
+            &other_instance,
+            Some(&auth),
+            HOST,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK, "{body}");
+        assert!(body.contains(r#""tools""#), "{body}");
+        assert!(!body.contains(&auth[7..]), "token echoed back");
+    }
+
+    #[tokio::test]
+    async fn mcp_stateless_still_requires_the_agent_token() {
+        let app = app_with(true, true);
+        let (resp, _) = rpc(
+            &app,
+            None,
+            HOST,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        let t = token(AUDIENCE, 600, ORG);
+        let (resp, _) = post(&app, Some(&format!("Bearer {t}")), "evil.test").await;
         assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     }
 
