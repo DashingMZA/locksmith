@@ -18,8 +18,10 @@ const issuer = process.env.LOCKSMITH_OIDC_ISSUER ?? "http://localhost:5173/realm
 
 export default defineConfig({
   testDir: "e2e",
-  fullyParallel: false,
-  workers: 1,
+  // Each worker signs in as its own seeded person (e2e/global-setup.ts), so tests share no workspace.
+  fullyParallel: true,
+  workers: Number(process.env.E2E_WORKERS) || 4,
+  globalSetup: "./e2e/global-setup.ts",
   retries: 0,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",

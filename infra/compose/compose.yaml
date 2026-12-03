@@ -56,7 +56,8 @@ services:
   # `just core-check`, never on another interface. Needs the schema from `just api` for audit and
   # workload verify; wrap, tokens and checkpoints work without it.
   core:
-    build: {context: ../.., dockerfile: services/core/Dockerfile, secrets: [extra_ca]}
+    image: locksmith-dev/core
+    build: {context: ../.., dockerfile: services/core/Dockerfile, secrets: [extra_ca], args: {INPUTS_HASH: "${CORE_INPUTS_HASH:-}"}}
     environment:
       LOCKSMITH_CORE_BIND: 0.0.0.0:8090
       LOCKSMITH_CORE_SERVICE_TOKEN: ${LOCKSMITH_CORE_SERVICE_TOKEN:-dev-only-core-service-token-0123456789}
@@ -110,7 +111,7 @@ services:
     build:
       context: ../..
       dockerfile: infra/compose/keycloak/Dockerfile
-      args: {KEYCLOAK_IMAGE: "${KEYCLOAK_IMAGE:-keycloak/keycloak:26.8.2}"}
+      args: {KEYCLOAK_IMAGE: "${KEYCLOAK_IMAGE:-keycloak/keycloak:26.8.2}", INPUTS_HASH: "${KEYCLOAK_INPUTS_HASH:-}"}
       secrets: [extra_ca]
     command: ["start-dev", "--import-realm"]
     environment:

@@ -273,6 +273,10 @@ auth-e2e:
 e2e-web *args:
     bash scripts/e2e-web.sh {{args}}
 
+# Fetch and build everything `just e2e-web` needs (images, crates, Chromium) while online, so later runs work offline.
+e2e-web-prepare:
+    bash scripts/e2e-web.sh --prepare
+
 # M1 hub MCP sign-in: a scripted MCP client signs in on Keycloak (consent, PKCE, resource) and lists tools (needs `just up` and `just api`).
 mcp-e2e:
     python3 -I scripts/mcp-e2e.py
