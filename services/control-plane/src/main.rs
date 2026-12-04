@@ -82,7 +82,10 @@ async fn main() -> ExitCode {
     let readiness = Arc::new(DbReadiness::new());
     let probe = database.spawn_readiness_probe(readiness.clone(), PROBE_INTERVAL);
     let migrations = match owner_options {
-        Some(owner) => Some(tokio::spawn(migrate::run_until_done(owner, readiness.clone()))),
+        Some(owner) => Some(tokio::spawn(migrate::run_until_done(
+            owner,
+            readiness.clone(),
+        ))),
         None => {
             readiness.set_migrated();
             tracing::info!(
