@@ -69,3 +69,5 @@
   .list .pf-row { grid-template-columns: 32px minmax(0, 1fr); }
   .pf-acts { grid-column: 1 / -1; justify-content: flex-start; }
 }
+.pf-method { margin-top: 16px; }
+.pf-method h3 { margin: 0; font-size: 14px; font-weight: 600; }

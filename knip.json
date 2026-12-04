@@ -87,6 +87,14 @@
         "*.mjs"
       ]
     },
+    "packages/integrations": {
+      "entry": [
+        "src/**/*.test.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
     "packages/seal": {
       "project": [
         "src/**/*.ts"

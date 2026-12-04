@@ -1,0 +1,76 @@
+// The shape of one integration: an IDE, a chat app or an agent framework that connects to Locksmith over MCP.
+// An entry is data plus small templates. It never builds JSON or TOML by hand: a `config` method returns an object
+// and the renderer serializes it, so a new entry cannot produce a file that does not parse.
+
+/** Where the client connects. Filled in by the deployment (cloud or on-premise), never by an entry. */
+export type Server =
+  | {
+      transport: "http";
+      /** The server's name in the client's config, e.g. `locksmith`. */
+      name: string;
+      /** This deployment's MCP address, e.g. `https://gateway.example.com/mcp`. */
+      url: string;
+      /** `oauth`: the client signs in through the browser. `token`: it sends a bearer token it was given. */
+      auth: "oauth" | "token";
+      /** The environment variable that holds the token. Snippets name it and never hold a token themselves. */
+      tokenEnv: string;
+    }
+  | {
+      transport: "stdio";
+      name: string;
+      /** The local command, e.g. `smith`, and its arguments, e.g. `["mcp"]`. */
+      command: string;
+      args: string[];
+    };
+
+export type HttpServer = Extract<Server, { transport: "http" }>;
+
+/** A template returns null when the method does not apply to this server (for example a deeplink for stdio). */
+type Template<T> = (s: Server) => T | null;
+
+export type Method =
+  /** A listing in the client's own marketplace or directory: one click to install. */
+  | { kind: "marketplace"; label: string; href: Template<string>; note?: string }
+  /** A link that opens the client with the server filled in. */
+  | { kind: "deeplink"; label: string; href: Template<string>; note?: string }
+  /** Steps in the client's settings screen. */
+  | { kind: "steps"; label: string; steps: Template<string[]>; note?: string }
+  /** A shell command. */
+  | { kind: "cli"; label: string; command: Template<string>; note?: string }
+  /** A config file: the renderer serializes `value` as `format`. */
+  | {
+      kind: "config";
+      label: string;
+      file: string;
+      format: "json" | "toml";
+      value: Template<Record<string, unknown>>;
+      note?: string;
+    }
+  /** Code for an agent framework. String values go through `lit` so they are quoted correctly. */
+  | { kind: "code"; label: string; language: "typescript" | "python"; code: Template<string>; note?: string };
+
+export interface Integration {
+  /** Lower-case, unique; also the file name under `catalog/`. */
+  id: string;
+  name: string;
+  kind: "ide" | "app" | "framework";
+  /** The client's own documentation for adding an MCP server. */
+  docs: string;
+  /** Methods in the order a person should prefer them: marketplace, deeplink, steps, cli, config, code. */
+  methods: Method[];
+}
+
+/** One method, ready to show. */
+export interface Rendered {
+  kind: Method["kind"];
+  label: string;
+  note?: string;
+  /** For marketplace and deeplink. */
+  href?: string;
+  /** What to show or copy: a command, a file's contents, code or numbered steps. */
+  text?: string;
+  /** For config: the file to put `text` in. */
+  file?: string;
+  /** For config and code: the language of `text`. */
+  language?: string;
+}

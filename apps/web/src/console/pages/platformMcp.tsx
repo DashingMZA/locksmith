@@ -9,17 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Fragment, useState } from "react";
 import { agents } from "../data";
 import { Empty, Head, Icon, Switch, ago, plural, type PageProps, TabLoader, warn } from "../kit";
-import {
-  APPS,
-  KIND_LABEL,
-  useAgentAccess,
-  useClients,
-  useServers,
-  useTools,
-  type App,
-  type Layer,
-  type Tool,
-} from "./platform-store";
+import { INTEGRATIONS, render, type Integration, type Rendered, type Server } from "@locksmith/integrations";
+import { KIND_LABEL, useAgentAccess, useClients, useServers, useTools, type Layer, type Tool } from "./platform-store";
 import { write } from "../live";
 import "../settings.css";
 import "./platform.css";
@@ -412,84 +403,75 @@ function AgentTable() {
 
 /* ---------- Connect a client ---------- */
 
-function snippet(layer: Layer, app: App): { text: string; note: string } {
-  const url = ADDRESS[layer];
-  const n = layer === "hub" ? "locksmith-hub" : "locksmith";
-  const TOKEN = "YOUR_AGENT_TOKEN";
-  if (layer === "local") {
-    switch (app) {
-      case "Claude Code":
-        return {
-          text: "claude mcp add locksmith -- smith mcp",
-          note: "Run it in the project folder. The desktop app must be open and unlocked.",
-        };
-      case "Codex":
-        return {
-          text: `[mcp_servers.locksmith]\ncommand = "smith"\nargs = ["mcp"]`,
-          note: "Add to ~/.codex/config.toml.",
-        };
-      case "Other":
-        return {
-          text: "command: smith\nargs: mcp\ntransport: stdio",
-          note: "Any client that can start a command over stdio can use it.",
-        };
-      default:
-        return {
-          text: JSON.stringify({ mcpServers: { locksmith: { command: "smith", args: ["mcp"] } } }, null, 2),
-          note: app === "Cursor" ? "Add to .cursor/mcp.json." : "Add to ~/.gemini/settings.json.",
-        };
-    }
-  }
-  switch (app) {
-    case "Claude Code":
-      return layer === "hub"
-        ? {
-            text: `claude mcp add --transport http ${n} ${url}`,
-            note: "Then run /mcp inside Claude Code and sign in with your Locksmith account.",
-          }
-        : {
-            text: `claude mcp add --transport http ${n} ${url} \\\n  --header "Authorization: Bearer ${TOKEN}"`,
-            note: "Run it on the agent's machine.",
-          };
-    case "Codex":
-      return {
-        text: `[mcp_servers.${n}]\nurl = "${url}"\nbearer_token_env_var = "LOCKSMITH_MCP_TOKEN"\n\n# export LOCKSMITH_MCP_TOKEN=${TOKEN}`,
-        note: "Add to ~/.codex/config.toml.",
-      };
-    case "Gemini CLI":
-      return {
-        text: JSON.stringify(
-          { mcpServers: { [n]: { httpUrl: url, headers: { Authorization: `Bearer ${TOKEN}` } } } },
-          null,
-          2,
-        ),
-        note: "Add to ~/.gemini/settings.json.",
-      };
-    case "Cursor":
-      return {
-        text: JSON.stringify({ mcpServers: { [n]: { url, headers: { Authorization: `Bearer ${TOKEN}` } } } }, null, 2),
-        note: "Add to .cursor/mcp.json.",
-      };
-    default:
-      return {
-        text: `url: ${url}\ntransport: streamable HTTP\nheader: Authorization: Bearer ${TOKEN}`,
-        note: "Any client that speaks MCP over HTTP can use it.",
-      };
-  }
+// Every client comes from the integrations catalog (`@locksmith/integrations`): adding one there adds it here.
+const TOKEN_ENV = "LOCKSMITH_MCP_TOKEN";
+
+/** The server a client connects to on this layer. IDEs and apps sign in as the person; framework code uses a token. */
+function serverFor(layer: Layer, kind: Integration["kind"]): Server {
+  if (layer === "local") return { transport: "stdio", name: "locksmith", command: "smith", args: ["mcp"] };
+  const auth = layer === "hub" || kind !== "framework" ? "oauth" : "token";
+  return {
+    transport: "http",
+    name: layer === "hub" ? "locksmith-hub" : "locksmith",
+    url: ADDRESS[layer],
+    auth,
+    tokenEnv: TOKEN_ENV,
+  };
 }
 
-function Connect({ layer }: { layer: Layer }) {
-  const [app, setApp] = useState<App>("Claude Code");
+function Method({ r, client }: { r: Rendered; client: string }) {
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
-  const s = snippet(layer, app);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(s.text);
+      await navigator.clipboard.writeText(r.text ?? "");
       setCopied("ok");
     } catch {
       setCopied("fail");
     }
   };
+  return (
+    <div className="pf-method">
+      <h3>
+        {r.label}
+        {r.file && <span className="text-muted-foreground mono"> {r.file}</span>}
+      </h3>
+      {r.note && <p className="pf-when">{r.note}</p>}
+      {r.href ? (
+        <div className="pf-btns">
+          <Button asChild size="sm">
+            <a href={r.href}>{r.label}</a>
+          </Button>
+        </div>
+      ) : (
+        <>
+          <pre className="pf-code" tabIndex={0} aria-label={`${r.label} for ${client}`}>
+            <code>{r.text}</code>
+          </pre>
+          <div className="pf-btns">
+            <Button variant="outline" size="sm" type="button" onClick={copy}>
+              {copied === "ok" ? "Copied" : "Copy"}
+            </Button>
+            <span role="status" className="pf-when">
+              {copied === "ok"
+                ? "Copied to your clipboard."
+                : copied === "fail"
+                  ? "Could not copy here. Select the text and copy it yourself."
+                  : ""}
+            </span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Connect({ layer }: { layer: Layer }) {
+  const usable = INTEGRATIONS.map((i) => ({ i, methods: render(i, serverFor(layer, i.kind)) })).filter(
+    (x) => x.methods.length > 0,
+  );
+  const [id, setId] = useState(usable[0]?.i.id ?? "");
+  const chosen = usable.find((x) => x.i.id === id) ?? usable[0];
+  const server = chosen && serverFor(layer, chosen.i.kind);
   return (
     <Card variant="panel" className="panel pf-block pf-top block">
       <h2>Connect a client</h2>
@@ -498,43 +480,34 @@ function Connect({ layer }: { layer: Layer }) {
           ? "Nothing to sign in to: the client starts the command itself."
           : layer === "hub"
             ? "Add the Hub MCP to your assistant, then sign in as yourself."
-            : "Add this on the agent's machine. The token is the one given when the agent was enrolled."}
+            : "Coding tools sign in as you and get the secrets you may use. Agent code uses the token given when the agent was enrolled."}
       </p>
       <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full pf-client">
         Client
-        <Dropdown
-          value={app}
-          onChange={(e) => {
-            setApp(e as App);
-            setCopied("");
-          }}
-        >
-          {APPS.map((a) => (
-            <Option key={a}>{a}</Option>
+        <Dropdown value={chosen?.i.id ?? ""} onChange={setId}>
+          {usable.map(({ i }) => (
+            <Option key={i.id} value={i.id}>
+              {i.name}
+            </Option>
           ))}
         </Dropdown>
       </Label>
-      <p className="pf-when">{s.note}</p>
-      <pre className="pf-code" tabIndex={0} aria-label={`Setup for ${app}`}>
-        <code>{s.text}</code>
-      </pre>
-      <div className="pf-btns">
-        <Button variant="outline" size="sm" type="button" onClick={copy}>
-          {copied === "ok" ? "Copied" : "Copy"}
-        </Button>
-        <span role="status" className="pf-when">
-          {copied === "ok"
-            ? "Copied to your clipboard."
-            : copied === "fail"
-              ? "Could not copy here. Select the text and copy it yourself."
-              : ""}
-        </span>
-      </div>
-      {layer !== "local" && (
-        <p className="hint">
-          <code>YOUR_AGENT_TOKEN</code> is a placeholder, not a token. A real token is shown once, when it is created,
-          and cannot be shown again.
-        </p>
+      {chosen && (
+        <>
+          {chosen.methods.map((r, n) => (
+            <Method key={`${chosen.i.id}-${n}`} r={r} client={chosen.i.name} />
+          ))}
+          <p className="hint">
+            <a href={chosen.i.docs} target="_blank" rel="noreferrer">
+              {chosen.i.name} documentation
+            </a>
+            {server?.transport === "http" && server.auth === "token" && (
+              <>
+                . Put the agent's token in <code>{TOKEN_ENV}</code>; it is shown once, when the agent is enrolled.
+              </>
+            )}
+          </p>
+        </>
       )}
     </Card>
   );
