@@ -198,28 +198,24 @@ async function writeSealed(pid: string, eid: string, secretId: string, version: 
   }
 }
 
-/** An agent token lives 15 minutes (`ls_agent_token::DEFAULT_TTL`). */
-const TOKEN_SECS = 900;
-
 /**
- * A live session as the Sessions page shows it. The slug is the secret the session uses (its project, environment and
- * name come from the secrets already loaded), or `agent` for the agent MCP endpoint.
- * shortcut: the API reports when the gateway first saw the token, not when it expires, so the expiry shown is that
- * time plus a token's lifetime: never earlier than the real one, at most a few minutes later. Upgrade when the
- * gateway reports the token's `exp`.
+ * A session as the Sessions page shows it. The slug is the secret the session uses (its project, environment and
+ * name come from the secrets already loaded), or `agent` for the agent MCP endpoint. The API says whether it is live,
+ * expired or revoked; the expiry is when the gateway first saw the token plus a token's lifetime: never earlier than
+ * the real one, at most a few seconds later.
  */
 function toSession(s: AgentSession): seed.Session {
   const secret = seed.secrets.find((x) => x.id === s.slug);
-  const started = secs(s.started_at);
   return {
     id: s.id,
     agent: s.agent_name,
     project: secret?.project ?? "",
     env: secret?.env ?? "",
     secrets: [secret?.name ?? (s.kind === "mcp" ? "Agent MCP" : "A secret you cannot see")],
-    started,
-    expires: started + TOKEN_SECS,
-    state: "active",
+    started: secs(s.started_at),
+    expires: secs(s.expires_at),
+    state: s.state === "live" ? "active" : s.state,
+    ...(s.ended_at ? { endedAt: secs(s.ended_at) } : {}),
     kind: s.kind,
   };
 }
@@ -417,11 +413,11 @@ export const remote = {
     const [status, events] = await Promise.all([api!.auditStatus(), allAuditEvents()]);
     return buildAuditExport(currentOrg, events, status, new Date());
   },
-  /** The live agent sessions now, as the gateway last reported them. */
+  /** The agent sessions of the last day (live ones first on the page), as the gateway last reported them. */
   async sessions(): Promise<seed.Session[]> {
     return (await api!.listAgentSessions()).map(toSession);
   },
-  /** Revokes the sessions' tokens (the gateway refuses them within 10 seconds), then reads what is still live. */
+  /** Revokes the sessions' tokens (the gateway refuses them within 10 seconds), then reads the sessions again. */
   async revokeSessions(ids: string[], all: boolean): Promise<seed.Session[]> {
     if (all) await api!.revokeAllAgentSessions();
     else for (const id of ids) await api!.revokeAgentSession(id);

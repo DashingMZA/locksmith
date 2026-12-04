@@ -22,6 +22,8 @@ vi.mock("@locksmith/seal", () => ({
 }));
 
 const at = "2026-11-01T00:00:00Z";
+const in15 = "2026-11-01T00:15:00Z";
+const sessionAt = { agent_id: "a1", agent_name: "ci", started_at: at, last_seen_at: at, expires_at: in15 };
 const stamp = { created_at: at, updated_at: at };
 
 test("load replaces the sample rows with the control plane's and drops what it cannot serve", async () => {
@@ -91,8 +93,10 @@ test("load replaces the sample rows with the control plane's and drops what it c
     listWorkloadIdentities: async () => [],
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listAgentSessions: async () => [
-      { id: "ss1", agent_id: "a1", agent_name: "ci", kind: "http", slug: "s1", started_at: at, last_seen_at: at },
-      { id: "ss2", agent_id: "a1", agent_name: "ci", kind: "mcp", slug: "agent", started_at: at, last_seen_at: at },
+      { ...sessionAt, id: "ss1", kind: "http", slug: "s1", state: "live" as const, ended_at: null },
+      { ...sessionAt, id: "ss2", kind: "mcp", slug: "agent", state: "live" as const, ended_at: null },
+      { ...sessionAt, id: "ss3", kind: "http", slug: "s1", state: "expired" as const, ended_at: in15 },
+      { ...sessionAt, id: "ss4", kind: "mcp", slug: "agent", state: "revoked" as const, ended_at: at },
     ],
     getAgentPause: async () => true,
     listNotifications: async () => ({
@@ -175,8 +179,8 @@ test("load replaces the sample rows with the control plane's and drops what it c
     { seq: 7, label: "relay.denied", outcome: "denied", digest: "abcdef01" },
     { seq: 6, label: "relay.outcome", outcome: "ok" },
   ]);
-  // Live sessions (T8): one names a secret, so it is placed in its project and environment; the MCP one names none.
-  // The expiry is the first sighting plus a token's 15 minutes.
+  // Sessions (T8): one names a secret, so it is placed in its project and environment; the MCP one names none. The
+  // API's expiry and state are kept; an ended session carries when it ended.
   expect(seed.sessions).toEqual([
     {
       id: "ss1",
@@ -190,6 +194,8 @@ test("load replaces the sample rows with the control plane's and drops what it c
       kind: "http",
     },
     expect.objectContaining({ id: "ss2", project: "", env: "", secrets: ["Agent MCP"], kind: "mcp" }),
+    expect.objectContaining({ id: "ss3", state: "expired", endedAt: 1793491200 + 900 }),
+    expect.objectContaining({ id: "ss4", state: "revoked", endedAt: 1793491200 }),
   ]);
   expect(seed.agentPause.on).toBe(true);
   expect([seed.shares, seed.connections, seed.groups]).toEqual([[], [], []]);
