@@ -36,6 +36,16 @@ pub const ENV_MCP_ALLOWED_HOSTS: &str = "LOCKSMITH_GATEWAY_MCP_ALLOWED_HOSTS";
 /// `true` serves `/mcp` without sessions, so any instance can answer any call (Lambda, several
 /// containers). Default `false`.
 pub const ENV_MCP_STATELESS: &str = "LOCKSMITH_GATEWAY_MCP_STATELESS";
+/// The gateway's public URL (`https://gw.example`). Set, it turns on OAuth discovery for MCP
+/// clients (change c1-connect-agent): a `401` on `/mcp` names the protected-resource metadata,
+/// served under `/.well-known/oauth-protected-resource`. Without [`ENV_AUTHORIZATION_SERVER`] the
+/// gateway is the authorization server's front door: `<public>/v1/oauth` and its metadata are
+/// forwarded to the control plane (which may sit behind `AWS_IAM`, where an MCP client could not
+/// call it).
+pub const ENV_PUBLIC_URL: &str = "LOCKSMITH_GATEWAY_PUBLIC_URL";
+/// The issuer of the control plane's agent sign-in when MCP clients reach it directly
+/// (`<console>/v1/oauth`); see [`ENV_PUBLIC_URL`].
+pub const ENV_AUTHORIZATION_SERVER: &str = "LOCKSMITH_GATEWAY_AUTHORIZATION_SERVER";
 /// ARN (or id) of the AWS KMS key that unwraps DEKs. Set, the gateway unwraps with AWS KMS
 /// (credentials from the AWS environment, e.g. a Lambda function's role) instead of OpenBao,
 /// and the `OPENBAO_*` variables must be unset.
@@ -146,6 +156,8 @@ pub struct Config {
     pub mcp_allowed_hosts: Vec<String>,
     /// `/mcp` without sessions ([`ENV_MCP_STATELESS`]).
     pub mcp_stateless: bool,
+    /// OAuth discovery for MCP clients ([`ENV_PUBLIC_URL`], [`ENV_AUTHORIZATION_SERVER`]).
+    pub mcp_oauth: Option<crate::mcp_endpoint::McpOAuth>,
     /// [`ENV_UPKEEP`].
     pub upkeep: Upkeep,
     /// [`ENV_CONTROL_PLANE_SIGV4`]: the SigV4 service name, when control-plane calls are signed.
@@ -662,6 +674,20 @@ impl Config {
             Some(_) => return Err(ConfigError::Invalid(ENV_MCP_STATELESS)),
         };
 
+        let nonempty = |name| {
+            get(name)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+        let mcp_oauth = match (nonempty(ENV_PUBLIC_URL), nonempty(ENV_AUTHORIZATION_SERVER)) {
+            (None, None) => None,
+            (None, Some(_)) => return Err(ConfigError::Missing(ENV_PUBLIC_URL)),
+            (Some(public), issuer) => Some(
+                crate::mcp_endpoint::McpOAuth::new(&public, issuer.as_deref())
+                    .ok_or(ConfigError::Invalid(ENV_PUBLIC_URL))?,
+            ),
+        };
+
         let upkeep = match get(ENV_UPKEEP).as_deref().map(str::trim) {
             None | Some("" | "timer") => Upkeep::Timer,
             Some("request") => Upkeep::Request,
@@ -698,6 +724,7 @@ impl Config {
             pg_listen,
             mcp_allowed_hosts,
             mcp_stateless,
+            mcp_oauth,
             upkeep,
             control_plane_sigv4,
         })
