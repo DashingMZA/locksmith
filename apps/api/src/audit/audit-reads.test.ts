@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Global, Module, type INestApplication } from "@nestjs/common";
 import { APP_FILTER } from "@nestjs/core";
@@ -16,14 +16,12 @@ import { CORE_CLIENT } from "../core/core.tokens.js";
 import { AUDIT_SINK } from "./audit-sink.js";
 import { AuditReadsModule } from "./audit.module.js";
 
-// Task 6.5 slice: the audit read paths against a real Postgres as the app role (row-level security applies).
-const MIGRATIONS = [
-  "0001_roles.sql",
-  "0002_tenancy_schema.sql",
-  "0008_audit_ledger.sql",
-  "0011_users.sql",
-  "0027_org_deleted_at.sql",
-];
+// Task 6.5 slice: the audit read paths against a real Postgres as the app role (row-level security applies). Every
+// migration, since the filters read secrets, agents and members.
+const DIR = new URL("../../../../services/control-plane/migrations/", import.meta.url);
+const MIGRATIONS = readdirSync(DIR)
+  .filter((n) => n.endsWith(".sql"))
+  .sort();
 const DEV_ORG = "x-locksmith-dev-org";
 
 let container: StartedTestContainer;
@@ -200,5 +198,105 @@ describe("audit reads", () => {
       break_kind: "hash",
       truncated_at: 4,
     });
+  });
+
+  it("filters server-side, combining every filter, and names only the field of a bad one", async () => {
+    const http = request(app.getHttpServer());
+    const org = await newOrg("F");
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    const ids = { p: "", e: "", s: "", agent: "", user: "" };
+    try {
+      ids.p = (
+        await admin.query("insert into projects (org_id, name) values ($1, 'pay') returning id", [org])
+      ).rows[0].id;
+      ids.e = (
+        await admin.query("insert into environments (org_id, project_id, name) values ($1, $2, 'qa') returning id", [
+          org,
+          ids.p,
+        ])
+      ).rows[0].id;
+      ids.s = (
+        await admin.query(
+          "insert into secrets (org_id, project_id, environment_id, name) values ($1, $2, $3, 'STRIPE_KEY') returning id",
+          [org, ids.p, ids.e],
+        )
+      ).rows[0].id;
+      ids.agent = (
+        await admin.query(
+          "insert into agents (org_id, name, enrollment_hash) values ($1, 'Claude Code', '$argon2id$test-only') returning id",
+          [org],
+        )
+      ).rows[0].id;
+      const rows: [string, string, string | null, string, object, string][] = [
+        [
+          "relay.attempt",
+          `agent:${ids.agent}`,
+          `secret:${ids.s}`,
+          "pending",
+          { host: { host: "api.example.com" } },
+          "2026-12-01T10:00:00Z",
+        ],
+        [
+          "relay.denied",
+          `agent:${ids.agent}`,
+          "secret:00000000-0000-0000-0000-000000000001",
+          "no_grant",
+          {},
+          "2026-12-02T10:00:00Z",
+        ],
+        ["grant.created", "service:dev", "grant:g1", "ok", { secret_id: ids.s }, "2026-12-03T10:00:00Z"],
+        ["auth.sign_in", "user:u1", null, "ok", {}, "2026-12-04T10:00:00Z"],
+      ];
+      let prev = "00".repeat(32);
+      for (const [i, [kind, actor, target, outcome, attrs, at]] of rows.entries()) {
+        const h = hex(0x10 + i);
+        await admin.query(
+          `insert into audit_events (org_id, seq, id, at, kind, actor, target, outcome, attrs, prev_hash, hash)
+           values ($1, $2, gen_random_uuid(), $3, $4, $5, $6, $7, $8, decode($9,'hex'), decode($10,'hex'))`,
+          [org, i + 1, at, kind, actor, target, outcome, JSON.stringify(attrs), prev, h],
+        );
+        prev = h;
+      }
+    } finally {
+      await admin.end();
+    }
+    const kinds = async (q: string) =>
+      (await http.get(`/v1/audit/events?${q}`).set(DEV_ORG, org).expect(200)).body.items.map(
+        (e: { kind: string }) => e.kind,
+      );
+    expect(await kinds("kind=relay.*")).toEqual(["relay.denied", "relay.attempt"]);
+    expect(await kinds("kind=relay.denied,auth.sign_in")).toEqual(["auth.sign_in", "relay.denied"]);
+    expect(await kinds("actor_type=user,service")).toEqual(["auth.sign_in", "grant.created"]);
+    expect(await kinds(`actor=agent:${ids.agent}&result=failed`)).toEqual(["relay.denied"]);
+    expect(await kinds("result=pending")).toEqual(["relay.attempt"]);
+    expect(await kinds("target=grant:g1")).toEqual(["grant.created"]);
+    // A project or environment matches its secret as the target or named in the attributes.
+    expect(await kinds(`project=${ids.p}`)).toEqual(["grant.created", "relay.attempt"]);
+    expect(await kinds(`environment=${ids.e}&kind=relay.*`)).toEqual(["relay.attempt"]);
+    expect(await kinds(`project=00000000-0000-4000-8000-000000000009,${ids.p}&kind=grant.*`)).toEqual([
+      "grant.created",
+    ]);
+    expect(await kinds("from=2026-12-02T00:00:00Z&to=2026-12-04T00:00:00Z")).toEqual(["grant.created", "relay.denied"]);
+    // Search: attributes, the agent's and the secret's names, case-insensitive.
+    expect(await kinds("q=API.EXAMPLE")).toEqual(["relay.attempt"]);
+    expect(await kinds("q=claude code")).toEqual(["relay.denied", "relay.attempt"]);
+    expect(await kinds("q=stripe_key&kind=relay.*")).toEqual(["relay.attempt"]);
+    expect(await kinds("q=%20%20")).toHaveLength(4);
+    for (const q of [
+      "kind=Relay",
+      "kind=relay*",
+      "actor=nobody",
+      "actor_type=robot",
+      "result=denied",
+      "project=not-a-uuid",
+      "from=yesterday",
+      "kind=a&kind=b",
+      `q=${"x".repeat(101)}`,
+    ]) {
+      const r = await http.get(`/v1/audit/events?${q}`).set(DEV_ORG, org);
+      expect(r.status, q).toBe(400);
+      expect(r.text, q).not.toContain("yesterday");
+    }
   });
 });

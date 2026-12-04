@@ -5,9 +5,16 @@ import { ChevronDown } from "lucide-react";
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "../popover";
+import { RadioGroup, RadioGroupItem } from "../radio-group";
 import { useLabels } from "../labels";
 
-export type Filter = { key: string; label: string; options: string[] };
+export type Filter = {
+  key: string;
+  label: string;
+  options: string[];
+  /** One pick at most, from radio buttons: a time window, a sort. The button shows the pick instead of a count. */
+  single?: boolean;
+};
 export type FilterValue = Record<string, string[]>;
 
 export interface FilterBarProps extends Omit<ComponentProps<"div">, "onChange" | "defaultValue"> {
@@ -27,6 +34,9 @@ export function FilterBar({ filters, defaultValue, onChange, className, children
     setValue(next);
     onChange?.(next);
   };
+  function choose(key: string, option: string) {
+    put({ ...value, [key]: [option] });
+  }
   function toggle(key: string, option: string) {
     const had = value[key] ?? [];
     const picks = had.includes(option) ? had.filter((o) => o !== option) : [...had, option];
@@ -48,20 +58,36 @@ export function FilterBar({ filters, defaultValue, onChange, className, children
           <Popover key={f.key}>
             <PopoverTrigger asChild>
               <Button variant="outline" size="sm">
-                {f.label}
-                {picks.length ? <span className="ls-filter-n">{picks.length}</span> : null}
+                {f.single && picks.length ? `${f.label}: ${picks[0]}` : f.label}
+                {!f.single && picks.length ? <span className="ls-filter-n">{picks.length}</span> : null}
                 <ChevronDown />
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-auto min-w-44" aria-label={t.filterBy(f.label)}>
-              <div className="ls-filter-opts">
-                {f.options.map((o) => (
-                  <label key={o} className="flex cursor-pointer items-center gap-2">
-                    <Checkbox checked={picks.includes(o)} onCheckedChange={() => toggle(f.key, o)} />
-                    {o}
-                  </label>
-                ))}
-              </div>
+              {f.single ? (
+                <RadioGroup
+                  className="ls-filter-opts"
+                  value={picks[0] ?? ""}
+                  onValueChange={(o) => choose(f.key, o)}
+                  aria-label={f.label}
+                >
+                  {f.options.map((o) => (
+                    <label key={o} className="flex cursor-pointer items-center gap-2">
+                      <RadioGroupItem value={o} />
+                      {o}
+                    </label>
+                  ))}
+                </RadioGroup>
+              ) : (
+                <div className="ls-filter-opts">
+                  {f.options.map((o) => (
+                    <label key={o} className="flex cursor-pointer items-center gap-2">
+                      <Checkbox checked={picks.includes(o)} onCheckedChange={() => toggle(f.key, o)} />
+                      {o}
+                    </label>
+                  ))}
+                </div>
+              )}
             </PopoverContent>
           </Popover>
         );

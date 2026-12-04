@@ -1321,6 +1321,120 @@ async fn audit_read_api_pages_newest_first_and_is_org_scoped() {
     assert_eq!(r.body, json!({"head_seq": 1}));
 }
 
+/// The list's filters: every one narrows the page server-side, they combine with AND, and a bad
+/// value is a `400` that names only the field.
+#[tokio::test]
+async fn audit_read_api_filters() {
+    let f = Fixture::start().await;
+    let a = f.org("filters").await;
+    let auth = bearer(TOKEN);
+    let made = |r: Reply| -> Uuid {
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+        id(&r)
+    };
+    let p = made(
+        dev(
+            &f.app,
+            "POST",
+            "/v1/projects",
+            a,
+            Some(json!({"name": "pay"})),
+        )
+        .await,
+    );
+    let e = made(
+        dev(
+            &f.app,
+            "POST",
+            &format!("/v1/projects/{p}/environments"),
+            a,
+            Some(json!({"name": "qa"})),
+        )
+        .await,
+    );
+    let uri = format!("/v1/projects/{p}/environments/{e}/secrets");
+    let stripe = made(dev(&f.app, "POST", &uri, a, Some(json!({"name": "STRIPE_KEY"}))).await);
+    let (agent, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let user = Uuid::now_v7();
+    let post = async |body: Value| {
+        let r = post_event(&f.app, Some(&auth), Some(a), &body).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+    };
+    post(attempt(agent, stripe)).await;
+    post(json!({"kind": "relay.denied", "outcome": "no_grant", "agent_id": agent, "secret_id": other})).await;
+    let r = post_human(&f.app, Some(&auth), Some(a), &human("auth.sign_in", user)).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+
+    // The events the creates above appended come first; read what the filters return.
+    let kinds = async |q: &str| -> Vec<String> {
+        let r = dev(&f.app, "GET", &format!("/v1/audit/events?{q}"), a, None).await;
+        assert_eq!(r.status, StatusCode::OK, "{q}: {}", r.raw);
+        r.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        kinds("kind=relay.*").await,
+        ["relay.denied", "relay.attempt"]
+    );
+    assert_eq!(
+        kinds("kind=relay.denied,auth.sign_in").await,
+        ["auth.sign_in", "relay.denied"]
+    );
+    assert_eq!(kinds("actor_type=user").await, ["auth.sign_in"]);
+    assert_eq!(
+        kinds(&format!("actor=agent:{agent}&result=failed")).await,
+        ["relay.denied"]
+    );
+    assert_eq!(kinds("result=pending").await, ["relay.attempt"]);
+    assert_eq!(
+        kinds(&format!("target=secret:{other}")).await,
+        ["relay.denied"]
+    );
+    assert_eq!(
+        kinds(&format!("project={p}&kind=relay.*")).await,
+        ["relay.attempt"]
+    );
+    assert_eq!(
+        kinds(&format!("environment={e}&kind=relay.*")).await,
+        ["relay.attempt"]
+    );
+    assert_eq!(
+        kinds(&format!("project={}", Uuid::now_v7())).await,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        kinds(&format!("project={},{p}&kind=relay.*", Uuid::now_v7())).await,
+        ["relay.attempt"]
+    );
+    // Search: the attributes (a host), the secret's name, case-insensitive.
+    assert_eq!(kinds("q=API.EXAMPLE&kind=relay.*").await, ["relay.attempt"]);
+    assert_eq!(kinds("q=stripe_key&kind=relay.*").await, ["relay.attempt"]);
+    assert_eq!(
+        kinds("from=2000-01-01T00:00:00Z&to=2000-01-02T00:00:00Z").await,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        kinds("from=2000-01-01T00:00:00Z&kind=auth.*").await,
+        ["auth.sign_in"]
+    );
+
+    for bad in [
+        "kind=Relay",
+        "actor=nobody",
+        "actor_type=robot",
+        "result=denied",
+        "project=not-a-uuid",
+        "from=yesterday",
+    ] {
+        let r = dev(&f.app, "GET", &format!("/v1/audit/events?{bad}"), a, None).await;
+        assert_problem(&r, StatusCode::BAD_REQUEST, "validation");
+    }
+}
+
 /// m1-remote-mcp task 4.2 (gateway half): the gateway records an agent as an MCP client on
 /// `initialize`, the console lists and revokes it, and the gateway reads the revoked set. All of
 /// it per org, service token only.

@@ -33,12 +33,13 @@ import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn, type IconName } from
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
-import { hasOlderEvents, isLive, pollingAllowed, send, startWorkspace, switchOrg, warmSeal, write } from "./live";
+import { isLive, pollingAllowed, send, startWorkspace, switchOrg, warmSeal, write } from "./live";
 import { paid } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
 import { Settings } from "./Settings";
+import { Activity, ActivityLog } from "./Activity";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
@@ -68,11 +69,6 @@ import "./settings.css";
 import { NOW } from "./kit";
 import { type Agent, type Secret, type Session } from "./data";
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const clock = (ts: number) => {
-  const d = new Date(ts * 1000);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;
 const ago = (ts: number | null) => {
   if (ts === null) return "never";
@@ -955,7 +951,7 @@ export function Console() {
               ) : page === "sm" && route[1] === "activity" ? (
                 <section>
                   <Head title="Activity" sub="What agents and people did across the projects you can open." />
-                  <Log events={seed.events.filter((e) => visible.some((p) => e.target.startsWith(`${p.id}/`)))} />
+                  <ActivityLog scope={visible.map((p) => p.id)} />
                 </section>
               ) : page === "sm" ? (
                 <Soon id="secrets" tab={route[1]} space="secrets-lobby" sub={route[2]} say={say} />
@@ -1801,80 +1797,6 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
   );
 }
 
-const LOG_KIND = {
-  allowed: { mk: "size-[7px] rounded-full bg-(--live) opacity-80", what: "font-medium", tgt: "text-muted-foreground" },
-  blocked: {
-    mk: "size-2 rotate-45 rounded-[1px] border-[1.5px] border-(--warning)",
-    what: "font-semibold text-(--warning-text)",
-    tgt: "text-(--warning-text)",
-  },
-  revoked: {
-    mk: "h-0.5 w-2 rounded-[1px] bg-(--destructive)",
-    what: "font-medium text-(--destructive-text)",
-    tgt: "text-muted-foreground",
-  },
-} as const;
-
-/** The gateway's activity, newest first. With a control plane, older pages load on request. */
-function Activity() {
-  const [, redraw] = useState(0);
-  return (
-    <section>
-      <Head
-        title="Activity"
-        sub="What agents and people did in this workspace: gateway requests, sign-ins and changes."
-      />
-      <Log events={seed.events} />
-      {hasOlderEvents() && (
-        <Button
-          variant="outline"
-          size="sm"
-          type="button"
-          className="mt-3"
-          onClick={() =>
-            write(
-              (r) => r.olderEvents(),
-              () => redraw((n) => n + 1),
-              warn,
-            )
-          }
-        >
-          Load older
-        </Button>
-      )}
-    </section>
-  );
-}
-
-const Log = ({ events }: { events: seed.Event[] }) =>
-  events.length === 0 ? (
-    <p className="m-0 border-t border-border px-2.5 py-3 text-muted-foreground">Nothing in the ledger yet.</p>
-  ) : (
-    <ol className="m-0 list-none p-0" aria-label="Activity">
-      {events.map((e) => {
-        const kind = e.outcome === "ok" ? (e.label.includes("revoked") ? "revoked" : "allowed") : "blocked";
-        const k = LOG_KIND[kind];
-        return (
-          <li
-            key={e.seq}
-            data-kind={kind}
-            className="grid min-h-[34px] grid-cols-[64px_8px_160px_minmax(0,1fr)_minmax(0,190px)] items-center gap-x-3 border-t border-border px-2.5 text-[13px] last:border-b hover:bg-accent max-[1100px]:grid-cols-[64px_8px_150px_minmax(0,1fr)_minmax(0,150px)] max-[860px]:grid-cols-[64px_8px_minmax(0,1fr)]"
-          >
-            <time className="mono text-muted-foreground">{clock(e.at)}</time>
-            <span className={`${k.mk}`} aria-hidden="true" />
-            <span className={`truncate ${k.what}`}>{e.label}</span>
-            <span className={`mono min-w-0 truncate max-[860px]:hidden ${k.tgt}`} title={e.target}>
-              {e.target}
-            </span>
-            <span className="min-w-0 truncate text-right text-[12.5px] text-muted-foreground max-[860px]:hidden">
-              {e.actor}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-
 /** Inside a project the sidebar belongs to that project; this switches to a sibling or back to the list. */
 /** Inside a product space: jump to another product without going back to Home. */
 function ProductSwitch({ id }: { id: string }) {
@@ -2395,7 +2317,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
     return (
       <section>
         <Head title="Activity" sub={`What agents and people did in ${id}.`} />
-        <Log events={seed.events.filter((e) => e.target.startsWith(`${id}/`))} />
+        <ActivityLog scope={[id]} />
       </section>
     );
   if (tab === "settings") return <ProjectSettings p={p} db={db} />;

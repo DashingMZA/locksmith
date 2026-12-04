@@ -4,8 +4,10 @@
 import { Badge } from "@locksmith-hq/ui/badge";
 import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
+import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
 import { Input } from "@locksmith-hq/ui/input";
 import { Label } from "@locksmith-hq/ui/label";
+import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { useState } from "react";
 import { Dropdown, Option } from "../../Dropdown";
@@ -207,6 +209,7 @@ function Bindings({ say }: PageProps) {
   };
   const sorted = [...list].sort((a, b) => a.name.localeCompare(b.name));
   const editing = open && open !== "new" ? list.find((b) => b.id === open) : undefined;
+  const removing = confirming ? list.find((b) => b.id === confirming) : undefined;
 
   const add = (f: Fields) => {
     const spec = specOf(f);
@@ -261,6 +264,17 @@ function Bindings({ say }: PageProps) {
           Add a binding
         </Button>
       </Head>
+      <ConfirmDialog
+        danger
+        open={!!removing}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => removing && remove(removing)}
+        title={`Remove ${removing?.name ?? "this binding"}?`}
+        confirmLabel="Remove binding"
+      >
+        The gateway stops sending {removing ? secretName(removing.spec["secret_id"]) : "its secret"} to{" "}
+        {removing ? targetOf(removing) : "this address"} within 10 seconds.
+      </ConfirmDialog>
       {open === "new" && (
         <BindingForm
           start={blankFields(secs[0]?.id ?? "")}
@@ -312,31 +326,14 @@ function Bindings({ say }: PageProps) {
                   <TableCell>
                     <Badge variant={b.source === "first_use" ? "outline" : "secondary"}>{sourceLabel(b.source)}</Badge>
                   </TableCell>
-                  <TableCell className="num whitespace-nowrap">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      aria-label={`Edit ${b.name}`}
-                      onClick={() => setOpen(b.id)}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-(--destructive-text)"
-                      type="button"
-                      aria-label={confirming === b.id ? `Confirm removing ${b.name}` : `Remove ${b.name}`}
-                      onClick={() => {
-                        if (confirming !== b.id) return setConfirming(b.id);
-                        setConfirming(null);
-                        remove(b);
-                      }}
-                      onBlur={() => setConfirming((c) => (c === b.id ? null : c))}
-                    >
-                      {confirming === b.id ? "Confirm remove" : "Remove"}
-                    </Button>
+                  <TableCell className="num w-10">
+                    <RowActions
+                      name={b.name}
+                      actions={[
+                        { label: "Edit", run: () => setOpen(b.id) },
+                        { label: "Remove", danger: true, run: () => setConfirming(b.id) },
+                      ]}
+                    />
                   </TableCell>
                 </TableRow>
               ))}

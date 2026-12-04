@@ -8,6 +8,7 @@ import {
   buildWorkloadIdentity,
   type AgentSession,
   type AuditEvent,
+  type AuditFilter,
   type Client,
   type GatewayBindingUpdate,
   type NewGatewayBinding,
@@ -120,14 +121,53 @@ const toEvent = (e: AuditEvent): seed.Event => ({
   label: e.kind,
   target: e.target ?? "",
   actor: e.actor,
-  // Anything that is not a plain success reads as a denial, never as a success.
-  outcome: e.outcome === "ok" ? "ok" : e.outcome === "redaction_failed" ? "redaction_failed" : "denied",
+  // Anything that is not a plain success, or a call still under way, reads as a denial, never as a success.
+  outcome: e.outcome === "ok" || e.outcome === "pending" || e.outcome === "redaction_failed" ? e.outcome : "denied",
   digest: e.digest.slice(0, 8),
+  ...hostOf(e.attrs),
 });
+/** The `host` attribute of a gateway event: `{"host": {"host": "api.example.com"}}` or a plain string. */
+function hostOf(attrs: unknown): { host?: string } {
+  const h = (attrs as { host?: unknown } | null)?.host;
+  const v = typeof h === "string" ? h : (h as { host?: unknown } | undefined)?.host;
+  return typeof v === "string" ? { host: v } : {};
+}
 // Where the next page of older audit events starts; null when everything is loaded, or on sample data.
 let older: string | null = null;
 /** True while the control plane has audit events older than those shown. */
 export const hasOlderEvents = () => older !== null;
+
+/**
+ * The control-plane ids behind the names the console shows, for the Activity filters. Each answers an empty list for a
+ * name it does not know (on sample data, every name).
+ */
+export const auditIds = {
+  agent: (name: string) => [ids.agent.get(name)].filter((v): v is string => !!v),
+  member: (email: string) => [ids.member.get(email)].filter((v): v is string => !!v),
+  project: (name: string) => [ids.project.get(name)].filter((v): v is string => !!v),
+  /** Every environment of that name, in the projects given (all projects when none are). */
+  env: (name: string, projects: readonly string[] = []) =>
+    [...ids.env]
+      .filter(([k]) => {
+        const [p, e] = k.split("/");
+        return e === name && (!projects.length || projects.includes(p!));
+      })
+      .map(([, v]) => v),
+};
+
+/** A ledger reference (`agent:<id>`, `user:<id>`, `secret:<id>`) by the name the console shows for it. */
+export function refName(ref: string): string {
+  const [type, id] = ref.split(":") as [string, string | undefined];
+  if (!id) return ref;
+  if (type === "agent") return agentNameOf(id);
+  if (type === "user") return [...ids.member].find(([, v]) => v === id)?.[0] ?? ref;
+  if (type === "secret") {
+    const s = seed.secrets.find((x) => x.id === id);
+    return s ? `${s.project}/${s.env}/${s.name}` : ref;
+  }
+  if (type === "service") return "Locksmith";
+  return ref;
+}
 
 const iso = (ts: number | null) => (ts === null ? null : new Date(ts * 1000).toISOString());
 
@@ -405,6 +445,11 @@ export const remote = {
   async deleteSecret(project: string, env: string, secretId: string) {
     await api!.deleteSecret(id("project", project), id("env", `${project}/${env}`), secretId);
     for (const k of ids.grant.keys()) if (k.startsWith(`${secretId}|`)) ids.grant.delete(k);
+  },
+  /** One page of the audit events that match `filter`, newest first, and where the next page starts. */
+  async auditPage(filter: AuditFilter, cursor: string | null) {
+    const page = await api!.listAuditEvents({ cursor, limit: 100, filter });
+    return { events: page.items.map(toEvent), next: page.next ?? null };
   },
   /** Appends the next page of older audit events to the list. */
   async olderEvents() {

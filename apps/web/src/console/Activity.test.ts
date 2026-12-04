@@ -1,0 +1,136 @@
+import { describe, expect, test } from "vitest";
+import type { Agent, Event, Member, Secret } from "./data";
+import { auditFilterOf, matchesSample, type Lookup } from "./Activity";
+
+const agent = (name: string, type: "person" | "service", email?: string, product?: string): Agent => ({
+  name,
+  description: "",
+  icon: type === "person" ? "s_claude" : "run",
+  machine: "",
+  enrolled: 0,
+  lastSeen: 0,
+  profile: {
+    type,
+    credential: "oauth",
+    ...(product ? { product } : {}),
+    ...(email ? { person: { email } } : {}),
+  } as Agent["profile"],
+});
+const member = (email: string): Member => ({ name: email, email, role: "Member", team: "", seen: 0 });
+const secret = (id: string, project: string, env: string, name: string): Secret => ({
+  id,
+  project,
+  env,
+  name,
+  version: 1,
+  updated: 0,
+  lastUsed: null,
+  grants: [],
+});
+
+const l: Lookup = {
+  agents: [
+    agent("Claude Code", "person", "dana@acme.example", "Claude Code"),
+    agent("Cursor", "person", "ravi@acme.example", "Cursor"),
+    agent("ci-deploy", "service"),
+  ],
+  members: [member("dana@acme.example"), member("ravi@acme.example")],
+  secrets: [
+    secret("s1", "pay", "production", "STRIPE_KEY"),
+    secret("s2", "web", "production", "STRIPE_KEY"),
+    secret("s3", "pay", "staging", "OPENAI_KEY"),
+  ],
+  agentIds: (n) => ({ "Claude Code": ["a1"], Cursor: ["a2"], "ci-deploy": ["a3"] })[n] ?? [],
+  memberIds: (e) => ({ "dana@acme.example": ["u1"], "ravi@acme.example": ["u2"] })[e] ?? [],
+  projectIds: (p) => ({ pay: ["p1"], web: ["p2"] })[p] ?? [],
+  envIds: (name, projects) =>
+    [
+      ["pay", "production", "e1"],
+      ["pay", "staging", "e2"],
+      ["web", "production", "e3"],
+    ]
+      .filter(([p, e]) => e === name && (!projects.length || projects.includes(p!)))
+      .map(([, , id]) => id!),
+};
+
+describe("auditFilterOf", () => {
+  test("no picks filter nothing", () => {
+    expect(auditFilterOf({ f: {}, q: "  " }, l)).toEqual({});
+  });
+
+  test("a person is the person and the agents they connected", () => {
+    expect(auditFilterOf({ f: { person: ["dana@acme.example"] }, q: "" }, l)).toEqual({
+      actor: ["agent:a1", "user:u1"],
+    });
+  });
+
+  test("filters on who acted combine with AND, and an empty overlap matches nothing", () => {
+    expect(auditFilterOf({ f: { agentType: ["Person's agent"], client: ["Cursor"] }, q: "" }, l)).toEqual({
+      actor: ["agent:a2"],
+    });
+    expect(auditFilterOf({ f: { person: ["dana@acme.example"], agent: ["Cursor"] }, q: "" }, l)).toBeNull();
+  });
+
+  test("events, outcomes, actors, places, secrets, window and search", () => {
+    const now = Date.parse("2026-12-04T12:00:00Z") / 1000;
+    const f = auditFilterOf(
+      {
+        f: {
+          event: ["Grants", "Secret use (gateway)"],
+          outcome: ["Refused or failed"],
+          by: ["Agents"],
+          project: ["pay"],
+          env: ["production"],
+          secret: ["STRIPE_KEY"],
+          when: ["Last 24 hours"],
+        },
+        q: " stripe ",
+      },
+      l,
+      now,
+    );
+    expect(f).toEqual({
+      kind: ["relay.*", "credential.*", "git.*", "aws.*", "db.*", "grant.*"],
+      result: ["failed"],
+      actor_type: ["agent"],
+      project: ["p1"],
+      environment: ["e1"],
+      target: ["secret:s1"],
+      from: "2026-12-03T12:00:00.000Z",
+      q: "stripe",
+    });
+  });
+
+  test("a page limited to projects asks for those projects, and a pick outside them matches nothing", () => {
+    expect(auditFilterOf({ f: {}, q: "", scope: ["web"] }, l)).toEqual({ project: ["p2"] });
+    expect(auditFilterOf({ f: { project: ["pay"] }, q: "", scope: ["web"] }, l)).toBeNull();
+    expect(auditFilterOf({ f: { env: ["staging"] }, q: "", scope: ["web"] }, l)).toBeNull();
+  });
+});
+
+describe("matchesSample", () => {
+  const ev = (over: Partial<Event>): Event => ({
+    seq: 1,
+    at: 1000,
+    label: "Secret used",
+    target: "pay/production/STRIPE_KEY → api.stripe.com",
+    actor: "ci-deploy",
+    outcome: "ok",
+    digest: "",
+    ...over,
+  });
+
+  test("applies the same picks to sample events", () => {
+    const e = ev({});
+    expect(matchesSample(e, { f: {}, q: "" }, l, 1000)).toBe(true);
+    expect(matchesSample(e, { f: { project: ["pay"], env: ["production"] }, q: "" }, l, 1000)).toBe(true);
+    expect(matchesSample(e, { f: { project: ["web"] }, q: "" }, l, 1000)).toBe(false);
+    expect(matchesSample(e, { f: { secret: ["STRIPE_KEY"], agentType: ["Service"] }, q: "" }, l, 1000)).toBe(true);
+    expect(matchesSample(e, { f: { outcome: ["Refused or failed"] }, q: "" }, l, 1000)).toBe(false);
+    expect(matchesSample(e, { f: { event: ["Grants"] }, q: "" }, l, 1000)).toBe(false);
+    expect(matchesSample(e, { f: { when: ["Last hour"] }, q: "" }, l, 1000 + 7200)).toBe(false);
+    expect(matchesSample(e, { f: {}, q: "API.STRIPE" }, l, 1000)).toBe(true);
+    expect(matchesSample(e, { f: {}, q: "", scope: ["web"] }, l, 1000)).toBe(false);
+    expect(matchesSample(ev({ actor: "dana" }), { f: { by: ["People"] }, q: "" }, l, 1000)).toBe(true);
+  });
+});

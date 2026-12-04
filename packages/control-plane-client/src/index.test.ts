@@ -23,6 +23,21 @@ describe("console client", () => {
     expect((f.mock.calls[0]![1] as RequestInit).headers).toMatchObject({ authorization: "Bearer tok" });
   });
 
+  it("sends audit filters as comma-separated query values and leaves empty ones out", async () => {
+    const f = stub(json({ items: [] }));
+    await createClient("org", "http://x", () => "tok").listAuditEvents({
+      limit: 100,
+      filter: { kind: ["relay.*", "auth.sign_in"], actor_type: [], result: ["failed"], project: ["p1"], q: "" },
+    });
+    const url = new URL(f.mock.calls[0]![0] as string);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      kind: "relay.*,auth.sign_in",
+      result: "failed",
+      project: "p1",
+      limit: "100",
+    });
+  });
+
   it("names the organization only on a signed-in request, and only when one is chosen", async () => {
     const headers = (f: ReturnType<typeof stub>) =>
       (f.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
