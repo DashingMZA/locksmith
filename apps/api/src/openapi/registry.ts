@@ -25,7 +25,7 @@ import {
   ProjectParams,
   ProjectRoles,
 } from "../projects/projects.schemas.js";
-import { AuditEventSchema, AuditStatusSchema } from "../audit/audit.schemas.js";
+import { AuditEventQuerySchema, AuditEventSchema, AuditStatusSchema } from "../audit/audit.schemas.js";
 import {
   NewWorkloadIdentity,
   WorkloadIdentityParams,
@@ -505,7 +505,7 @@ export const auditRoutes: RouteDef[] = [
   defineRoute({
     method: "GET",
     path: "/v1/audit/events",
-    query: PageQuerySchema,
+    query: AuditEventQuerySchema,
     responses: { 200: Paged(AuditEventSchema), ...E(400, 401, 403, 404, 503) },
   }),
   defineRoute({

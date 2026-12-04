@@ -5062,6 +5062,96 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Event codes, comma-separated. `relay.*` matches every code that starts with `relay.`.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Actors, comma-separated: `agent:<id>`, `user:<id>` or `service:<code>`.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Kinds of actor, comma-separated: `agent`, `user` or `service`.",
+            "in": "query",
+            "name": "actor_type",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Targets, comma-separated: `secret:<id>`, `agent:<id>`, `grant:<id>`, ...",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Results, comma-separated: `ok`, `pending`, or `failed` (any other outcome).",
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project ids, comma-separated: only events about their secrets (the secret is the target or is\nnamed in the attributes).",
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment ids, comma-separated: only events about their secrets, like `project`.",
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "RFC 3339; events at or after it.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "RFC 3339; events before it.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Text to find, case-insensitive, in the code, actor, target or attributes, or in the name of the\nagent or secret, or the email of the member, that the event is about. At most 100 characters.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

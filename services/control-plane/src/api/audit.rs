@@ -58,7 +58,7 @@ pub struct AuditEventPage {
     pub next: Option<String>,
 }
 
-#[derive(Debug, Deserialize, IntoParams)]
+#[derive(Debug, Default, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 pub struct AuditEventParams {
@@ -66,7 +66,172 @@ pub struct AuditEventParams {
     limit: Option<u32>,
     /// Opaque cursor: the `next` value of the previous page.
     cursor: Option<String>,
+    /// Event codes, comma-separated. `relay.*` matches every code that starts with `relay.`.
+    kind: Option<String>,
+    /// Actors, comma-separated: `agent:<id>`, `user:<id>` or `service:<code>`.
+    actor: Option<String>,
+    /// Kinds of actor, comma-separated: `agent`, `user` or `service`.
+    actor_type: Option<String>,
+    /// Targets, comma-separated: `secret:<id>`, `agent:<id>`, `grant:<id>`, ...
+    target: Option<String>,
+    /// Results, comma-separated: `ok`, `pending`, or `failed` (any other outcome).
+    result: Option<String>,
+    /// Project ids, comma-separated: only events about their secrets (the secret is the target or is
+    /// named in the attributes).
+    project: Option<String>,
+    /// Environment ids, comma-separated: only events about their secrets, like `project`.
+    environment: Option<String>,
+    /// RFC 3339; events at or after it.
+    from: Option<String>,
+    /// RFC 3339; events before it.
+    to: Option<String>,
+    /// Text to find, case-insensitive, in the code, actor, target or attributes, or in the name of the
+    /// agent or secret, or the email of the member, that the event is about. At most 100 characters.
+    q: Option<String>,
 }
+
+/// Most values one list filter takes.
+const MAX_FILTER_VALUES: usize = 50;
+/// Longest search text.
+const MAX_Q: usize = 100;
+
+/// The filters of a list query, checked. Empty lists filter nothing.
+#[derive(Debug, Default, PartialEq)]
+struct Filters {
+    kinds: Vec<String>,
+    kind_prefixes: Vec<String>,
+    actors: Vec<String>,
+    actor_types: Vec<String>,
+    targets: Vec<String>,
+    results: Vec<String>,
+    projects: Vec<Uuid>,
+    environments: Vec<Uuid>,
+    from: Option<OffsetDateTime>,
+    to: Option<OffsetDateTime>,
+    q: Option<String>,
+}
+
+/// A ledger code: `relay.attempt`, `ok`, `agent` (the shape the ledger's CHECK allows).
+fn is_code(v: &str) -> bool {
+    let mut c = v.chars();
+    c.next().is_some_and(|f| f.is_ascii_lowercase())
+        && v.len() <= 64
+        && c.all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || x == '_' || x == '.')
+}
+
+/// A ledger reference: `agent:<id>`, `service:<code>` (the shape the ledger's CHECK allows).
+fn is_ref(v: &str) -> bool {
+    v.split_once(':').is_some_and(|(t, id)| {
+        !t.is_empty()
+            && t.chars().all(|x| x.is_ascii_lowercase())
+            && (1..=64).contains(&id.len())
+            && id.chars().all(|x| {
+                x.is_ascii_lowercase() || x.is_ascii_digit() || matches!(x, '_' | '.' | '-')
+            })
+    })
+}
+
+/// A comma-separated list whose values all pass `ok`; a bad value names only the field.
+fn list(
+    field: &str,
+    raw: Option<&str>,
+    ok: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, ApiError> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let vals: Vec<String> = raw.split(',').map(str::to_owned).collect();
+    if vals.len() > MAX_FILTER_VALUES || vals.iter().any(|v| !ok(v)) {
+        return Err(ApiError::validation(format!("`{field}` is not valid")));
+    }
+    Ok(vals)
+}
+
+fn uuids(field: &str, raw: Option<&str>) -> Result<Vec<Uuid>, ApiError> {
+    list(field, raw, |v| Uuid::parse_str(v).is_ok()).map(|vals| {
+        vals.iter()
+            .filter_map(|v| Uuid::parse_str(v).ok())
+            .collect()
+    })
+}
+
+fn instant(field: &str, raw: Option<&str>) -> Result<Option<OffsetDateTime>, ApiError> {
+    raw.map(|v| {
+        OffsetDateTime::parse(v, &time::format_description::well_known::Rfc3339)
+            .map_err(|_| ApiError::validation(format!("`{field}` is not an RFC 3339 time")))
+    })
+    .transpose()
+}
+
+impl AuditEventParams {
+    fn filters(&self) -> Result<Filters, ApiError> {
+        let mut kinds = Vec::new();
+        let mut kind_prefixes = Vec::new();
+        for k in list("kind", self.kind.as_deref(), |v| {
+            is_code(v.strip_suffix(".*").unwrap_or(v))
+        })? {
+            match k.strip_suffix('*') {
+                Some(prefix) => kind_prefixes.push(prefix.to_owned()),
+                None => kinds.push(k),
+            }
+        }
+        let q = match self.q.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(q) if q.chars().count() > MAX_Q => {
+                return Err(ApiError::validation(format!(
+                    "`q` is longer than {MAX_Q} characters"
+                )));
+            }
+            Some(q) => Some(q.to_lowercase()),
+        };
+        Ok(Filters {
+            kinds,
+            kind_prefixes,
+            actors: list("actor", self.actor.as_deref(), is_ref)?,
+            actor_types: list("actor_type", self.actor_type.as_deref(), |v| {
+                matches!(v, "agent" | "user" | "service")
+            })?,
+            targets: list("target", self.target.as_deref(), is_ref)?,
+            results: list("result", self.result.as_deref(), |v| {
+                matches!(v, "ok" | "pending" | "failed")
+            })?,
+            projects: uuids("project", self.project.as_deref())?,
+            environments: uuids("environment", self.environment.as_deref())?,
+            from: instant("from", self.from.as_deref())?,
+            to: instant("to", self.to.as_deref())?,
+            q,
+        })
+    }
+}
+
+/// The list query. Every filter is a bound parameter; an empty list or `NULL` filters nothing.
+/// Project and environment match an event whose target is one of their secrets, or whose
+/// attributes name one (a grant's `secret_id`). A secret deleted since is no longer matched.
+const LIST_SQL: &str = "\
+    SELECT seq, id, at, kind, actor, target, outcome, attrs::text AS attrs, prev_hash, hash \
+    FROM audit_events e \
+    WHERE ($1::bigint IS NULL OR seq < $1) \
+      AND ((cardinality($3::text[]) = 0 AND cardinality($4::text[]) = 0) \
+           OR kind = ANY($3) OR EXISTS (SELECT 1 FROM unnest($4::text[]) p WHERE starts_with(kind, p))) \
+      AND (cardinality($5::text[]) = 0 OR actor = ANY($5)) \
+      AND (cardinality($6::text[]) = 0 OR split_part(actor, ':', 1) = ANY($6)) \
+      AND (cardinality($7::text[]) = 0 OR target = ANY($7)) \
+      AND (cardinality($8::text[]) = 0 OR \
+           (CASE outcome WHEN 'ok' THEN 'ok' WHEN 'pending' THEN 'pending' ELSE 'failed' END) = ANY($8)) \
+      AND (cardinality($9::uuid[]) = 0 OR EXISTS (SELECT 1 FROM secrets s WHERE s.project_id = ANY($9) \
+           AND (e.target = 'secret:' || s.id OR strpos(e.attrs::text, s.id::text) > 0))) \
+      AND (cardinality($10::uuid[]) = 0 OR EXISTS (SELECT 1 FROM secrets s WHERE s.environment_id = ANY($10) \
+           AND (e.target = 'secret:' || s.id OR strpos(e.attrs::text, s.id::text) > 0))) \
+      AND ($11::timestamptz IS NULL OR at >= $11) \
+      AND ($12::timestamptz IS NULL OR at < $12) \
+      AND ($13::text IS NULL \
+           OR strpos(lower(kind || ' ' || actor || ' ' || coalesce(target, '') || ' ' || attrs::text), $13) > 0 \
+           OR actor IN (SELECT 'agent:' || a.id FROM agents a WHERE strpos(lower(a.name), $13) > 0) \
+           OR target IN (SELECT 'agent:' || a.id FROM agents a WHERE strpos(lower(a.name), $13) > 0) \
+           OR target IN (SELECT 'secret:' || s.id FROM secrets s WHERE strpos(lower(s.name), $13) > 0) \
+           OR actor IN (SELECT 'user:' || u.id FROM memberships m JOIN users u ON u.id = m.user_id \
+                        WHERE strpos(lower(u.email), $13) > 0)) \
+    ORDER BY seq DESC LIMIT $2";
 
 /// The cursor is the last `seq` returned, so paging stays stable while new events are appended.
 fn encode_cursor(seq: i64) -> String {
@@ -125,19 +290,27 @@ pub async fn list_events(
         .as_deref()
         .map(|c| decode_cursor(c).ok_or_else(|| ApiError::validation("`cursor` is not valid")))
         .transpose()?;
+    let f = params.filters()?;
     let mut rows = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                let rows = sql::query(
-                    "SELECT seq, id, at, kind, actor, target, outcome, attrs::text AS attrs, prev_hash, hash \
-                     FROM audit_events WHERE ($1::bigint IS NULL OR seq < $1) \
-                     ORDER BY seq DESC LIMIT $2",
-                )
-                .bind(before)
-                .bind(i64::from(limit) + 1)
-                .fetch_all(c)
-                .await?;
+                let rows = sql::query(LIST_SQL)
+                    .bind(before)
+                    .bind(i64::from(limit) + 1)
+                    .bind(f.kinds)
+                    .bind(f.kind_prefixes)
+                    .bind(f.actors)
+                    .bind(f.actor_types)
+                    .bind(f.targets)
+                    .bind(f.results)
+                    .bind(f.projects)
+                    .bind(f.environments)
+                    .bind(f.from)
+                    .bind(f.to)
+                    .bind(f.q)
+                    .fetch_all(c)
+                    .await?;
                 all(&rows, event_from_row)
             })
         })
@@ -275,4 +448,71 @@ pub async fn status(
         })
         .await?;
     Ok(Json(status))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params(f: impl FnOnce(&mut AuditEventParams)) -> AuditEventParams {
+        let mut p = AuditEventParams::default();
+        f(&mut p);
+        p
+    }
+
+    #[test]
+    fn no_filters_filter_nothing() {
+        assert_eq!(
+            AuditEventParams::default().filters().unwrap(),
+            Filters::default()
+        );
+    }
+
+    #[test]
+    fn kinds_split_into_codes_and_prefixes() {
+        let f = params(|p| p.kind = Some("relay.*,agent.created,mcp.*".into()))
+            .filters()
+            .unwrap();
+        assert_eq!(f.kinds, ["agent.created"]);
+        assert_eq!(f.kind_prefixes, ["relay.", "mcp."]);
+    }
+
+    #[test]
+    fn lists_and_values_are_checked() {
+        for bad in [
+            params(|p| p.kind = Some("Relay".into())),
+            params(|p| p.kind = Some("relay*".into())),
+            params(|p| p.kind = Some("relay.,".into())),
+            params(|p| p.actor = Some("agent".into())),
+            params(|p| p.actor = Some("agent:x y".into())),
+            params(|p| p.target = Some("secret:".into())),
+            params(|p| p.actor_type = Some("robot".into())),
+            params(|p| p.result = Some("denied".into())),
+            params(|p| p.from = Some("yesterday".into())),
+            params(|p| p.project = Some("not-a-uuid".into())),
+            params(|p| p.q = Some("x".repeat(101))),
+            params(|p| p.actor = Some(vec!["user:a"; 51].join(","))),
+        ] {
+            assert!(bad.filters().is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn search_is_trimmed_and_lowercased_and_times_parse() {
+        let f = params(|p| {
+            p.q = Some("  Stripe ".into());
+            p.from = Some("2026-12-01T00:00:00Z".into());
+            p.result = Some("failed,ok".into());
+            p.actor_type = Some("user".into());
+        })
+        .filters()
+        .unwrap();
+        assert_eq!(f.q.as_deref(), Some("stripe"));
+        assert_eq!(f.from.unwrap().unix_timestamp(), 1_796_083_200);
+        assert_eq!(f.results, ["failed", "ok"]);
+        assert_eq!(
+            params(|p| p.q = Some("  ".into())).filters().unwrap().q,
+            None
+        );
+    }
 }

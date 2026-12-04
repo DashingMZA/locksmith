@@ -6586,6 +6586,32 @@ export interface operations {
                 limit?: number;
                 /** @description Opaque cursor: the `next` value of the previous page. */
                 cursor?: string;
+                /** @description Event codes, comma-separated. `relay.*` matches every code that starts with `relay.`. */
+                kind?: string;
+                /** @description Actors, comma-separated: `agent:<id>`, `user:<id>` or `service:<code>`. */
+                actor?: string;
+                /** @description Kinds of actor, comma-separated: `agent`, `user` or `service`. */
+                actor_type?: string;
+                /** @description Targets, comma-separated: `secret:<id>`, `agent:<id>`, `grant:<id>`, ... */
+                target?: string;
+                /** @description Results, comma-separated: `ok`, `pending`, or `failed` (any other outcome). */
+                result?: string;
+                /**
+                 * @description Project ids, comma-separated: only events about their secrets (the secret is the target or is
+                 *     named in the attributes).
+                 */
+                project?: string;
+                /** @description Environment ids, comma-separated: only events about their secrets, like `project`. */
+                environment?: string;
+                /** @description RFC 3339; events at or after it. */
+                from?: string;
+                /** @description RFC 3339; events before it. */
+                to?: string;
+                /**
+                 * @description Text to find, case-insensitive, in the code, actor, target or attributes, or in the name of the
+                 *     agent or secret, or the email of the member, that the event is about. At most 100 characters.
+                 */
+                q?: string;
             };
             header?: never;
             path?: never;

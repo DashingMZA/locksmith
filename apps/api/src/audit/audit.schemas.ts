@@ -1,5 +1,34 @@
 import { z } from "zod";
 
+/** Query of `GET /v1/audit/events` (Rust `AuditEventParams`): a page plus filters that combine with AND. */
+export const AuditEventQuerySchema = z.object({
+  limit: z.number().int().min(0).optional().describe("Page size, 1 to 100 (default 50)."),
+  cursor: z.string().optional().describe("Opaque cursor: the `next` value of the previous page."),
+  kind: z
+    .string()
+    .optional()
+    .describe("Event codes, comma-separated. `relay.*` matches every code that starts with `relay.`."),
+  actor: z.string().optional().describe("Actors, comma-separated: `agent:<id>`, `user:<id>` or `service:<code>`."),
+  actor_type: z.string().optional().describe("Kinds of actor, comma-separated: `agent`, `user` or `service`."),
+  target: z.string().optional().describe("Targets, comma-separated: `secret:<id>`, `agent:<id>`, `grant:<id>`, ..."),
+  result: z.string().optional().describe("Results, comma-separated: `ok`, `pending`, or `failed` (any other outcome)."),
+  project: z
+    .string()
+    .optional()
+    .describe(
+      "Project ids, comma-separated: only events about their secrets (the target, or named in the attributes).",
+    ),
+  environment: z.string().optional().describe("Environment ids, comma-separated: only events about their secrets."),
+  from: z.string().optional().describe("RFC 3339; events at or after it."),
+  to: z.string().optional().describe("RFC 3339; events before it."),
+  q: z
+    .string()
+    .optional()
+    .describe(
+      "Text to find, case-insensitive, in the code, actor, target or attributes, or the name of the agent or secret, or the member's email. At most 100 characters.",
+    ),
+});
+
 /** Response schemas of the audit reads, for the OpenAPI registry (Rust `api/audit.rs`). */
 export const AuditEventSchema = z.object({
   seq: z.number().int(),

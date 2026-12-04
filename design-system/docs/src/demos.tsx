@@ -266,6 +266,7 @@ function ListDemo() {
         filters={[
           { key: "env", label: "Environment", options: ["production", "staging", "development"] },
           { key: "state", label: "State", options: ["Live", "Paused", "Revoked"] },
+          { key: "when", label: "When", options: ["Last hour", "Last 24 hours", "Last 7 days"], single: true },
         ]}
         onChange={setFilters}
       >

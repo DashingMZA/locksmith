@@ -100,15 +100,19 @@ export interface Session {
   userAgent?: string | null;
   lastSeen?: number;
 }
-type Outcome = "ok" | "denied" | "redaction_failed";
+type Outcome = "ok" | "pending" | "denied" | "redaction_failed";
 export interface Event {
   seq: number;
   at: number;
+  /** The event's code (`relay.attempt`) from the control plane, or words on sample data. */
   label: string;
+  /** A ledger reference (`secret:<id>`) from the control plane, or words on sample data. */
   target: string;
   actor: string;
   outcome: Outcome;
   digest: string;
+  /** The upstream host a gateway event names, when it names one. */
+  host?: string;
 }
 
 /** A project that has just been created: a copy of the workspace's default environments. */

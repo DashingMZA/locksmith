@@ -11,6 +11,27 @@ export type NewAgentGrant = components["schemas"]["NewAgentGrant"];
 export type AuditEvent = components["schemas"]["AuditEvent"];
 export type AuditEventPage = components["schemas"]["AuditEventPage"];
 export type AuditStatus = components["schemas"]["AuditStatus"];
+/**
+ * Filters of `GET /v1/audit/events`; they combine with AND. List values are joined with commas on the wire. A `kind`
+ * ending in `.*` matches every code under it; `result` `failed` is any outcome other than `ok` and `pending`.
+ */
+export interface AuditFilter {
+  kind?: string[];
+  actor?: string[];
+  actor_type?: ("agent" | "user" | "service")[];
+  target?: string[];
+  result?: ("ok" | "pending" | "failed")[];
+  /** Project ids: events about their secrets. */
+  project?: string[];
+  /** Environment ids: events about their secrets. */
+  environment?: string[];
+  /** RFC 3339: events at or after it. */
+  from?: string;
+  /** RFC 3339: events before it. */
+  to?: string;
+  /** Text in the code, actor, target or attributes, or the agent's or secret's name or member's email. */
+  q?: string;
+}
 export type Org = components["schemas"]["Org"];
 type Items<P extends keyof paths> = paths[P] extends {
   get: { responses: { 200: { content: { "application/json": { items: (infer T)[] } } } } };
@@ -199,7 +220,7 @@ export interface Client {
   createGrant(agentId: string, body: NewAgentGrant): Promise<AgentGrant>;
   revokeGrant(agentId: string, grantId: string): Promise<void>;
   /** One page of audit events, newest first. Pass the previous page's `next` as `cursor`. */
-  listAuditEvents(opts?: { cursor?: string | null; limit?: number }): Promise<AuditEventPage>;
+  listAuditEvents(opts?: { cursor?: string | null; limit?: number; filter?: AuditFilter }): Promise<AuditEventPage>;
   auditStatus(): Promise<AuditStatus>;
   getOrg(id: string): Promise<Org>;
   /** A signed-in person creates a team org and becomes its owner. Works from a client with no org. */
@@ -385,8 +406,14 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
       run(c.POST("/v1/agents/{agent_id}/grants", { params: { path: { agent_id } }, body })),
     revokeGrant: (agent_id, grant_id) =>
       run(c.DELETE("/v1/agents/{agent_id}/grants/{grant_id}", { params: { path: { agent_id, grant_id } } })),
-    listAuditEvents: ({ cursor, limit } = {}) =>
-      run(c.GET("/v1/audit/events", { params: { query: { ...(limit ? { limit } : {}), ...q(cursor ?? null) } } })),
+    listAuditEvents: ({ cursor, limit, filter = {} } = {}) => {
+      const f: Record<string, string> = {};
+      for (const [k, v] of Object.entries(filter))
+        if (Array.isArray(v) ? v.length : v) f[k] = Array.isArray(v) ? v.join(",") : String(v);
+      return run(
+        c.GET("/v1/audit/events", { params: { query: { ...f, ...(limit ? { limit } : {}), ...q(cursor ?? null) } } }),
+      );
+    },
     auditStatus: () => run(c.GET("/v1/audit/status")),
     getOrg: (org_id) => run(c.GET("/v1/orgs/{org_id}", { params: { path: { org_id } } })),
     createOrg: (name) => run(c.POST("/v1/orgs", { body: { name } })),
