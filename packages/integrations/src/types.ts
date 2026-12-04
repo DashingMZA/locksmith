@@ -14,6 +14,9 @@ export type Server =
       auth: "oauth" | "token";
       /** The environment variable that holds the token. Snippets name it and never hold a token themselves. */
       tokenEnv: string;
+      /** A Claude plugin with this address built in, when the deployment publishes one: the marketplace to add
+       * (`owner/repo`) and the plugin to install (`name@marketplace`). */
+      claudePlugin?: { marketplace: string; plugin: string };
     }
   | {
       transport: "stdio";

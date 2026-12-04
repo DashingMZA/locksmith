@@ -11,12 +11,30 @@ Connects Claude Code (and any Claude surface that installs Claude plugins) to a 
 
 ## Install (Claude Code)
 
-```
-/plugin marketplace add locksmith-hq/locksmith
-/plugin install locksmith-gateway@locksmith
+Nobody types a gateway address. This folder has no manifest of its own: each Locksmith deployment publishes a marketplace entry that names the plugin and builds in its own gateway address, the release-channel pattern from the Claude Code docs (one marketplace per audience, each entry pointing at the same plugin files).
+
+| Channel | Marketplace | Install |
+|---|---|---|
+| Locksmith Cloud (production) | this repo, once production is live | `/plugin marketplace add locksmith-hq/locksmith`, then `/plugin install locksmith-gateway@locksmith` |
+| A test environment | its own marketplace, usually in a private repo, so only the team sees it | `/plugin marketplace add <owner>/<repo>`, then `/plugin install <name>@<marketplace>` |
+| Self-hosted | your own marketplace | as above |
+
+The entry, with the deployment's gateway in `url`:
+
+```json
+{
+  "name": "locksmith-gateway",
+  "description": "Locksmith for Claude: sign in through the Locksmith console, then use APIs and your company's MCP servers without holding a credential.",
+  "version": "0.0.1-alpha.5",
+  "author": { "name": "Locksmith" },
+  "source": { "source": "git-subdir", "url": "locksmith-hq/locksmith", "path": "integrations/claude-gateway", "ref": "main" },
+  "mcpServers": { "locksmith": { "type": "http", "url": "https://gateway.example.com/mcp" } }
+}
 ```
 
-Claude Code asks for the gateway URL (from the console, Agent Gateway page). Then run `/mcp`, choose `locksmith`, and pick Authenticate. The console opens in your browser: sign in, choose the workspace, click Allow.
+Because the folder has no `plugin.json`, the entry is the manifest: its `mcpServers` applies, and the skills and hooks here load from their default folders. Do not add a `plugin.json` or `.mcp.json` here, or the entry's address is ignored. The console's Connect page shows the install lines when the deployment sets them, and otherwise a `claude mcp add` command with its own address.
+
+After installing, run `/mcp`, choose `locksmith`, and pick Authenticate. The console opens in your browser: sign in, choose the workspace, click Allow.
 
 What the agent gets: a new agent named after the app (for example "Claude Code"), granted the secrets the signing-in person can use themselves (projects where their role is developer or admin). Remove access by deleting the agent, or stop it at once from Agent sessions.
 

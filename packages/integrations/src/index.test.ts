@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { parse as parseToml } from "smol-toml";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -100,5 +100,26 @@ describe("deeplinks", () => {
       url: URL_,
     });
     expect(render(vscode, SERVERS.token!).some((r) => r.kind === "deeplink")).toBe(false);
+  });
+});
+
+describe("Claude plugin", () => {
+  const claudeCode = INTEGRATIONS.find((i) => i.id === "claude-code")!;
+  it("is offered only where the deployment publishes one, so nobody is asked for an address", () => {
+    expect(render(claudeCode, SERVERS.oauth!).some((r) => r.label === "Locksmith plugin")).toBe(false);
+    const withPlugin: Server = {
+      ...SERVERS.oauth!,
+      claudePlugin: { marketplace: "acme/plugins", plugin: "locksmith-gateway@acme" },
+    } as Server;
+    const [first] = render(claudeCode, withPlugin);
+    expect(first?.label).toBe("Locksmith plugin");
+    expect(first?.text).toBe("/plugin marketplace add acme/plugins\n/plugin install locksmith-gateway@acme");
+  });
+
+  it("has no manifest of its own, so each marketplace entry's built-in address applies", () => {
+    const dir = new URL("../../../integrations/claude-gateway/", import.meta.url);
+    expect(existsSync(new URL("skills/locksmith-gateway/SKILL.md", dir))).toBe(true);
+    expect(existsSync(new URL(".claude-plugin/plugin.json", dir))).toBe(false);
+    expect(existsSync(new URL(".mcp.json", dir))).toBe(false);
   });
 });
