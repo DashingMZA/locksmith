@@ -1,0 +1,98 @@
+import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { parse as parseToml } from "smol-toml";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+import { INTEGRATIONS, render, type Server } from "./index";
+
+const URL_ = "https://gateway.example.test/mcp";
+const ENV = "LOCKSMITH_MCP_TOKEN";
+const SERVERS: Record<string, Server> = {
+  oauth: { transport: "http", name: "locksmith", url: URL_, auth: "oauth", tokenEnv: ENV },
+  token: { transport: "http", name: "locksmith", url: URL_, auth: "token", tokenEnv: ENV },
+  stdio: { transport: "stdio", name: "locksmith", command: "smith", args: ["mcp"] },
+};
+
+const python = (() => {
+  try {
+    execFileSync("python3", ["--version"]);
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+describe("catalog", () => {
+  it("has one file per entry and unique ids", () => {
+    const files = readdirSync(new URL("./catalog", import.meta.url))
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => f.slice(0, -3))
+      .sort();
+    const ids = INTEGRATIONS.map((i) => i.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect([...ids].sort()).toEqual(files);
+  });
+
+  for (const i of INTEGRATIONS) {
+    describe(i.id, () => {
+      it("connects in at least one way, and IDEs and apps sign in through the browser", () => {
+        const any = Object.values(SERVERS).some((s) => render(i, s).length > 0);
+        expect(any).toBe(true);
+        if (i.kind !== "framework") expect(render(i, SERVERS.oauth!).length).toBeGreaterThan(0);
+        expect(i.docs).toMatch(/^https:\/\//);
+      });
+
+      for (const [shape, server] of Object.entries(SERVERS)) {
+        it(`renders valid output for ${shape}`, () => {
+          for (const r of render(i, server)) {
+            const all = `${r.text ?? ""}${r.href ?? ""}`;
+            // A browser sign-in never asks for a token; a token is only ever named by its variable.
+            if (shape === "oauth") expect(all).not.toMatch(/Bearer|LOCKSMITH_MCP_TOKEN|locksmith-token/);
+            if (shape === "token" && r.kind !== "steps" && r.kind !== "deeplink")
+              expect(all).toMatch(/LOCKSMITH_MCP_TOKEN|input:locksmith-token/);
+            if (server.transport === "http" && r.kind !== "cli" && r.kind !== "deeplink")
+              expect(decodeURIComponent(all)).toContain(URL_);
+            if (r.kind === "config") {
+              const v = r.language === "json" ? JSON.parse(r.text!) : parseToml(r.text!);
+              expect(JSON.stringify(v)).toContain('"locksmith"');
+            }
+            if (r.kind === "deeplink") expect(r.href).toMatch(/^[a-z]+:/);
+            if (r.kind === "code" && r.language === "typescript") {
+              const out = ts.transpileModule(r.text!, {
+                reportDiagnostics: true,
+                compilerOptions: { module: 99, target: 99 },
+              });
+              expect(out.diagnostics ?? []).toEqual([]);
+            }
+            if (r.kind === "code" && r.language === "python" && python) {
+              execFileSync("python3", ["-c", "import ast,sys; ast.parse(sys.stdin.read())"], { input: r.text! });
+            }
+          }
+        });
+      }
+    });
+  }
+});
+
+describe("deeplinks", () => {
+  it("Cursor's carries the same server its config file does", () => {
+    const cursor = INTEGRATIONS.find((i) => i.id === "cursor")!;
+    for (const s of Object.values(SERVERS)) {
+      const [link, file] = render(cursor, s);
+      const config = new URL(link!.href!).searchParams.get("config")!;
+      const fromLink = JSON.parse(Buffer.from(config, "base64").toString("utf8"));
+      expect(fromLink).toEqual(JSON.parse(file!.text!).mcpServers.locksmith);
+    }
+  });
+
+  it("VS Code's decodes to the server, and is not offered with a token", () => {
+    const vscode = INTEGRATIONS.find((i) => i.id === "vscode")!;
+    const [link] = render(vscode, SERVERS.oauth!);
+    expect(JSON.parse(decodeURIComponent(link!.href!.slice("vscode:mcp/install?".length)))).toEqual({
+      name: "locksmith",
+      type: "http",
+      url: URL_,
+    });
+    expect(render(vscode, SERVERS.token!).some((r) => r.kind === "deeplink")).toBe(false);
+  });
+});

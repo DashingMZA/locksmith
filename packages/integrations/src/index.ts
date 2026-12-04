@@ -1,0 +1,38 @@
+// The integrations catalog (c1-connect-agent): how each IDE, app and agent framework connects to Locksmith over MCP.
+// Every client talks to the same standard server (OAuth sign-in, or a bearer token for headless code), so adding a
+// client is one file under `catalog/` and one line below. The shared test renders every entry for every server shape.
+import { antigravity } from "./catalog/antigravity";
+import { claudeApp } from "./catalog/claude-app";
+import { claudeCode } from "./catalog/claude-code";
+import { codex } from "./catalog/codex";
+import { cursor } from "./catalog/cursor";
+import { geminiCli } from "./catalog/gemini-cli";
+import { googleAdk } from "./catalog/google-adk";
+import { langchain } from "./catalog/langchain";
+import { mastra } from "./catalog/mastra";
+import { openaiAgents } from "./catalog/openai-agents";
+import { other } from "./catalog/other";
+import { vercelAi } from "./catalog/vercel-ai";
+import { vscode } from "./catalog/vscode";
+import { windsurf } from "./catalog/windsurf";
+import type { Integration } from "./types";
+
+export const INTEGRATIONS: Integration[] = [
+  claudeCode,
+  claudeApp,
+  codex,
+  cursor,
+  vscode,
+  geminiCli,
+  antigravity,
+  windsurf,
+  mastra,
+  vercelAi,
+  openaiAgents,
+  langchain,
+  googleAdk,
+  other,
+];
+
+export { render } from "./render";
+export type { Integration, Rendered, Server } from "./types";
