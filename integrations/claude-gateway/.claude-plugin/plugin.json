@@ -1,0 +1,6 @@
+{
+  "name": "locksmith-gateway",
+  "version": "0.0.1-alpha.5",
+  "description": "Locksmith for Claude, connected to a Locksmith gateway: sign in through the Locksmith console once, then call APIs and your company's MCP servers with credentials Claude never sees. No local install.",
+  "author": { "name": "Locksmith" }
+}
