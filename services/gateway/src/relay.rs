@@ -604,6 +604,54 @@ pub(crate) async fn handle_as(
     handle_scoped(relay, agent, None, request_id, body).await
 }
 
+/// A request without `version` relays the secret's newest one, read from the agent's own grant
+/// (the cached set first, then fresh, so a version saved since is found). A secret the agent
+/// holds no grant for is left as it is and refused by the relay's own check.
+async fn with_newest_version(
+    relay: &Relay,
+    agent: &crate::auth::AgentIdentity,
+    body: Bytes,
+) -> Bytes {
+    let Ok(serde_json::Value::Object(mut args)) =
+        serde_json::from_slice::<serde_json::Value>(&body)
+    else {
+        return body;
+    };
+    if !args.get("version").is_none_or(serde_json::Value::is_null) {
+        return body;
+    }
+    let Some(id) = args
+        .get("secret_id")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+    else {
+        return body;
+    };
+    let newest = |grants: Vec<crate::grants::Grant>| {
+        grants
+            .iter()
+            .find(|g| g.secret_id == id)
+            .and_then(|g| g.current_version)
+    };
+    let mut v = relay
+        .grants
+        .grants(agent.agent_id)
+        .await
+        .ok()
+        .and_then(newest);
+    if v.is_none() {
+        v = relay
+            .grants
+            .grants_uncached(agent.agent_id)
+            .await
+            .ok()
+            .and_then(newest);
+    }
+    let Some(v) = v else { return body };
+    args.insert("version".to_owned(), serde_json::json!(v));
+    serde_json::to_vec(&serde_json::Value::Object(args)).map_or(body, Bytes::from)
+}
+
 /// A short-lived credential's restriction: the one secret it may relay.
 #[derive(Clone, Copy)]
 struct Only {
@@ -618,6 +666,7 @@ async fn handle_scoped(
     request_id: String,
     body: Bytes,
 ) -> Response {
+    let body = with_newest_version(&relay, &agent, body).await;
     let req = match parse(&body, relay.options.max_request_body) {
         Ok(req) => req,
         Err(reason) => {

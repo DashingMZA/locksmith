@@ -4,6 +4,14 @@
       "ActiveGrant": {
         "description": "One unexpired grant, as the gateway needs it. Ids, a name and a mode: never a value.",
         "properties": {
+          "current_version": {
+            "description": "The secret's newest version, so an agent can relay without naming one; `null` when the\nsecret has no version yet.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "expires_at": {
             "description": "`null` when the grant does not expire. The gateway must still refuse it at or after this\ntime, even while cached.",
             "format": "date-time",

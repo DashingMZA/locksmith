@@ -714,6 +714,7 @@ async fn grants_lifecycle_and_internal_lookup() {
     assert_eq!(
         keys(&items[0]),
         [
+            "current_version",
             "expires_at",
             "grant_id",
             "mode",
@@ -725,6 +726,8 @@ async fn grants_lifecycle_and_internal_lookup() {
     assert_eq!(items[0]["grant_id"], grant.to_string());
     assert_eq!(items[0]["secret_id"], f.a.secret.to_string());
     assert_eq!(items[0]["mode"], "relay");
+    // No version saved yet: the gateway is told so, and an agent must save one first.
+    assert!(items[0]["current_version"].is_null(), "{}", r.raw);
     // The console list still shows the expired grant.
     let listed = call(&f.app, "GET", &grants_uri, Some(f.a.org), None).await;
     assert_eq!(listed.body["items"].as_array().unwrap().len(), 2);

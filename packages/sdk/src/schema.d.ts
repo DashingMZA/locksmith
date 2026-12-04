@@ -3594,6 +3594,12 @@ export interface components {
         /** @description One unexpired grant, as the gateway needs it. Ids, a name and a mode: never a value. */
         ActiveGrant: {
             /**
+             * Format: int32
+             * @description The secret's newest version, so an agent can relay without naming one; `null` when the
+             *     secret has no version yet.
+             */
+            current_version?: number | null;
+            /**
              * Format: date-time
              * @description `null` when the grant does not expire. The gateway must still refuse it at or after this
              *     time, even while cached.
