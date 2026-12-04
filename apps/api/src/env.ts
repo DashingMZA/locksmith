@@ -42,6 +42,9 @@ const envSchema = z
       )
       .optional(),
     JOBS_DATABASE_URL: z.string().min(1).optional(),
+    // Schema migrations at start (Rust `LOCKSMITH_MIGRATE_ON_START`): unset, "" or "1" on; "0" off, for a deployment
+    // that migrates once before it starts a new version (pg-boss then only checks its schema version).
+    LOCKSMITH_MIGRATE_ON_START: z.enum(["", "0", "1"]).optional(),
     // Dev header auth (Rust `LOCKSMITH_DEV_AUTH`): "1" on, unset, "" or "0" off, anything else invalid.
     LOCKSMITH_DEV_AUTH: z.enum(["", "0", "1"]).optional(),
     LOCKSMITH_ALLOW_DEV_AUTH: z.enum(["", "0", "1"]).optional(),

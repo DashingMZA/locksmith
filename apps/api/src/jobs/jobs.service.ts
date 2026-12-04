@@ -9,9 +9,16 @@ export const HEARTBEAT_QUEUE = "system.heartbeat";
 /** Every five minutes. */
 export const HEARTBEAT_CRON = "*/5 * * * *";
 
-export function createBoss(connectionString: string): PgBoss {
+/** The schema pg-boss owns. A deploy-time migration names the same one (`pg-boss migrate --schema pgboss`). */
+const JOBS_SCHEMA = "pgboss";
+
+/**
+ * `migrate: false` (from `LOCKSMITH_MIGRATE_ON_START=0`) makes start only check that the schema is at this
+ * version, never create or change it: the deployment ran `pg-boss migrate` before this version started.
+ */
+export function createBoss(connectionString: string, { migrate = true }: { migrate?: boolean } = {}): PgBoss {
   if (!connectionString) throw new Error("jobs database url is empty");
-  return new PgBoss({ connectionString, schema: "pgboss" });
+  return new PgBoss({ connectionString, schema: JOBS_SCHEMA, migrate });
 }
 
 /**

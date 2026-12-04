@@ -1,4 +1,5 @@
-//! Schema migrations, run at startup through the owner pool (design decision 4, A0-4).
+//! Schema migrations, run through the owner pool (design decision 4, A0-4): at startup by default,
+//! or only by `locksmith-migrate` at deploy time when `LOCKSMITH_MIGRATE_ON_START=0`.
 //!
 //! The owner pool (`DATABASE_OWNER_URL`) exists only for the duration of [`run`] and is closed
 //! before it returns; the request path never sees it. Migrations are embedded in the binary.

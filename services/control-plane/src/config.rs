@@ -17,6 +17,11 @@ use crate::issuer_admin::IssuerAdminConfig;
 
 pub const ENV_DATABASE_URL: &str = "DATABASE_URL";
 pub const ENV_DATABASE_OWNER_URL: &str = "DATABASE_OWNER_URL";
+/// `1` (the default) applies pending schema migrations at start, through `DATABASE_OWNER_URL`.
+/// `0` does no migration work at start and needs no owner URL: a deployment then applies them
+/// once with `locksmith-migrate` before it starts the new version (the cloud console does this,
+/// so a database waking from a pause is never migrated).
+pub const ENV_MIGRATE_ON_START: &str = "LOCKSMITH_MIGRATE_ON_START";
 pub const ENV_BIND: &str = "LOCKSMITH_BIND";
 pub const ENV_OTLP_ENDPOINT: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
 pub const ENV_DEV_AUTH: &str = "LOCKSMITH_DEV_AUTH";
@@ -126,7 +131,8 @@ fn check_release_dev_auth(dev_auth: bool, release: bool, allowed: bool) -> Resul
 /// Service configuration. No `Debug`/`Clone`: it holds secret-bearing URLs.
 pub struct Config {
     pub database_url: SecretString,
-    pub database_owner_url: SecretString,
+    /// The owner role's URL, for migrations at start. `None` when `LOCKSMITH_MIGRATE_ON_START=0`.
+    pub database_owner_url: Option<SecretString>,
     pub bind: SocketAddr,
     pub otlp_endpoint: Option<String>,
     pub dev_auth: bool,
@@ -202,7 +208,16 @@ impl Config {
             }
         };
         let database_url = required(ENV_DATABASE_URL)?;
-        let database_owner_url = required(ENV_DATABASE_OWNER_URL)?;
+        let migrate_on_start = match get(ENV_MIGRATE_ON_START).as_deref().map(str::trim) {
+            None | Some("") | Some("1") => true,
+            Some("0") => false,
+            Some(_) => return Err(ConfigError::Invalid(ENV_MIGRATE_ON_START)),
+        };
+        let database_owner_url = if migrate_on_start {
+            Some(required(ENV_DATABASE_OWNER_URL)?)
+        } else {
+            None
+        };
 
         let bind = get(ENV_BIND).unwrap_or_else(|| DEFAULT_BIND.to_owned());
         let bind: SocketAddr = bind.parse().map_err(|_| ConfigError::Invalid(ENV_BIND))?;
@@ -545,6 +560,27 @@ mod tests {
         assert_eq!(err, ConfigError::Missing(ENV_DATABASE_OWNER_URL));
         assert!(err.to_string().contains(ENV_DATABASE_OWNER_URL));
         assert!(!err.to_string().contains("hunter"));
+    }
+
+    #[test]
+    fn migrate_on_start_is_the_default_and_0_needs_no_owner_url() {
+        let c = Config::from_lookup(lookup(&DB)).ok().unwrap();
+        assert!(c.database_owner_url.is_some());
+        let app_only = [
+            (ENV_DATABASE_URL, "postgres://u:hunter2@h/db"),
+            (ENV_MIGRATE_ON_START, "0"),
+        ];
+        let c = Config::from_lookup(lookup(&app_only)).ok().unwrap();
+        assert!(c.database_owner_url.is_none());
+        // An owner URL given anyway is not kept: nothing at start may migrate.
+        let c = Config::from_lookup(lookup(&with(&[(ENV_MIGRATE_ON_START, "0")])))
+            .ok()
+            .unwrap();
+        assert!(c.database_owner_url.is_none());
+        let err = Config::from_lookup(lookup(&with(&[(ENV_MIGRATE_ON_START, "no")])))
+            .err()
+            .unwrap();
+        assert_eq!(err, ConfigError::Invalid(ENV_MIGRATE_ON_START));
     }
 
     #[test]

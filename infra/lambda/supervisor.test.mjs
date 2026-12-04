@@ -5,7 +5,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   REQUIRED,
+  REQUIRED_MIGRATE,
   childEnvs,
+  migrateEnvs,
+  migrateOnce,
   forwardHeaders,
   nestMatchers,
   ownerOf,
@@ -102,12 +105,13 @@ test("each server gets only what it reads", () => {
     LOCKSMITH_OIDC_AUDIENCE: "aud",
   });
   assert.equal(e.core.LOCKSMITH_CORE_BIND, "127.0.0.1:8090");
-  assert.equal(e.core.DATABASE_OWNER_URL, undefined);
-  assert.equal(e.nest.DATABASE_OWNER_URL, undefined);
-  assert.equal(
-    e.rust.DATABASE_OWNER_URL,
-    "postgres://locksmith_admin:db-master-password-fixture@db.internal:5432/locksmith?sslmode=verify-full&sslrootcert=/etc/ssl/certs/rds-global-bundle.pem",
-  );
+  // Serving never migrates and never holds the master login.
+  for (const env of Object.values(e)) assert.equal(env.DATABASE_OWNER_URL, undefined);
+  assert.equal(e.rust.LOCKSMITH_MIGRATE_ON_START, "0");
+  assert.equal(e.nest.LOCKSMITH_MIGRATE_ON_START, "0");
+  assert.ok(!REQUIRED.includes("db-master-password"));
+  const withMaster = childEnvs({ ...p, "db-master-password": "master-fixture" }, { DB_HOST: "db" });
+  assert.ok(!JSON.stringify(withMaster).includes("master-fixture"));
   assert.equal(e.nest.LOCKSMITH_CORE_URL, "http://127.0.0.1:8090");
   // No mail queue: the API holds no AWS credentials.
   assert.equal(e.nest.AWS_ACCESS_KEY_ID, undefined);
@@ -196,4 +200,56 @@ test("the API gets the mail queue and the credentials to reach it only when one 
   const o = childEnvs({ "oauth-issuer": "https://gw.example/v1/oauth" }, { DB_HOST: "db.internal" });
   assert.equal(o.nest.LOCKSMITH_OAUTH_ISSUER, "https://gw.example/v1/oauth");
   assert.equal(o.rust.LOCKSMITH_OAUTH_ISSUER, undefined);
+});
+
+const migrateParams = Object.fromEntries(REQUIRED_MIGRATE.map((k) => [k, `${k}-fixture`]));
+
+test("migrate mode: the schema step migrates as the master login, pg-boss as the owner", () => {
+  const e = migrateEnvs(migrateParams, { PATH: "/bin", DB_HOST: "db.internal" });
+  assert.equal(
+    e.rust.DATABASE_OWNER_URL,
+    "postgres://locksmith_admin:db-master-password-fixture@db.internal:5432/locksmith?sslmode=verify-full&sslrootcert=/etc/ssl/certs/rds-global-bundle.pem",
+  );
+  assert.match(
+    e.jobs.PGBOSS_DATABASE_URL,
+    /^postgres:\/\/locksmith_owner:db-owner-password-fixture@db\.internal:5432\//,
+  );
+  assert.equal(e.jobs.PGBOSS_SCHEMA, "pgboss");
+  assert.ok(!JSON.stringify(e.jobs).includes("master-password"));
+  assert.ok(!JSON.stringify(e.rust).includes("owner-password"));
+});
+
+test("migrate mode runs roles, schema, then jobs, and stops at the first failure", async () => {
+  const env = { PATH: "/bin", DB_HOST: "db" };
+  const calls = [];
+  const prepare = async () => calls.push("roles");
+  const exec = (code) => async (cmd, args) => (calls.push(args[0] ? "jobs" : cmd), code(cmd));
+
+  const ok = await migrateOnce(migrateParams, { root: "/app/", prepare, exec: exec(() => 0), env });
+  assert.deepEqual(ok, { ok: true, steps: ["roles", "schema", "jobs"] });
+  assert.deepEqual(calls, ["roles", "/usr/local/bin/locksmith-migrate", "jobs"]);
+
+  calls.length = 0;
+  const failed = await migrateOnce(migrateParams, {
+    root: "/app/",
+    prepare,
+    exec: exec((cmd) => (cmd === "node" ? 0 : 1)),
+    env,
+  });
+  assert.deepEqual(failed, { ok: false, step: "schema", error: "exit code 1" });
+  assert.deepEqual(calls, ["roles", "/usr/local/bin/locksmith-migrate"]);
+
+  const noRoles = await migrateOnce(migrateParams, {
+    root: "/app/",
+    prepare: async () => {
+      throw new Error("connect failed for postgres://locksmith_admin:secret@db");
+    },
+    exec: exec(() => 0),
+    env,
+  });
+  assert.deepEqual(noRoles, { ok: false, step: "roles", error: "could not prepare the database roles" });
+
+  const missing = await migrateOnce({}, { root: "/app/", prepare, exec: exec(() => 0), env });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.step, "parameters");
 });

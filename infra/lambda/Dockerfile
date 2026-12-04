@@ -3,6 +3,7 @@
 # repository root.
 #   docker buildx build --platform linux/arm64 -f infra/lambda/Dockerfile -t locksmith-console-api .
 # Nothing secret is in the image: the supervisor reads its secrets from SSM at start.
+# The same image is the deploy-time migration function with CONSOLE_MODE=migrate (see supervisor.mjs).
 
 # Lambda Web Adapter: turns each invocation into an HTTP request to the supervisor's router.
 ARG LWA_IMAGE=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.1
@@ -16,7 +17,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -s /run/secrets/extra_ca ]; then \
       export SSL_CERT_FILE=/run/secrets/extra_ca CARGO_HTTP_CAINFO=/run/secrets/extra_ca CURL_CA_BUNDLE=/run/secrets/extra_ca; \
     fi; \
-    cargo build --release --locked -p ls-control-plane --bin locksmith-api -p ls-core-service --bin locksmith-core
+    cargo build --release --locked -p ls-control-plane --bin locksmith-api --bin locksmith-migrate -p ls-core-service --bin locksmith-core
 
 FROM node:24.12.0-bookworm-slim AS node
 WORKDIR /app
@@ -31,6 +32,8 @@ COPY --from=lwa /lambda-adapter /opt/extensions/lambda-adapter
 COPY --from=rust /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=rust /src/target/release/locksmith-api /usr/local/bin/locksmith-api
 COPY --from=rust /src/target/release/locksmith-core /usr/local/bin/locksmith-core
+# Run only by the deploy-time migrate mode (CONSOLE_MODE=migrate in supervisor.mjs), never by the serving function.
+COPY --from=rust /src/target/release/locksmith-migrate /usr/local/bin/locksmith-migrate
 WORKDIR /app
 COPY --from=node /app/package.json /app/package.json
 COPY --from=node /app/node_modules /app/node_modules
