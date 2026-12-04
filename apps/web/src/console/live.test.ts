@@ -37,6 +37,34 @@ test("load replaces the sample rows with the control plane's and drops what it c
       { id: "s1", project_id: "p1", environment_id: "e1", name: "DB_URL", description: "", version_count: 3, ...stamp },
     ],
     listAgents: async () => [{ id: "a1", name: "ci", description: "CI runner", ...stamp }],
+    listAgentProfiles: async () => ({
+      network: true,
+      items: [
+        {
+          agent_id: "a1",
+          agent_name: "ci",
+          type: "person",
+          credential: "oauth",
+          person: { user_id: "u1", email: "ada@real.example" },
+          product: "Claude Code",
+          logo: "claude",
+          mcp: {
+            name: "claude-code",
+            title: null,
+            version: "2.1.3",
+            website: null,
+            protocol_version: "2025-06-18",
+            capabilities: ["roots"],
+            at,
+            user_agent: null,
+            ip: null,
+          },
+          registration: null,
+          connected: null,
+          usage: { first_seen_at: at, last_seen_at: in15, calls: 3, last_ip: null, last_user_agent: null },
+        },
+      ],
+    }),
     listGrants: async () => [
       { id: "g1", agent_id: "a1", secret_id: "s1", secret_name: "DB_URL", mode: "relay", created_at: at },
     ],
@@ -93,7 +121,17 @@ test("load replaces the sample rows with the control plane's and drops what it c
     listWorkloadIdentities: async () => [],
     listDefaultEnvironments: async () => [{ name: "prod", production: true }],
     listAgentSessions: async () => [
-      { ...sessionAt, id: "ss1", kind: "http", slug: "s1", state: "live" as const, ended_at: null },
+      {
+        ...sessionAt,
+        id: "ss1",
+        kind: "http",
+        slug: "s1",
+        state: "live" as const,
+        ended_at: null,
+        calls: 3,
+        ip: "203.0.113.7",
+        user_agent: "claude-code/2.1.3",
+      },
       { ...sessionAt, id: "ss2", kind: "mcp", slug: "agent", state: "live" as const, ended_at: null },
       { ...sessionAt, id: "ss3", kind: "http", slug: "s1", state: "expired" as const, ended_at: in15 },
       { ...sessionAt, id: "ss4", kind: "mcp", slug: "agent", state: "revoked" as const, ended_at: at },
@@ -174,6 +212,9 @@ test("load replaces the sample rows with the control plane's and drops what it c
     },
   ]);
   expect(seed.agents.map((a) => a.name)).toEqual(["ci"]);
+  // Its profile names its client, and its last call through the gateway is its last-seen time.
+  expect(seed.agents[0]).toMatchObject({ machine: "Claude Code 2.1.3", lastSeen: 1793491200 + 900 });
+  expect(seed.agents[0]!.profile?.type).toBe("person");
   // An outcome the console does not know is shown as a denial, never as a success.
   expect(seed.events).toMatchObject([
     { seq: 7, label: "relay.denied", outcome: "denied", digest: "abcdef01" },
@@ -192,6 +233,10 @@ test("load replaces the sample rows with the control plane's and drops what it c
       expires: 1793491200 + 900,
       state: "active",
       kind: "http",
+      calls: 3,
+      ip: "203.0.113.7",
+      userAgent: "claude-code/2.1.3",
+      lastSeen: 1793491200,
     },
     expect.objectContaining({ id: "ss2", project: "", env: "", secrets: ["Agent MCP"], kind: "mcp" }),
     expect.objectContaining({ id: "ss3", state: "expired", endedAt: 1793491200 + 900 }),

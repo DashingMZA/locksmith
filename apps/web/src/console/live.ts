@@ -217,6 +217,10 @@ function toSession(s: AgentSession): seed.Session {
     state: s.state === "live" ? "active" : s.state,
     ...(s.ended_at ? { endedAt: secs(s.ended_at) } : {}),
     kind: s.kind,
+    calls: s.calls ?? 0,
+    ip: s.ip ?? null,
+    userAgent: s.user_agent ?? null,
+    lastSeen: secs(s.last_seen_at),
   };
 }
 
@@ -589,6 +593,11 @@ export async function load(
     api.listBindings(),
     api.projectRoles(),
   ]);
+  // Agent profiles are not needed to open the console: an API without them shows agents without the details.
+  const profiles = await Promise.resolve()
+    .then(() => api.listAgentProfiles())
+    .catch(() => ({ items: [], network: false }));
+  const profileOf = new Map(profiles.items.map((p) => [p.agent_id, p]));
   // Gateway bindings (GW-1) are not needed to open the console either: an API without them shows none.
   const gatewayBindings = await Promise.resolve()
     .then(() => api.listGatewayBindings())
@@ -648,14 +657,20 @@ export async function load(
   put(seed.secrets, secrets.flat());
   put(
     seed.agents,
-    agents.map((a) => ({
-      name: a.name,
-      description: a.description,
-      icon: "s_claude" as const,
-      machine: "",
-      enrolled: secs(a.created_at),
-      lastSeen: secs(a.updated_at), // shortcut: the API has no last-seen time; this is the last change to the agent
-    })),
+    agents.map((a) => {
+      const p = profileOf.get(a.id);
+      const seen = p?.usage.last_seen_at;
+      return {
+        name: a.name,
+        description: a.description,
+        icon: "s_claude" as const,
+        machine: p?.product ? [p.product, p.mcp?.version].filter(Boolean).join(" ") : "",
+        enrolled: secs(a.created_at),
+        // Before its first call through the gateway, the last change to the agent.
+        lastSeen: secs(seen ?? a.updated_at),
+        ...(p ? { profile: p } : {}),
+      };
+    }),
   );
   put(seed.events, audit.items.map(toEvent));
   older = audit.next ?? null;
