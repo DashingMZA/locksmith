@@ -107,7 +107,9 @@ export class AgentProfilesService {
 
     const items = rows.map((r): AgentProfile => {
       const person = r.connected_by ?? r.code_by ?? null;
-      const found = clientProduct(r.mcp_client_name, r.oauth_client_name);
+      // An agent connected before profiles existed has no registration on record, but a person's agent is named after
+      // its client ("Claude Code", "Cursor 2"), so its name stands in.
+      const found = clientProduct(r.mcp_client_name, r.oauth_client_name ?? (person ? r.name : null));
       const hasMcp = r.mcp_initialized_at !== null;
       const hasReg = r.oauth_client_name !== null || r.oauth_redirect_uri !== null;
       const hasConnect = r.connected_at !== null;

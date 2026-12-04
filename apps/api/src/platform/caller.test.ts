@@ -49,6 +49,10 @@ describe("client product", () => {
     expect(clientProduct("mastra-mcp", null)).toEqual({ product: "Mastra", logo: null });
     expect(clientProduct("toString", null)).toEqual({ product: "toString", logo: null });
     expect(clientProduct(null, "Claude Code (locksmith)")).toEqual({ product: "Claude Code", logo: "claude" });
+    expect(clientProduct(null, "Claude Code (plugin:locksmith-gateway-dev:locksmith)")).toEqual({
+      product: "Claude Code",
+      logo: "claude",
+    });
     expect(clientProduct(null, null)).toBeNull();
   });
 
