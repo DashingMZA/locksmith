@@ -10,7 +10,7 @@ export const HEARTBEAT_QUEUE = "system.heartbeat";
 export const HEARTBEAT_CRON = "*/5 * * * *";
 
 /** The schema pg-boss owns. A deploy-time migration names the same one (`pg-boss migrate --schema pgboss`). */
-export const JOBS_SCHEMA = "pgboss";
+const JOBS_SCHEMA = "pgboss";
 
 /**
  * `migrate: false` (from `LOCKSMITH_MIGRATE_ON_START=0`) makes start only check that the schema is at this
