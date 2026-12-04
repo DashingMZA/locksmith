@@ -73,25 +73,11 @@
 .pf-method h3 { margin: 0; font-size: 14px; font-weight: 600; }
 
 /* MCP: connect an AI tool (mcpConnect.tsx) */
-.mc-logo { display: inline-block; flex: none; object-fit: contain; }
-.mc-logo[data-mono] { background-color: currentColor; mask-repeat: no-repeat; mask-position: center; mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain; }
 .mc-filter { margin: 4px 0 12px; }
 .mc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
-.mc-card { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); font: inherit; text-align: left; cursor: pointer; transition: border-color 120ms, box-shadow 120ms; }
-.mc-card:hover { border-color: var(--ring); box-shadow: 0 1px 6px color-mix(in oklab, var(--foreground) 8%, transparent); }
-.mc-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.mc-card > span { display: flex; flex-direction: column; min-width: 0; }
-.mc-card b { font-size: 14px; font-weight: 600; }
-.mc-card small { color: var(--muted-foreground); font-size: 12.5px; }
 .mc-sheet { width: min(640px, 100vw); max-width: 100vw; overflow-y: auto; }
 .mc-head { display: flex; align-items: center; gap: 14px; }
 .mc-steps { padding: 0 16px 24px; }
-.mc-steps ol { counter-reset: step; margin: 0; padding: 0; list-style: none; }
-.mc-steps li { counter-increment: step; position: relative; padding: 0 0 20px 40px; }
-.mc-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: var(--brand-foreground, #fff); font-size: 13px; font-weight: 700; }
-.mc-steps li:not(:last-child)::after { content: ""; position: absolute; left: 12.5px; top: 30px; bottom: 4px; width: 1px; background: var(--border); }
-.mc-steps h3 { margin: 2px 0 4px; font-size: 15px; font-weight: 600; }
-.mc-steps p { margin: 0 0 10px; color: var(--muted-foreground); font-size: 13.5px; }
 .mc-file { margin: 0 0 6px; font-size: 13px; }
 .mc-more { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
 .mc-way { margin-top: 12px; }

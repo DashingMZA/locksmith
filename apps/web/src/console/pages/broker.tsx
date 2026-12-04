@@ -6,6 +6,7 @@ import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
+import { SettingRow } from "@locksmith-hq/ui/setting-row";
 import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
@@ -1627,15 +1628,6 @@ function Recordings({ sub, say }: PageProps) {
 }
 
 // ---- Settings ----
-const Row = ({ title, about, children }: { title: string; about: string; children: React.ReactNode }) => (
-  <div className="set-row">
-    <div>
-      <b>{title}</b>
-      <p>{about}</p>
-    </div>
-    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
-  </div>
-);
 
 // Settings are real: they decide who needs approval, when live sessions are cut off, and which transcript lines are blocked.
 function BrokerSettings({ say }: PageProps) {
@@ -1674,41 +1666,41 @@ function BrokerSettings({ say }: PageProps) {
       <Head title="Settings" sub="Limits and rules that apply to every session opened through the broker." />
       <Card variant="panel" className="panel block" role="region" aria-labelledby="br-limits">
         <h2 id="br-limits">Session limits</h2>
-        <Row
+        <SettingRow
           title="Longest session"
           about="A session ends on its own after this long, even if it is busy. People can open a new one."
         >
           {pick("maxLen", "Longest session", ["1 hour", "4 hours", "8 hours"])}
-        </Row>
+        </SettingRow>
         {cut.length > 0 && (
           <p className="hint !text-(--warning-text)" role="status">
             Saving this ends {plural(cut.length, "live session")} that already ran longer:{" "}
             {cut.map((x) => `${x.who} on ${x.res}`).join(", ")}.
           </p>
         )}
-        <Row
+        <SettingRow
           title="A session needs approval"
           about="A second person must approve before the connection opens. Agents wait until someone does."
         >
           {pick("approval", "A session needs approval", ["Never", "Production only", "Always"])}
-        </Row>
+        </SettingRow>
       </Card>
       <Card variant="panel" className="panel block" role="region" aria-labelledby="br-rec">
         <h2 id="br-rec">Recording</h2>
-        <Row
+        <SettingRow
           title="Record every session"
           about="Always on. A session nobody can look back on cannot be audited, so this cannot be turned off."
         >
           <span className="set-fixed">
             <Switch label="Record every session (always on)" checked onChange={() => {}} />
           </span>
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Keep recordings for"
           about="After this, a recording is deleted for good. Deleting early is not possible."
         >
           {pick("keep", "Keep recordings for", ["30 days", "90 days", "1 year", "7 years"])}
-        </Row>
+        </SettingRow>
       </Card>
       <Card variant="panel" className="panel block" role="region" aria-labelledby="br-block">
         <h2 id="br-block">Blocked commands</h2>

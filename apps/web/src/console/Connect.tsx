@@ -10,7 +10,7 @@ import { Mark } from "@locksmith-hq/ui/mark";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@locksmith-hq/ui/select";
 import { Wordmark } from "@locksmith-hq/ui/wordmark";
 import { useState } from "react";
-import { AppearanceToggle } from "./appearance";
+import { AppearanceToggle, useAppearance } from "@locksmith-hq/ui/appearance";
 
 export interface ConnectOrg {
   id: string;
@@ -91,6 +91,7 @@ export function Connect({
   approve: Approve;
   navigate?: (url: string) => void;
 }) {
+  const [appearance, setAppearance] = useAppearance();
   const [org, setOrg] = useState(initialOrg ?? orgs[0]?.id ?? "");
   const [phase, setPhase] = useState<Phase>({ at: "ask" });
   const [failure, setFailure] = useState<string>();
@@ -112,7 +113,7 @@ export function Connect({
 
   return (
     <main className="relative grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
-      <AppearanceToggle className="absolute top-4 right-4" />
+      <AppearanceToggle value={appearance} onValueChange={setAppearance} className="absolute top-4 right-4" />
       <Card className="animate-in fade-in-0 duration-300 motion-reduce:animate-none w-full max-w-[420px] gap-4 rounded-[18px] px-7 pt-8 pb-6 shadow-md">
         <div className="flex flex-col items-center gap-2 text-center">
           <Mark size={56} />

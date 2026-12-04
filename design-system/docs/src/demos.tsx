@@ -138,6 +138,20 @@ import { Secret } from "@locksmith-hq/ui/secret";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@locksmith-hq/ui/select";
 import { Separator } from "@locksmith-hq/ui/separator";
 import { SettingRow } from "@locksmith-hq/ui/setting-row";
+import { AppearanceToggle, type Appearance } from "@locksmith-hq/ui/appearance";
+import { BrandIcon } from "@locksmith-hq/ui/brand-icon";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@locksmith-hq/ui/item";
+import { RowActions } from "@locksmith-hq/ui/row-actions";
+import { StepList, StepListItem } from "@locksmith-hq/ui/step-list";
+
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@locksmith-hq/ui/sheet";
 import {
   Sidebar,
@@ -573,6 +587,24 @@ function ToggleDemo() {
       </Toggle>
       <Muted>{shown ? "Values are shown." : "Values are sealed."}</Muted>
     </Row>
+  );
+}
+
+// One-colour and full-colour sample logos for BrandIcon and Item (made-up marks, not real brands).
+const MONO_LOGO =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2 2 7v10l10 5 10-5V7z"/></svg>';
+const COLOUR_LOGO =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#f97316"/><circle cx="12" cy="12" r="5" fill="#fff"/></svg>';
+
+// The demo keeps its own choice, so trying it does not change the theme of this site.
+function AppearanceDemo() {
+  const [icons, setIcons] = useState<Appearance>("system");
+  const [named, setNamed] = useState<Appearance>("light");
+  return (
+    <div className="grid max-w-xs gap-4">
+      <AppearanceToggle value={icons} onValueChange={setIcons} />
+      <AppearanceToggle labels value={named} onValueChange={setNamed} />
+    </div>
   );
 }
 
@@ -1676,6 +1708,88 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
       <Muted>Need help? Ask your workspace owner.</Muted>
     </div>,
   ],
+  appearance: [
+    "System, light or dark. Pair it with useAppearance, which keeps the choice on the device and sets <html data-theme>. Icons alone for a page corner such as sign-in; with labels for a settings page or a sidebar.",
+    <AppearanceDemo />,
+  ],
+  "brand-icon": [
+    "Another company's logo, from its SVG. A one-colour logo (mono) takes the text colour, so it reads in both themes.",
+    <Row>
+      <BrandIcon svg={MONO_LOGO} mono />
+      <BrandIcon svg={COLOUR_LOGO} />
+      <BrandIcon svg={MONO_LOGO} mono size={18} />
+    </Row>,
+  ],
+  item: [
+    "A row of media, title and description. Outlined and rendered as a button or link (asChild), it is a card to pick from.",
+    <div className="grid max-w-xl gap-4">
+      <div className="grid grid-cols-2 gap-2.5">
+        <Item asChild variant="outline" size="sm">
+          <button type="button">
+            <ItemMedia>
+              <BrandIcon svg={MONO_LOGO} mono />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Prism</ItemTitle>
+              <ItemDescription>One command</ItemDescription>
+            </ItemContent>
+          </button>
+        </Item>
+        <Item asChild variant="outline" size="sm">
+          <button type="button">
+            <ItemMedia>
+              <BrandIcon svg={COLOUR_LOGO} />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Orbit</ItemTitle>
+              <ItemDescription>One click</ItemDescription>
+            </ItemContent>
+          </button>
+        </Item>
+      </div>
+      <ItemGroup>
+        {/* ItemGroup is a list: each Item in it is a listitem. */}
+        <Item variant="outline" role="listitem">
+          <ItemContent>
+            <ItemTitle>deploy-bot</ItemTitle>
+            <ItemDescription>Connected from ci-runner-4, 2 minutes ago</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Button variant="outline" size="sm">
+              Disconnect
+            </Button>
+          </ItemActions>
+        </Item>
+      </ItemGroup>
+    </div>,
+  ],
+  "row-actions": [
+    "What can be done with one row's item, behind the kebab at the end of the row. Destructive actions come last, after a separator.",
+    <Row>
+      <RowActions
+        name="production"
+        actions={[
+          { label: "Rename", run: () => {} },
+          { label: "Copy secrets from…", run: () => {} },
+          { label: "Delete", run: () => {}, danger: true },
+        ]}
+      />
+    </Row>,
+  ],
+  "step-list": [
+    "Numbered instructions, the numbers joined by a line. For progress through a flow (done, current, to do), use Stepper.",
+    <StepList className="max-w-md">
+      <StepListItem title="Add Locksmith to your tool">
+        <p>Run the command, or choose Locksmith in the tool's settings.</p>
+      </StepListItem>
+      <StepListItem title="Sign in and choose Allow">
+        <p>Your tool can then use only the secrets you can, without seeing their values.</p>
+      </StepListItem>
+      <StepListItem title="Try it">
+        <p>Ask which keys it can use. The answer lists names, never values.</p>
+      </StepListItem>
+    </StepList>,
+  ],
   "setting-row": [
     "One setting: what it does on the left, its control on the right.",
     <Card className="max-w-xl px-5">
@@ -1695,6 +1809,15 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
             <SelectItem value="8">8 hours</SelectItem>
           </SelectContent>
         </Select>
+      </SettingRow>
+      <SettingRow
+        title="Single sign-on"
+        about="People sign in with your identity provider."
+        badge={<PlanBadge plan="Enterprise" />}
+      >
+        <Button variant="outline" size="sm">
+          Upgrade
+        </Button>
       </SettingRow>
     </Card>,
   ],

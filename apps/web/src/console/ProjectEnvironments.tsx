@@ -10,7 +10,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import * as seed from "./data";
 import { write } from "./live";
-import { RowMenu } from "./RowMenu";
+import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { Head, warn } from "./kit";
 
 const without = (xs: string[], x: string) => xs.filter((v) => v !== x);
@@ -90,7 +90,7 @@ export function ProjectEnvironments({ p }: { p: seed.Project }) {
                 </a>
                 {prod && <Badge className="tag-prod">Production</Badge>}
                 <span className="ml-auto" />
-                <RowMenu
+                <RowActions
                   name={e}
                   actions={[
                     {

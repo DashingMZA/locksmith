@@ -15,7 +15,6 @@
   "dependencies": {
     "@locksmith-hq/ui": "*",
     "keycloakify": "^11.16.4",
-    "lucide-react": "^1.82.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

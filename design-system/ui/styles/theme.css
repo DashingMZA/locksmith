@@ -214,6 +214,14 @@
 /* Tooltip: a dark plate. */
 [data-slot="tooltip-content"] { padding: 4px 8px; border-radius: var(--radius-md); background: var(--foreground); color: var(--background); font: 500 var(--font-size-xs)/16px var(--font-sans); }
 
+/* Item: a row of media, title and description. Outlined, it is a plate; as a button or link it lifts its edge on hover,
+   for a grid of choices such as the AI tools that can connect. */
+[data-slot="item"] { border-radius: var(--radius-xl); }
+[data-slot="item"][data-variant="outline"] { background: var(--card); color: var(--foreground); }
+:is(button, a)[data-slot="item"] { width: 100%; font: inherit; text-align: left; cursor: pointer; transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out); }
+:is(button, a)[data-slot="item"][data-variant="outline"]:hover { border-color: var(--ring); box-shadow: var(--shadow-sm); }
+[data-slot="item-title"] { font-weight: 600; }
+
 /* Card and alert: flat plates. An alert carries a lamp-coloured edge. */
 [data-slot="card"] { border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); box-shadow: none; }
 [data-slot="card"][data-variant="panel"] { border-radius: 14px; box-shadow: var(--shadow-sm); }

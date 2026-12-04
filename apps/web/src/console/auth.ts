@@ -14,7 +14,7 @@ import {
   type IWindow,
   type User,
 } from "oidc-client-ts";
-import { APPEARANCE_KEY } from "./appearance";
+import { APPEARANCE_STORAGE_KEY } from "@locksmith-hq/ui/appearance";
 
 /** Hands the request URL to `navigate` instead of oidc-client-ts's own redirect, so tests can observe it. */
 class Manager extends UserManager {
@@ -174,7 +174,7 @@ export function createAuth(cfg: AuthConfig): AuthService {
   // console's sign-in page carries over to Keycloak's origin. Cognito gets nothing it doesn't know.
   // The resource indicator, when set, goes to either issuer.
   const look = (): Record<string, string> => ({
-    ...(host ? {} : { ls_theme: localStorage.getItem(APPEARANCE_KEY) ?? "system" }),
+    ...(host ? {} : { ls_theme: localStorage.getItem(APPEARANCE_STORAGE_KEY) ?? "system" }),
     ...(cfg.resource ? { resource: cfg.resource } : {}),
   });
   const here = () => safeReturnTo(window.location.pathname + window.location.search + window.location.hash);

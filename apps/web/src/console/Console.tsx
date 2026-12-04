@@ -25,7 +25,7 @@ import { Bell, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "@locksmith-hq/ui/sonner";
 import { Spinner } from "@locksmith-hq/ui/spinner";
-import { RowMenu } from "./RowMenu";
+import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn, type IconName } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
@@ -37,7 +37,7 @@ import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
 import { Settings } from "./Settings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
-import { type Appearance, useAppearance } from "./appearance";
+import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
 import { liveReady, pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
@@ -95,11 +95,6 @@ function useRoute() {
   return r;
 }
 
-const APPEARANCE: [Appearance, string, IconName][] = [
-  ["system", "System", "monitor"],
-  ["light", "Light", "sun"],
-  ["dark", "Dark", "moon"],
-];
 const Chevrons = () => (
   <svg
     className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] sel"
@@ -245,17 +240,6 @@ function Selector({
 }
 
 const me = seed.members[0]!;
-const AppearanceSeg = ({ value, set }: { value: Appearance; set: (a: Appearance) => void }) => (
-  <ToggleGroup type="single" value={String(value)} aria-label="Appearance" className="w-full">
-    {APPEARANCE.map(([v, label, icon]) => (
-      <ToggleGroupItem key={v} title={`Appearance: ${label}`} size="sm" value={String(v)} onClick={() => set(v)}>
-        <Icon name={icon} />
-        {label}
-      </ToggleGroupItem>
-    ))}
-  </ToggleGroup>
-);
-
 function Account({ appearance, setAppearance }: { appearance: Appearance; setAppearance: (a: Appearance) => void }) {
   return (
     <section>
@@ -283,7 +267,7 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
         <h2>Appearance</h2>
         <p className="text-muted-foreground">System follows your computer's light or dark setting.</p>
         <div style={{ maxWidth: 280, marginTop: 12 }}>
-          <AppearanceSeg value={appearance} set={setAppearance} />
+          <AppearanceToggle labels value={appearance} onValueChange={setAppearance} />
         </div>
       </Card>
       <Card variant="panel" className="panel block">
@@ -763,7 +747,7 @@ export function Console() {
                       </span>
                       User settings
                     </a>
-                    <AppearanceSeg value={appearance} set={setAppearance} />
+                    <AppearanceToggle labels value={appearance} onValueChange={setAppearance} />
                     <Button variant="ghost" type="button" onClick={signOut}>
                       <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                         <Icon name="power" />
@@ -2862,7 +2846,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                       {ago(s.lastUsed)}
                     </TableCell>
                     <TableCell className="text-right">
-                      <RowMenu
+                      <RowActions
                         name={s.name}
                         actions={[
                           { label: open === s.id ? "Hide details" : "Details", run: () => show(s.id) },

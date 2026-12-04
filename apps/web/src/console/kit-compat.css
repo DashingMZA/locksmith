@@ -16,12 +16,6 @@
 .lede { margin: 6px 0 0; color: var(--muted-foreground); max-width: 66ch; }
 .live-dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 3px var(--live-weak); }
 .field input, .field select { transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out); }
-.set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 0; border-top: 1px solid var(--border); }
-.set-row:first-child { border-top: 0; padding-top: 0; }
-.set-row:last-child { padding-bottom: 0; }
-.set-row > div:first-child { flex: 1 1 240px; }
-.set-row b { font-weight: 600; }
-.set-row p { margin: 2px 0 0; font-size: 13px; color: var(--muted-foreground); max-width: 60ch; }
 .meter { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 320px; }
 .field textarea { width: 260px; min-height: 76px; padding: 8px 12px; border: 1px solid var(--input); border-radius: 5px; background: var(--background); font: 14px/20px var(--font-sans); color: var(--foreground); box-shadow: inset 0 2px 2px -1px rgba(30, 25, 15, 0.12); resize: vertical; caret-color: var(--brand); transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out); }
 .field textarea.mono { font: 13px/20px var(--font-mono); font-variant-ligatures: none; }

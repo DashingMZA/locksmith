@@ -5,6 +5,7 @@ import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
+import { SettingRow } from "@locksmith-hq/ui/setting-row";
 import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
@@ -831,15 +832,6 @@ function Grants({ say }: PageProps) {
 
 // ---------------------------------------------------------------- Settings
 
-const Row = ({ title, about, children }: { title: string; about: React.ReactNode; children: React.ReactNode }) => (
-  <div className="set-row">
-    <div>
-      <b>{title}</b>
-      <p>{about}</p>
-    </div>
-    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
-  </div>
-);
 const Pick = ({
   name,
   value,
@@ -879,7 +871,7 @@ function GatewaySettings({ say }: PageProps) {
       />
       <Card variant="panel" className="panel block" role="region" aria-labelledby="gw-guard">
         <h2 id="gw-guard">Guardrails</h2>
-        <Row
+        <SettingRow
           title="Access to production needs a second person"
           about="Giving or extending a grant on a production secret is refused until another admin does it."
         >
@@ -888,8 +880,8 @@ function GatewaySettings({ say }: PageProps) {
             checked={s.needSecond}
             onChange={(on) => setS({ ...s, needSecond: on })}
           />
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Longest a grant may last"
           about="Grants cannot be given or extended past this. Grants that already exist are not changed."
         >
@@ -899,19 +891,22 @@ function GatewaySettings({ say }: PageProps) {
             options={GRANT_MAX}
             onChange={(v) => setS({ ...s, maxGrant: GRANT_MAX.find((o) => o === v) ?? s.maxGrant })}
           />
-        </Row>
-        <Row title="When an agent calls a host that is not allowed" about="The secret is never sent in either case.">
+        </SettingRow>
+        <SettingRow
+          title="When an agent calls a host that is not allowed"
+          about="The secret is never sent in either case."
+        >
           <Pick
             name="When an agent calls a host that is not allowed"
             value={s.onBlocked}
             options={["Block it", "Block it and tell an admin"]}
             onChange={(v) => setS({ ...s, onBlocked: v })}
           />
-        </Row>
+        </SettingRow>
       </Card>
       <Card variant="panel" className="panel block" role="region" aria-labelledby="gw-access">
         <h2 id="gw-access">Access</h2>
-        <Row
+        <SettingRow
           title="A new grant expires after"
           about="The starting value on the Grants page when someone gives an agent access. They can choose another at that time."
         >
@@ -921,19 +916,19 @@ function GatewaySettings({ say }: PageProps) {
             options={["1 hour", "8 hours", "7 days", "No expiry"]}
             onChange={(v) => setS({ ...s, grantExpiry: v })}
           />
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Session length"
           about="Every agent session lasts 15 minutes. A short session limits what a stolen token can do, and the agent asks again with no extra step."
         >
           <span className="set-fixed">15 minutes, fixed</span>
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Remove the credential from responses"
           about="The gateway strips the credential and its common encodings from every response before the agent sees it. If it cannot be sure, it withholds the response."
         >
           <span className="set-fixed">Always on</span>
-        </Row>
+        </SettingRow>
       </Card>
       <Card variant="panel" className="panel danger-zone block" role="region" aria-labelledby="gw-pause">
         <h2 id="gw-pause">Pause all agents</h2>

@@ -8,7 +8,11 @@ import { Input } from "@locksmith-hq/ui/input";
 import { Mark } from "@locksmith-hq/ui/mark";
 import { Wordmark } from "@locksmith-hq/ui/wordmark";
 import type { KcContext } from "./KcContext";
-import { AppearanceToggle } from "./appearance";
+import { AppearanceToggle, useAppearance, type Appearance } from "@locksmith-hq/ui/appearance";
+
+// Keycloak runs on its own origin, so it keeps its own choice. The console's sign-in page passes its choice as
+// `ls_theme` on the authorize URL (Keycloak ignores the parameter); that wins on the first page.
+const fromConsole = () => (new URLSearchParams(location.search).get("ls_theme") ?? undefined) as Appearance | undefined;
 
 export function Shell({
   title,
@@ -26,10 +30,11 @@ export function Shell({
 }) {
   // Hovering the mark unlocks it, as on the console sidebar and the design-system site.
   const [open, setOpen] = useState(false);
+  const [appearance, setAppearance] = useAppearance({ initial: fromConsole() });
   return (
     // A soft glow of the brand colour behind the card, from the top of the page.
     <main className="relative grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
-      <AppearanceToggle className="absolute top-4 right-4" />
+      <AppearanceToggle value={appearance} onValueChange={setAppearance} className="absolute top-4 right-4" />
       <Card className="animate-in fade-in-0 duration-300 motion-reduce:animate-none w-full max-w-[400px] gap-5 rounded-[18px] px-7 pt-9 pb-7 shadow-md">
         <header className="flex flex-col items-center gap-3 text-center">
           <Mark size={56} open={open} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} />

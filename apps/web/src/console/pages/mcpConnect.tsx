@@ -2,10 +2,13 @@
 // real logo. Choosing one opens a side panel with numbered steps: the best way to add it first, then sign-in, then a
 // first thing to try. Adding a client to the catalog adds it here; nothing in this file names a client.
 import { ICONS, INTEGRATIONS, render, type Integration, type Rendered, type Server } from "@locksmith/integrations";
+import { BrandIcon } from "@locksmith-hq/ui/brand-icon";
 import { Button } from "@locksmith-hq/ui/button";
 import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton } from "@locksmith-hq/ui/code-block";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@locksmith-hq/ui/collapsible";
+import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@locksmith-hq/ui/item";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
+import { StepList, StepListItem } from "@locksmith-hq/ui/step-list";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import { useState } from "react";
@@ -36,29 +39,10 @@ function serverFor(where: Where, url: string, kind: Integration["kind"]): Server
   return { transport: "http", name: where === "hub" ? "locksmith-hub" : "locksmith", url, auth, tokenEnv: TOKEN_ENV };
 }
 
-const dataUrl = (svg: string) => `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
-
 /** A client's logo. One-colour logos are drawn in the text colour so they read in light and dark themes. */
 export function Logo({ id, size = 28 }: { id: string; size?: number }) {
   const icon = ICONS[id] ?? ICONS["other"];
-  if (!icon) return null;
-  const style = { width: size, height: size };
-  return icon.mono ? (
-    <span
-      aria-hidden
-      className="mc-logo"
-      data-mono
-      style={{ ...style, maskImage: dataUrl(icon.svg), WebkitMaskImage: dataUrl(icon.svg) }}
-    />
-  ) : (
-    <img
-      aria-hidden
-      alt=""
-      className="mc-logo"
-      style={style}
-      src={`data:image/svg+xml;utf8,${encodeURIComponent(icon.svg)}`}
-    />
-  );
+  return icon ? <BrandIcon svg={icon.svg} mono={icon.mono} size={size} /> : null;
 }
 
 /** The catalog entry that best matches a client's reported name ("Claude Code", "Cursor"...). */
@@ -106,45 +90,38 @@ function Steps({ i, where, url }: { i: Integration; where: Where; url: string })
   const oauth = server.transport === "http" && server.auth === "oauth";
   return (
     <div className="mc-steps">
-      <ol>
-        <li>
-          <h3>Add Locksmith to {i.name}</h3>
+      <StepList>
+        <StepListItem title={`Add Locksmith to ${i.name}`}>
           <Way r={first} client={i.id} />
           {first.note && <p className="mc-after">{first.note}</p>}
-        </li>
-        <li>
-          {server.transport === "stdio" ? (
-            <>
-              <h3>Keep the desktop app open</h3>
-              <p>The command talks to the Locksmith app on this machine. Unlock it once and you are done.</p>
-            </>
-          ) : oauth ? (
-            <>
-              <h3>Sign in and choose Allow</h3>
-              <p>
-                {i.name} opens Locksmith in your browser. After you allow it, it becomes an agent of this workspace and
-                can use only the secrets you can, without ever seeing their values.
-              </p>
-            </>
-          ) : (
-            <>
-              <h3>Give it the agent's token</h3>
-              <p>
-                Put the token in <code>{TOKEN_ENV}</code> where the code runs. You get it once, when you create the
-                agent under Agents.
-              </p>
-            </>
-          )}
-        </li>
-        <li>
-          <h3>Try it</h3>
+        </StepListItem>
+        {server.transport === "stdio" ? (
+          <StepListItem title="Keep the desktop app open">
+            <p>The command talks to the Locksmith app on this machine. Unlock it once and you are done.</p>
+          </StepListItem>
+        ) : oauth ? (
+          <StepListItem title="Sign in and choose Allow">
+            <p>
+              {i.name} opens Locksmith in your browser. After you allow it, it becomes an agent of this workspace and
+              can use only the secrets you can, without ever seeing their values.
+            </p>
+          </StepListItem>
+        ) : (
+          <StepListItem title="Give it the agent's token">
+            <p>
+              Put the token in <code>{TOKEN_ENV}</code> where the code runs. You get it once, when you create the agent
+              under Agents.
+            </p>
+          </StepListItem>
+        )}
+        <StepListItem title="Try it">
           <p>
             {i.kind === "framework"
               ? "List the tools your agent now has: you should see list_my_keys and relay_http_request."
               : "Ask: “Which Locksmith keys can I use?” The answer lists key names, never values."}
           </p>
-        </li>
-      </ol>
+        </StepListItem>
+      </StepList>
       {more.length > 0 && (
         <Collapsible className="mc-more">
           <CollapsibleTrigger asChild>
@@ -202,13 +179,17 @@ export function Gallery({ where, url }: { where: Where; url: string }) {
       <ul className="mc-grid">
         {shown.map(({ i, first }) => (
           <li key={i.id}>
-            <button type="button" className="mc-card" onClick={() => setOpen(i.id)}>
-              <Logo id={i.id} />
-              <span>
-                <b>{i.name}</b>
-                <small>{HOW[first.kind]}</small>
-              </span>
-            </button>
+            <Item asChild variant="outline" size="sm">
+              <button type="button" onClick={() => setOpen(i.id)}>
+                <ItemMedia>
+                  <Logo id={i.id} />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>{i.name}</ItemTitle>
+                  <ItemDescription>{HOW[first.kind]}</ItemDescription>
+                </ItemContent>
+              </button>
+            </Item>
           </li>
         ))}
       </ul>

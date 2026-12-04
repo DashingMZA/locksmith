@@ -3,6 +3,7 @@ import { Tabs as KitTabs, TabsList, TabsTrigger } from "@locksmith-hq/ui/tabs";
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Card } from "@locksmith-hq/ui/card";
 import { Button } from "@locksmith-hq/ui/button";
+import { SettingRow } from "@locksmith-hq/ui/setting-row";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useState } from "react";
 import { agents } from "../data";
@@ -208,42 +209,32 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
 
       <Card variant="panel" className="panel pf-block block">
         <h2>Server</h2>
-        <div className="set-row">
-          <div>
-            <b>{layer === "local" ? "Command" : "Address"}</b>
-            <p className="pf-wrap">
+        <SettingRow
+          title={layer === "local" ? "Command" : "Address"}
+          about={
+            <span className="pf-wrap">
               <code>{ADDRESS[layer]}</code>
               {layer === "local"
                 ? " starts on the developer's machine and talks to the desktop app."
                 : " Clients connect here over HTTPS."}
-            </p>
-          </div>
-        </div>
-        <div className="set-row">
-          <div>
-            <b>How sign-in works</b>
-            <p>{SIGNIN[layer]}</p>
-          </div>
-        </div>
-        <div className="set-row">
-          <div>
-            <b>
-              {NAME[layer]} is {on ? "on" : "off"}
-            </b>
-            <p>
-              {on
-                ? `Turning it off: ${OFFING[layer]}`
-                : "Nothing can connect. Tool settings below are kept. Clients have to connect again after you turn it on."}
-            </p>
-          </div>
-          <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">
-            <Switch
-              label={`${NAME[layer]} server`}
-              checked={on}
-              onChange={(v) => (v ? setServers((s) => ({ ...s, [layer]: true })) : setOffAsk(true))}
-            />
-          </div>
-        </div>
+            </span>
+          }
+        />
+        <SettingRow title="How sign-in works" about={SIGNIN[layer]} />
+        <SettingRow
+          title={`${NAME[layer]} is ${on ? "on" : "off"}`}
+          about={
+            on
+              ? `Turning it off: ${OFFING[layer]}`
+              : "Nothing can connect. Tool settings below are kept. Clients have to connect again after you turn it on."
+          }
+        >
+          <Switch
+            label={`${NAME[layer]} server`}
+            checked={on}
+            onChange={(v) => (v ? setServers((s) => ({ ...s, [layer]: true })) : setOffAsk(true))}
+          />
+        </SettingRow>
         {offAsk && (
           <Alert variant="destructive">
             <AlertDescription>
