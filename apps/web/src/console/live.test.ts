@@ -208,7 +208,7 @@ test("load replaces the sample rows with the control plane's and drops what it c
       version: 3,
       updated: 1793491200,
       lastUsed: null,
-      grants: [{ agent: "ci", expires: null }],
+      grants: [{ agent: "ci", expires: null, mode: "relay", given: 1793491200 }],
     },
   ]);
   expect(seed.agents.map((a) => a.name)).toEqual(["ci"]);
@@ -300,7 +300,15 @@ test("write calls the API with the API's ids and changes the page only when the 
     listSecrets: async () => [],
     listAgents: async () => [{ id: "a1", name: "ci", description: "", ...stamp }],
     listGrants: async () => [
-      { id: "g1", agent_id: "a1", secret_id: "s1", secret_name: "X", mode: "relay", created_at: at },
+      {
+        id: "g1",
+        agent_id: "a1",
+        secret_id: "s1",
+        secret_name: "X",
+        mode: "delegate",
+        scope: { actions: ["s3:GetObject"] },
+        created_at: at,
+      },
     ],
     listAuditEvents: async (o?: { cursor?: string | null }) => {
       calls.push(["listAuditEvents", o?.cursor ?? null]);
@@ -394,7 +402,17 @@ test("write calls the API with the API's ids and changes the page only when the 
   expect(calls).toEqual([
     ["createEnvironment", "p1", { name: "dev" }],
     ["revokeGrant", "a1", "g1"],
-    ["createGrant", "a1", { secret_id: "s1", mode: "relay", expires_at: "2026-11-01T00:00:00.000Z" }],
+    // A new expiry keeps what the grant was: still delegate, with its scope.
+    [
+      "createGrant",
+      "a1",
+      {
+        secret_id: "s1",
+        mode: "delegate",
+        scope: { actions: ["s3:GetObject"] },
+        expires_at: "2026-11-01T00:00:00.000Z",
+      },
+    ],
   ]);
   expect(done).toBe(2);
 

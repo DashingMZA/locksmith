@@ -1,6 +1,5 @@
-// Shared sample data for the Agent Gateway pages and the Secret Management lobby.
+// The console's one copy of secrets and grants, and the sample hosts and requests behind Allowed hosts.
 import { createStore, DAY, HOUR, MIN, NOW, secrets } from "../kit";
-import { isProd } from "../data";
 
 export type Secret = (typeof secrets)[number];
 export const label = (s: Secret) => `${s.project}/${s.env}/${s.name}`;
@@ -71,33 +70,3 @@ export const lastCall = (reqs: Req[], host: string) =>
   reqs
     .filter((r) => r.host === host && r.result === "Allowed")
     .reduce<number | null>((m, r) => (m === null || r.at > m ? r.at : m), null);
-
-export const GRANT_MAX = ["1 day", "7 days", "30 days", "No limit"] as const;
-export const useGw = createStore({
-  grantExpiry: "8 hours",
-  needSecond: true,
-  maxGrant: "7 days" as (typeof GRANT_MAX)[number],
-  onBlocked: "Block it and tell an admin",
-  paused: false,
-});
-
-export const EXPIRY: [label: string, secs: number | null][] = [
-  ["1 hour", HOUR],
-  ["8 hours", 8 * HOUR],
-  ["1 day", DAY],
-  ["7 days", 7 * DAY],
-  ["30 days", 30 * DAY],
-  ["No expiry", null],
-];
-export const until = (secs: number | null) => (secs === null ? null : NOW + secs);
-
-/** The guardrail that stops giving or extending a grant, or null when it may go ahead. `secs` is how long it would last. */
-export function guardrail(
-  s: Secret,
-  secs: number | null,
-  gw: { needSecond: boolean; maxGrant: string },
-): string | null {
-  if (gw.needSecond && isProd(s.project, s.env)) return "Access to production needs a second person";
-  const cap = gw.maxGrant === "No limit" ? null : Number.parseInt(gw.maxGrant, 10) * DAY;
-  return cap !== null && (secs === null || secs > cap) ? `Longest a grant may last is ${gw.maxGrant}` : null;
-}

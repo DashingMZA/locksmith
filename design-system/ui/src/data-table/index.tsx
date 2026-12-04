@@ -33,6 +33,8 @@ export interface DataTableProps {
   selected?: string[];
   /** Called with the selected row ids each time the selection changes. */
   onSelectionChange?: (ids: string[]) => void;
+  /** Names a row for its checkbox ("Select <name>") when the first cell is not plain text, such as a logo and a name. */
+  rowLabel?: (row: DataTableRow) => string;
   /** The sort applied at first. */
   defaultSort?: DataTableSort;
   /** Called with the new sort, or `null` when sorting is turned off. Sort on the server here when the rows are one page of many. */
@@ -72,7 +74,8 @@ export function DataTable(p: DataTableProps) {
     p.onSortChange?.(next);
   }
   const span = cols.length + (p.selectable ? 1 : 0);
-  const name = (r: DataTableRow) => (typeof r[cols[0]?.key] === "string" ? (r[cols[0].key] as string) : r.id);
+  const name = (r: DataTableRow) =>
+    p.rowLabel?.(r) ?? (typeof r[cols[0]?.key] === "string" ? (r[cols[0].key] as string) : r.id);
 
   const cell = (c: DataTableColumn) =>
     cn(c.mono && "font-mono text-xs", c.num && "text-right", c.muted && "text-muted-foreground");
