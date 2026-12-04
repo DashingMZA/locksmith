@@ -1255,11 +1255,15 @@ export interface paths {
                             items: {
                                 agent_id: string;
                                 agent_name: string;
+                                ended_at: string | null;
+                                expires_at: string;
                                 id: string;
                                 kind: string;
                                 last_seen_at: string;
                                 slug: string;
                                 started_at: string;
+                                /** @enum {string} */
+                                state: "live" | "expired" | "revoked";
                             }[];
                         };
                     };
