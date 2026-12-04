@@ -4,7 +4,7 @@ import type { Integration } from "../types";
 
 export const langchain: Integration = {
   id: "langchain",
-  name: "LangChain and LangGraph",
+  name: "LangChain",
   kind: "framework",
   docs: "https://docs.langchain.com/oss/python/langchain/mcp",
   methods: [

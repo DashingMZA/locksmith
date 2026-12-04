@@ -27,7 +27,7 @@ export const claudeCode: Integration = {
           : s.auth === "oauth"
             ? `claude mcp add --transport http ${sh(s.name)} ${sh(s.url)}`
             : `claude mcp add --transport http ${sh(s.name)} ${sh(s.url)} \\\n  --header "Authorization: Bearer \${${s.tokenEnv}}"`,
-      note: "Then run /mcp inside Claude Code. With the browser sign-in, pick the server and sign in to Locksmith.",
+      note: "Run it in a terminal, then run /mcp inside Claude Code and pick locksmith.",
     },
     {
       kind: "config",

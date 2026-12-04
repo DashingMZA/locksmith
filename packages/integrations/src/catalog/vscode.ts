@@ -11,7 +11,7 @@ function server(s: Server): Record<string, unknown> {
 
 export const vscode: Integration = {
   id: "vscode",
-  name: "VS Code (GitHub Copilot)",
+  name: "VS Code",
   kind: "ide",
   docs: "https://code.visualstudio.com/docs/copilot/customization/mcp-servers",
   methods: [

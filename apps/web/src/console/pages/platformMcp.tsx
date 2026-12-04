@@ -1,15 +1,14 @@
 // MCP: how AI tools connect to Locksmith, in three layers with very different risk. Sample data; nothing is served.
 import { Tabs as KitTabs, TabsList, TabsTrigger } from "@locksmith-hq/ui/tabs";
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
-import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
 import { Button } from "@locksmith-hq/ui/button";
-import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useState } from "react";
 import { agents } from "../data";
 import { Empty, Head, Icon, Switch, ago, plural, type PageProps, TabLoader, warn } from "../kit";
-import { INTEGRATIONS, render, type Integration, type Rendered, type Server } from "@locksmith/integrations";
+import { Pill } from "@locksmith-hq/ui/pill";
+import { Gallery, Logo, integrationFor } from "./mcpConnect";
 import { KIND_LABEL, useAgentAccess, useClients, useServers, useTools, type Layer, type Tool } from "./platform-store";
 import { write } from "../live";
 import "../settings.css";
@@ -84,94 +83,83 @@ export function Mcp({ sub, say }: PageProps) {
 
 /* ---------- Overview ---------- */
 
+const PLAIN: Record<Layer, string> = { hub: "For you", agent: "For coding agents", local: "On your laptop" };
+const WHAT: Record<Layer, string> = {
+  hub: "Your assistant reads and manages Locksmith as you. It never returns a secret value.",
+  agent: "Agents use keys through the gateway and get back only results, never the keys.",
+  local: "Agents on your own machine, through the desktop app. No cloud and no network address.",
+};
+
 function Overview() {
   const [servers] = useServers();
   const [clients] = useClients();
   const [tools] = useTools();
-  const onOf = (l: Layer) => {
-    const ts = tools.filter((t) => t.layer === l);
-    return `${ts.filter((t) => t.on).length} of ${ts.length} tools on`;
-  };
-  const rows: [string, (l: Layer) => React.ReactNode][] = [
-    [
-      "Who signs in",
-      (l) =>
-        ({
-          hub: "A person, with their own Locksmith account",
-          agent: "An enrolled agent, with the token it was given",
-          local: "Nobody separately: the developer on their own machine",
-        })[l],
-    ],
-    [
-      "Address",
-      (l) =>
-        l === "local" ? (
-          <>
-            On the developer's machine: <code>smith mcp</code>
-          </>
-        ) : (
-          <code className="pf-wrap">{ADDRESS[l]}</code>
-        ),
-    ],
-    ["Clients connected", (l) => plural(clients.filter((c) => c.layer === l).length, "client")],
-    [
-      "Status",
-      (l) => (
-        <>
-          <span className="pf-st" data-s={servers[l] ? "connected" : "off"}>
-            {servers[l] ? "On" : "Off"}
-          </span>{" "}
-          · {onOf(l)} · <a href={`#/mcp/${l}`}>Manage</a>
-        </>
-      ),
-    ],
-  ];
+  const onCount = (l: Layer) => tools.filter((t) => t.layer === l && t.on).length;
   return (
     <>
       <Head
         title="MCP"
-        sub="MCP (the Model Context Protocol) is the standard way an AI tool asks another program to do things; here it is how assistants and agents talk to Locksmith."
+        sub="Connect your AI tools to Locksmith. They use your secrets through Locksmith and never see the values."
       />
       <Tabs at="" />
-      <div className="table-wrap pf-scroll">
-        <Table className="pf-compare">
-          <TableHeader>
-            <TableRow>
-              <TableHead>
-                <span className="sr-only">Question</span>
-              </TableHead>
-              {LAYERS.map((l) => (
-                <TableHead key={l} scope="col">
-                  <a href={`#/mcp/${l}`}>{NAME[l]}</a>
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map(([q, f]) => (
-              <TableRow key={q}>
-                <TableHead scope="row">{q}</TableHead>
-                {LAYERS.map((l) => (
-                  <TableCell key={l}>{f(l)}</TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-      <p className="hint">
-        Use the Hub MCP for your own assistant to ask about Locksmith, the Agent MCP for coding agents doing a job, and
-        the Local MCP when one developer works on a laptop without the cloud.
+
+      <h2 className="pf-h">Connect an AI tool</h2>
+      <p className="pf-lead">
+        Pick your tool. Coding tools and chat apps sign in as you and can use only the secrets you can.
       </p>
+      <Gallery where="cloud" url={AGENT_URL} />
+
+      <h2 className="pf-h">
+        Connected now <span className="n">{clients.length}</span>
+      </h2>
+      {clients.length === 0 ? (
+        <p className="pf-lead">Nothing is connected yet. Pick a tool above.</p>
+      ) : (
+        <Card variant="panel" className="panel mc-list">
+          <ul>
+            {clients.slice(0, 5).map((c) => (
+              <li key={c.id}>
+                <Logo id={integrationFor(c.app)} size={24} />
+                <span className="mc-who">
+                  <b>{c.app}</b> <span className="text-muted-foreground">on {c.host}</span>
+                </span>
+                <span className="text-muted-foreground">{c.as}</span>
+                <span className="text-muted-foreground">{ago(c.last)}</span>
+              </li>
+            ))}
+          </ul>
+          <a href="#/mcp/clients">{clients.length > 5 ? `See all ${clients.length}` : "Manage connected tools"}</a>
+        </Card>
+      )}
+
+      <h2 className="pf-h">Where tools connect</h2>
+      <ul className="mc-layers">
+        {LAYERS.map((l) => (
+          <li key={l}>
+            <Card variant="panel" className="panel mc-layer">
+              <div className="mc-layer-top">
+                <h3>{PLAIN[l]}</h3>
+                <Pill tone={servers[l] ? "live" : undefined}>{servers[l] ? "On" : "Off"}</Pill>
+              </div>
+              <p>{WHAT[l]}</p>
+              <p className="pf-when">
+                {NAME[l]} · {plural(onCount(l), "tool")} on ·{" "}
+                {plural(clients.filter((c) => c.layer === l).length, "client")}
+              </p>
+              <a href={`#/mcp/${l}`}>Manage {NAME[l]}</a>
+            </Card>
+          </li>
+        ))}
+      </ul>
+
       <Card variant="panel" className="panel pf-rule block">
         <h2>
-          <Icon name="shield" /> An agent never receives a stored secret value
+          <Icon name="shield" /> Agents never receive a stored secret value
         </h2>
         <p>
-          Through the Agent MCP and the Local MCP, an agent gets the <b>result</b> of using a key, such as an API
-          response or a command's output, and never the key itself. The one exception is{" "}
-          <b>issue a short-lived credential</b>: a dynamic secret that lives minutes and works for one job. It is one
-          switch on the Agent MCP and the Local MCP, off by default. See <a href="#/mcp/agent">Agent MCP</a>.
+          An agent gets the <b>result</b> of using a key, such as an API response, never the key. The only exception is
+          a short-lived credential for one job, which is off by default (see <a href="#/mcp/agent">For coding agents</a>
+          ).
         </p>
       </Card>
     </>
@@ -271,6 +259,9 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
         )}
       </Card>
 
+      <h2 className="pf-h">Connect a tool</h2>
+      <Gallery where={layer === "agent" ? "cloud" : layer} url={ADDRESS[layer]} />
+
       <h2 className="pf-h">
         Tools{" "}
         <span className="n">
@@ -351,7 +342,6 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
       {!on && <p className="hint">The server is off, so no client can call any of these.</p>}
 
       {layer === "agent" && <AgentTable />}
-      <Connect layer={layer} />
     </>
   );
 }
@@ -398,118 +388,6 @@ function AgentTable() {
         </Table>
       </div>
     </>
-  );
-}
-
-/* ---------- Connect a client ---------- */
-
-// Every client comes from the integrations catalog (`@locksmith/integrations`): adding one there adds it here.
-const TOKEN_ENV = "LOCKSMITH_MCP_TOKEN";
-
-/** The server a client connects to on this layer. IDEs and apps sign in as the person; framework code uses a token. */
-function serverFor(layer: Layer, kind: Integration["kind"]): Server {
-  if (layer === "local") return { transport: "stdio", name: "locksmith", command: "smith", args: ["mcp"] };
-  const auth = layer === "hub" || kind !== "framework" ? "oauth" : "token";
-  return {
-    transport: "http",
-    name: layer === "hub" ? "locksmith-hub" : "locksmith",
-    url: ADDRESS[layer],
-    auth,
-    tokenEnv: TOKEN_ENV,
-  };
-}
-
-function Method({ r, client }: { r: Rendered; client: string }) {
-  const [copied, setCopied] = useState<"" | "ok" | "fail">("");
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(r.text ?? "");
-      setCopied("ok");
-    } catch {
-      setCopied("fail");
-    }
-  };
-  return (
-    <div className="pf-method">
-      <h3>
-        {r.label}
-        {r.file && <span className="text-muted-foreground mono"> {r.file}</span>}
-      </h3>
-      {r.note && <p className="pf-when">{r.note}</p>}
-      {r.href ? (
-        <div className="pf-btns">
-          <Button asChild size="sm">
-            <a href={r.href}>{r.label}</a>
-          </Button>
-        </div>
-      ) : (
-        <>
-          <pre className="pf-code" tabIndex={0} aria-label={`${r.label} for ${client}`}>
-            <code>{r.text}</code>
-          </pre>
-          <div className="pf-btns">
-            <Button variant="outline" size="sm" type="button" onClick={copy}>
-              {copied === "ok" ? "Copied" : "Copy"}
-            </Button>
-            <span role="status" className="pf-when">
-              {copied === "ok"
-                ? "Copied to your clipboard."
-                : copied === "fail"
-                  ? "Could not copy here. Select the text and copy it yourself."
-                  : ""}
-            </span>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function Connect({ layer }: { layer: Layer }) {
-  const usable = INTEGRATIONS.map((i) => ({ i, methods: render(i, serverFor(layer, i.kind)) })).filter(
-    (x) => x.methods.length > 0,
-  );
-  const [id, setId] = useState(usable[0]?.i.id ?? "");
-  const chosen = usable.find((x) => x.i.id === id) ?? usable[0];
-  const server = chosen && serverFor(layer, chosen.i.kind);
-  return (
-    <Card variant="panel" className="panel pf-block pf-top block">
-      <h2>Connect a client</h2>
-      <p className="text-muted-foreground">
-        {layer === "local"
-          ? "Nothing to sign in to: the client starts the command itself."
-          : layer === "hub"
-            ? "Add the Hub MCP to your assistant, then sign in as yourself."
-            : "Coding tools sign in as you and get the secrets you may use. Agent code uses the token given when the agent was enrolled."}
-      </p>
-      <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full pf-client">
-        Client
-        <Dropdown value={chosen?.i.id ?? ""} onChange={setId}>
-          {usable.map(({ i }) => (
-            <Option key={i.id} value={i.id}>
-              {i.name}
-            </Option>
-          ))}
-        </Dropdown>
-      </Label>
-      {chosen && (
-        <>
-          {chosen.methods.map((r, n) => (
-            <Method key={`${chosen.i.id}-${n}`} r={r} client={chosen.i.name} />
-          ))}
-          <p className="hint">
-            <a href={chosen.i.docs} target="_blank" rel="noreferrer">
-              {chosen.i.name} documentation
-            </a>
-            {server?.transport === "http" && server.auth === "token" && (
-              <>
-                . Put the agent's token in <code>{TOKEN_ENV}</code>; it is shown once, when the agent is enrolled.
-              </>
-            )}
-          </p>
-        </>
-      )}
-    </Card>
   );
 }
 
@@ -569,7 +447,13 @@ function Clients({ say }: { say: PageProps["say"] }) {
               {clients.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell>
-                    <span className="strong">{c.app}</span> <span className="text-muted-foreground">on {c.host}</span>
+                    <span className="mc-who">
+                      <Logo id={integrationFor(c.app)} size={20} />
+                      <span>
+                        <span className="strong">{c.app}</span>{" "}
+                        <span className="text-muted-foreground">on {c.host}</span>
+                      </span>
+                    </span>
                   </TableCell>
                   <TableCell>{NAME[c.layer]}</TableCell>
                   <TableCell>{c.as}</TableCell>
