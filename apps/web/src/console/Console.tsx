@@ -12,6 +12,7 @@ import { Badge } from "@locksmith-hq/ui/badge";
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
@@ -2893,6 +2894,10 @@ function Agents({ db }: { db: Db }) {
     );
   };
   const grantsOf = (name: string) => db.secrets.filter((s) => s.grants.some((g) => g.agent === name));
+  // The agent whose side panel is open.
+  const chosen = db.agents.find((x) => x.name === open);
+  const a = chosen;
+  const gs = a ? grantsOf(a.name) : [];
   return (
     <section>
       <Head
@@ -2964,8 +2969,8 @@ function Agents({ db }: { db: Db }) {
                   variant="ghost"
                   type="button"
                   className="flex h-auto min-w-0 items-center justify-start gap-3 rounded-[10px] px-2 py-1 text-left text-[length:inherit] leading-[inherit] font-[inherit] font-normal hover:bg-accent"
-                  aria-expanded={open === a.name}
-                  onClick={() => setOpen(open === a.name ? null : a.name)}
+                  aria-haspopup="dialog"
+                  onClick={() => setOpen(a.name)}
                 >
                   <AgentLogo
                     logo={a.profile?.logo ?? (a.profile ? null : a.icon === "s_claude" ? "claude" : null)}
@@ -2992,108 +2997,138 @@ function Agents({ db }: { db: Db }) {
                 <span className="text-right text-muted-foreground small nowrap">{ago(a.lastSeen)}</span>
                 <span />
               </div>
-              {open === a.name && (
-                <dl className="m-0 grid grid-cols-[130px_minmax(0,1fr)] gap-x-3.5 gap-y-1 pt-1 pr-4 pb-3.5 pl-15 text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
-                  {a.profile ? (
-                    <AgentProfileFacts p={a.profile} />
-                  ) : (
-                    <>
-                      <dt>Enrolled</dt>
-                      <dd>
-                        {ago(a.enrolled)}
-                        {a.machine ? ` on ${a.machine}` : ""}
-                      </dd>
-                    </>
-                  )}
-                  <dt>Can use</dt>
-                  <dd>
-                    {gs.length === 0 ? (
-                      <span className="text-muted-foreground">
-                        Nothing yet. Open a secret in Secrets and grant this agent access.
-                      </span>
-                    ) : (
-                      <ul className="m-0 mb-2.5 p-0 list-none">
-                        {gs.map((s) => (
-                          <li
-                            key={s.id}
-                            className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0"
-                          >
-                            <span className="mono">{s.name}</span>
-                            <span className="text-muted-foreground small">
-                              {s.project} / {s.env} · {until(s.grants.find((g) => g.agent === a.name)!.expires)}
-                            </span>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="ml-auto text-(--destructive-text)"
-                              type="button"
-                              onClick={() =>
-                                write(
-                                  (r) => r.revoke(s.id, a.name),
-                                  () =>
-                                    db.setSecrets((ss) =>
-                                      ss.map((x) =>
-                                        x.id === s.id
-                                          ? { ...x, grants: x.grants.filter((g) => g.agent !== a.name) }
-                                          : x,
-                                      ),
-                                    ),
-                                  warn,
-                                )
-                              }
-                            >
-                              Revoke
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </dd>
-                  <dt>Enrollment</dt>
-                  <dd className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      type="button"
-                      onClick={() =>
-                        write(
-                          (r) => r.rotateEnrollment(a.name),
-                          (secret) => {
-                            setEnroll(secret ?? null);
-                            setOnce(a.name);
-                          },
-                          warn,
-                        )
-                      }
-                    >
-                      <Icon name="rotate" />
-                      Rotate enrollment secret
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-(--destructive-text)"
-                      type="button"
-                      onClick={() =>
-                        write(
-                          (r) => r.deleteAgent(a.name),
-                          () => {
-                            db.setAgents((as) => as.filter((x) => x !== a));
-                            db.say(`Removed ${a.name}`);
-                          },
-                          warn,
-                        )
-                      }
-                    >
-                      Remove agent
-                    </Button>
-                  </dd>
-                </dl>
-              )}
             </li>
           );
         })}
       </ul>
+      <Sheet open={chosen !== undefined} onOpenChange={(o) => !o && setOpen(null)}>
+        <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
+          {chosen && a !== undefined && (
+            <>
+              <SheetHeader className="border-b border-border">
+                <div className="flex items-center gap-3 pr-8">
+                  <AgentLogo
+                    logo={a.profile?.logo ?? (a.profile ? null : a.icon === "s_claude" ? "claude" : null)}
+                    type={a.profile?.type ?? "service"}
+                    size={40}
+                  />
+                  <div className="grid min-w-0 gap-0.5">
+                    <SheetTitle className="flex items-center gap-2">
+                      <span className="truncate">{a.name}</span>
+                      {db.sessions.some((s) => s.agent === a.name && s.state === "active") && (
+                        <span className="live-dot" title="Has a live session" />
+                      )}
+                      {a.profile && (
+                        <Badge variant="secondary">{a.profile.type === "person" ? "Person's agent" : "Service"}</Badge>
+                      )}
+                    </SheetTitle>
+                    <SheetDescription className="truncate">
+                      {[a.profile?.person?.email, a.machine].filter(Boolean).join(" · ") || a.description}
+                    </SheetDescription>
+                  </div>
+                </div>
+              </SheetHeader>
+              <dl className="m-0 grid grid-cols-[104px_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 p-4 sm:grid-cols-[130px_minmax(0,1fr)] text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
+                {a.profile ? (
+                  <AgentProfileFacts p={a.profile} />
+                ) : (
+                  <>
+                    <dt>Enrolled</dt>
+                    <dd>
+                      {ago(a.enrolled)}
+                      {a.machine ? ` on ${a.machine}` : ""}
+                    </dd>
+                  </>
+                )}
+              </dl>
+              <div className="border-t border-border p-4 text-[13px]">
+                <h3 className="m-0 mb-2 text-[13px] font-semibold">Can use</h3>
+                {gs.length === 0 ? (
+                  <span className="text-muted-foreground">
+                    Nothing yet. Open a secret in Secrets and grant this agent access.
+                  </span>
+                ) : (
+                  <ul className="m-0 mb-2.5 p-0 list-none">
+                    {gs.map((s) => (
+                      <li
+                        key={s.id}
+                        className="flex min-h-[44px] items-center gap-2.5 border-t border-border py-1.5 first:border-t-0"
+                      >
+                        <span className="grid min-w-0 gap-0.5">
+                          <span className="mono wrap-anywhere">{s.name}</span>
+                          <span className="text-muted-foreground small">
+                            {s.project} / {s.env} · {until(s.grants.find((g) => g.agent === a.name)!.expires)}
+                          </span>
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="ml-auto text-(--destructive-text)"
+                          type="button"
+                          onClick={() =>
+                            write(
+                              (r) => r.revoke(s.id, a.name),
+                              () =>
+                                db.setSecrets((ss) =>
+                                  ss.map((x) =>
+                                    x.id === s.id ? { ...x, grants: x.grants.filter((g) => g.agent !== a.name) } : x,
+                                  ),
+                                ),
+                              warn,
+                            )
+                          }
+                        >
+                          Revoke
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <SheetFooter className="mt-auto flex-row flex-wrap items-center gap-2 border-t border-border">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    write(
+                      (r) => r.rotateEnrollment(a.name),
+                      (secret) => {
+                        setEnroll(secret ?? null);
+                        setOnce(a.name);
+                        setOpen(null);
+                      },
+                      warn,
+                    )
+                  }
+                >
+                  <Icon name="rotate" />
+                  Rotate enrollment secret
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-(--destructive-text)"
+                  type="button"
+                  onClick={() =>
+                    write(
+                      (r) => r.deleteAgent(a.name),
+                      () => {
+                        setOpen(null);
+                        db.setAgents((as) => as.filter((x) => x !== a));
+                        db.say(`Removed ${a.name}`);
+                      },
+                      warn,
+                    )
+                  }
+                >
+                  Remove agent
+                </Button>
+              </SheetFooter>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </section>
   );
 }
