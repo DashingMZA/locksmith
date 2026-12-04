@@ -25,7 +25,7 @@ use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::routing::any;
 use ls_mcp_server::{Layer, Registry, agent_tools};
 use rmcp::model::{
@@ -368,6 +368,11 @@ impl ServerHandler for GatewayMcp {
         let agent = Self::agent(&context)?;
         // Only a registry name is ever recorded, never client-supplied text.
         let tool = self.registry.tool_name(&request.name).unwrap_or("unknown");
+        if is_blocked(&context) {
+            self.record(&agent, tool, McpOutcome::Denied, Some(McpReason::ToolError))
+                .await;
+            return Ok(mcp_tools::blocked_result().into());
+        }
         let settings = match self.settings.settings().await {
             Ok(s) => s,
             Err(_) => {
@@ -439,17 +444,17 @@ impl GatewayMcp {
     }
 }
 
-/// The `403 agent_blocked` for an agent blocked from the console.
-fn blocked() -> Response {
-    (
-        StatusCode::FORBIDDEN,
-        [(header::CACHE_CONTROL, "no-store")],
-        axum::Json(serde_json::json!({
-            "error": "agent_blocked",
-            "error_description": "This agent is blocked in the Locksmith console. Ask an admin to unblock it."
-        })),
-    )
-        .into_response()
+/// Set on a request by an agent blocked from the console: it stays connected and signed in, and
+/// every tool call answers that it is blocked ([`mcp_tools::blocked_result`]) until the block ends.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AgentBlocked;
+
+/// Whether the request in `context` comes from a blocked agent.
+pub(crate) fn is_blocked(context: &RequestContext<RoleServer>) -> bool {
+    context
+        .extensions
+        .get::<axum::http::request::Parts>()
+        .is_some_and(|p| p.extensions.get::<AgentBlocked>().is_some())
 }
 
 pub(crate) fn unauthorized(token_presented: bool) -> Response {
@@ -517,19 +522,19 @@ pub(crate) async fn admit(
         .extensions()
         .get::<axum::extract::OriginalUri>()
         .map_or_else(|| request.uri().path().to_owned(), |u| u.path().to_owned());
-    match endpoint.auth.authenticate(request.headers()).await {
-        Ok(identity) => {
+    match endpoint.auth.authenticate_mcp(request.headers()).await {
+        Ok((identity, blocked)) => {
             // A revoked agent is refused like a bad token, on calls and on a fresh initialize.
             if agent_revoked(endpoint, relay, &identity).await {
                 return Err(Box::new(endpoint.refuse(true, &path)));
             }
             endpoint.auth.touch(&identity, "mcp", "agent");
             request.extensions_mut().insert(identity);
+            if blocked {
+                request.extensions_mut().insert(AgentBlocked);
+            }
             Ok(identity)
         }
-        // A blocked agent is told so with a `403`, not the `401` challenge: signing in again would
-        // not help, and the client keeps its sign-in for when the block ends.
-        Err(crate::auth::AuthError::Blocked) => Err(Box::new(blocked())),
         Err(e) => {
             // The reason is a fixed label, never token text.
             tracing::debug!(reason = e.as_str(), "mcp request refused");

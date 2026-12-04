@@ -383,6 +383,33 @@ impl AgentAuth {
     /// [`Self::verify`], also returning the token's `exp` (Unix seconds) for callers that hold a
     /// session open for longer than one request.
     pub async fn verify_expiring(&self, token: &str) -> Result<(AgentIdentity, i64), AuthError> {
+        self.verify_with(token, false)
+            .await
+            .map(|(id, exp, _)| (id, exp))
+    }
+
+    /// [`Self::authenticate`] for the agent MCP endpoint: a blocked agent is not refused here but
+    /// answered `true`, so the endpoint keeps its connection and sign-in and refuses each tool call
+    /// instead. A `401` there would send the client back to sign in; a `403` reads as a broken server.
+    pub async fn authenticate_mcp(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<(AgentIdentity, bool), AuthError> {
+        let token = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| ls_service::auth::bearer(v.as_bytes()))
+            .ok_or(AuthError::Missing)?;
+        let token = std::str::from_utf8(token).map_err(|_| AuthError::Malformed)?;
+        self.verify_with(token, true)
+            .await
+            .map(|(id, _, blocked)| (id, blocked))
+    }
+
+    async fn verify_with(
+        &self,
+        token: &str,
+        allow_blocked: bool,
+    ) -> Result<(AgentIdentity, i64, bool), AuthError> {
         if token.len() > MAX_TOKEN_BYTES {
             return Err(AuthError::Malformed);
         }
@@ -404,8 +431,15 @@ impl AgentAuth {
         if self.org_id.is_some_and(|org| claims.org != org) {
             return Err(AuthError::WrongOrg);
         }
-        // Paused and revoked are checked before anything else is done for the agent.
-        self.check_request(claims.sub, claims.jti).await?;
+        // Paused and revoked are checked before anything else is done for the agent. A block is
+        // checked last, so `Blocked` means every other check passed.
+        let blocked = match self.check_request(claims.sub, claims.jti).await {
+            Err(AuthError::Blocked) if allow_blocked => true,
+            other => {
+                other?;
+                false
+            }
+        };
         Ok((
             AgentIdentity {
                 agent_id: claims.sub,
@@ -413,6 +447,7 @@ impl AgentAuth {
                 jti: claims.jti,
             },
             claims.exp,
+            blocked,
         ))
     }
 
@@ -856,6 +891,55 @@ mod tests {
         src.fail.store(false, Ordering::SeqCst);
         src.set(AccessState::default());
         assert!(a.verify(&t).await.is_ok(), "resume restores the same token");
+    }
+
+    /// A blocked agent is refused by `verify`, but the MCP endpoint's check lets it in, marked
+    /// blocked, so it keeps its connection and sign-in; when the block ends it is not marked.
+    #[tokio::test]
+    async fn the_mcp_check_admits_a_blocked_agent_marked_blocked() {
+        use crate::agent_access::testkit::StubAccess;
+        use crate::agent_access::{AccessCheck, AccessState};
+
+        let s = signer(1);
+        let src = Arc::new(StubAccess::default());
+        let a = auth(
+            Arc::new(StubJwks::with(vec![s.jwk().clone()])),
+            JwksSettings::default(),
+        )
+        .with_access(AccessCheck::new(src.clone(), Duration::ZERO));
+        let t = token(&s);
+        let agent = a.verify(&t).await.unwrap().agent_id;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            format!("Bearer {t}").parse().unwrap(),
+        );
+
+        src.set(AccessState {
+            paused: false,
+            revoked: Default::default(),
+            blocked: [agent].into(),
+        });
+        assert_eq!(a.verify(&t).await, Err(AuthError::Blocked));
+        let (id, blocked) = a.authenticate_mcp(&headers).await.unwrap();
+        assert_eq!((id.agent_id, blocked), (agent, true));
+
+        // Paused still wins over blocked: the MCP check refuses it.
+        src.set(AccessState {
+            paused: true,
+            revoked: Default::default(),
+            blocked: [agent].into(),
+        });
+        assert_eq!(
+            a.authenticate_mcp(&headers).await.map(|(_, b)| b),
+            Err(AuthError::Paused)
+        );
+
+        src.set(AccessState::default());
+        assert_eq!(
+            a.authenticate_mcp(&headers).await.map(|(_, b)| b),
+            Ok(false)
+        );
     }
 
     /// T8: a token refused because the org is paused is recorded under the token's agent.

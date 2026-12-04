@@ -285,8 +285,11 @@ export interface Client {
   listAgentProfiles(): Promise<AgentProfileList>;
   /** Revoke one session's token; the gateway refuses it within 10 seconds. */
   revokeAgentSession(id: string): Promise<void>;
-  /** Blocks an agent for an hour, a day or until unblocked: the gateway refuses its every call within 10 seconds. */
-  blockAgent(agentId: string, duration: "1h" | "24h" | "indefinite"): Promise<AgentBlock>;
+  /**
+   * Blocks an agent for a preset length, until a time (`until`, ISO, at most a year away) or until unblocked: its live
+   * sessions end and the gateway refuses its every call within 10 seconds; it keeps its sign-in.
+   */
+  blockAgent(agentId: string, end: { duration: "1h" | "24h" | "indefinite" } | { until: string }): Promise<AgentBlock>;
   /** Ends an agent's block now. */
   unblockAgent(agentId: string): Promise<AgentBlock>;
   /** Revoke every live session; returns how many. Agents keep their grants. */
@@ -507,8 +510,8 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     revokeAgentSession: async (session_id) => {
       await run(c.POST("/v1/agent-sessions/{session_id}/revoke", { params: { path: { session_id } } }));
     },
-    blockAgent: (agent_id, duration) =>
-      run(c.PUT("/v1/agents/{agent_id}/block", { params: { path: { agent_id } }, body: { duration } })),
+    blockAgent: (agent_id, end) =>
+      run(c.PUT("/v1/agents/{agent_id}/block", { params: { path: { agent_id } }, body: end })),
     unblockAgent: (agent_id) => run(c.DELETE("/v1/agents/{agent_id}/block", { params: { path: { agent_id } } })),
     revokeAllAgentSessions: async () => (await run(c.POST("/v1/agent-sessions/revoke-all"))).revoked,
     getAgentPause: async () => (await run(c.GET("/v1/orgs/current/agent-pause"))).paused,

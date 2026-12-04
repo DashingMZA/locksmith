@@ -1535,7 +1535,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        duration: "1h" | "24h" | "indefinite";
+                        duration?: "1h" | "24h" | "indefinite";
+                        /** Format: date-time */
+                        until?: string;
                     };
                 };
             };

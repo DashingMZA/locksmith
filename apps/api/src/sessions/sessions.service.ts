@@ -156,20 +156,23 @@ export class SessionsService {
   }
 
   /**
-   * `PUT /v1/agents/{agent_id}/block`: blocks one agent for an hour, a day, or until someone unblocks it. The gateway
-   * refuses its every request within 10 seconds (`GET /internal/v1/agent-access` lists it), so its live sessions are
-   * marked ended too. The agent keeps its sign-in: it resumes on its own when the block ends. Blocking again replaces
-   * the end of the block. An unknown agent is a 404.
+   * `PUT /v1/agents/{agent_id}/block`: blocks one agent for an hour, a day, until a time of the caller's choice, or until
+   * someone unblocks it. The gateway
+   * refuses its every request within 10 seconds (`GET /internal/v1/agent-access` lists it), and its live sessions end.
+   * The agent keeps its sign-in: while blocked, the gateway answers its ended tokens "blocked", not "revoked", so an MCP
+   * client stays connected; when the block ends it gets a new token with its refresh token, with nothing to redo.
+   * Blocking again replaces the end of the block. An unknown agent is a 404.
    */
   async block(
     agentId: string,
-    duration: "1h" | "24h" | "indefinite",
+    end: { duration?: "1h" | "24h" | "indefinite" | undefined; until?: string | undefined },
   ): Promise<{ blocked: true; until: string | null }> {
     const { orgId, tx, actor } = this.ctx();
-    const until =
-      duration === "indefinite"
-        ? sql<Date>`'infinity'::timestamptz`
-        : sql<Date>`now() + ${BLOCK_INTERVAL[duration]}::interval`;
+    const until = end.until
+      ? sql<Date>`${end.until}::timestamptz`
+      : end.duration === "1h" || end.duration === "24h"
+        ? sql<Date>`now() + ${BLOCK_INTERVAL[end.duration]}::interval`
+        : sql<Date>`'infinity'::timestamptz`;
     const row = await tx
       .updateTable("agents")
       .set({ blocked_until: until })

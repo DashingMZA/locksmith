@@ -301,6 +301,26 @@ describe("agent block", () => {
     await http.put(`/v1/agents/${y.agent}/block`).set(DEV_ORG, x.org).send({ duration: "1h" }).expect(404);
     await http.delete(`/v1/agents/${MISSING}/block`).set(DEV_ORG, x.org).expect(404);
     await http.put(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).send({ duration: "2h" }).expect(400);
+
+    // A time of one's own: in the future, at most a year away, and not together with a duration.
+    const at = new Date(Date.now() + 3 * 3_600_000);
+    at.setUTCMilliseconds(0);
+    const custom = await http
+      .put(`/v1/agents/${x.agent}/block`)
+      .set(DEV_ORG, x.org)
+      .send({ until: at.toISOString() })
+      .expect(200);
+    expect(Date.parse(custom.body.until)).toBe(at.getTime());
+    const past = new Date(Date.now() - 60_000).toISOString();
+    await http.put(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).send({ until: past }).expect(400);
+    const far = new Date(Date.now() + 400 * 24 * 3_600_000).toISOString();
+    await http.put(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).send({ until: far }).expect(400);
+    await http
+      .put(`/v1/agents/${x.agent}/block`)
+      .set(DEV_ORG, x.org)
+      .send({ duration: "1h", until: at.toISOString() })
+      .expect(400);
+    await http.put(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).send({}).expect(400);
     await http.put(`/v1/agents/${x.agent}/block`).send({ duration: "1h" }).expect(401);
     await a.close();
   });

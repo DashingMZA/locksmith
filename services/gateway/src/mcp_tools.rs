@@ -73,6 +73,17 @@ fn slug(v: Option<&Value>) -> Option<&str> {
     })
 }
 
+/// The tool error for every call of an agent blocked from the console. The agent stays connected
+/// and signed in, so the text tells the person why and that nothing needs to be redone.
+pub(crate) fn blocked_result() -> CallToolResult {
+    CallToolResult::structured_error(json!({"error": {
+        "code": "agent_blocked",
+        "status": 403,
+        "message": "Locksmith has blocked this agent. A workspace admin blocked it in the Locksmith console (Agents page). \
+    Calls work again when the block ends or an admin unblocks it; no need to reconnect or sign in again."
+    }}))
+}
+
 /// The tool error for a call refused before it ran (an unreadable switch).
 pub(crate) fn unavailable_result(code: &str) -> CallToolResult {
     tool_error(code, 503)
