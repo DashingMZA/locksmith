@@ -5,7 +5,7 @@ import { Card } from "@locksmith-hq/ui/card";
 import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
 import type { DefaultEnv } from "./data";
-import { RowMenu } from "./RowMenu";
+import { RowActions } from "@locksmith-hq/ui/row-actions";
 
 /**
  * The workspace's default environments: the list a new project starts with. Add, remove, reorder and tag production.
@@ -56,7 +56,7 @@ export function EnvEditor({
             )}
             {e.production && <Badge className="tag-prod">Production</Badge>}
             <span className="ml-auto" />
-            <RowMenu
+            <RowActions
               name={e.name}
               actions={[
                 ...(href ? [{ label: "Open page", run: () => (location.hash = href(e.name)) }] : []),

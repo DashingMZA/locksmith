@@ -6,6 +6,7 @@ import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
+import { SettingRow } from "@locksmith-hq/ui/setting-row";
 import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
@@ -1556,15 +1557,6 @@ function Templates({ sub, say }: PageProps) {
 
 /* ---------------------------------------------------------------- Settings */
 
-const Row = ({ title, about, children }: { title: string; about?: React.ReactNode; children: React.ReactNode }) => (
-  <div className="set-row">
-    <div>
-      <b>{title}</b>
-      {about && <p>{about}</p>}
-    </div>
-    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
-  </div>
-);
 
 function CertSettings({ say }: PageProps) {
   const [saved, setSaved] = useSettings(),
@@ -1589,7 +1581,7 @@ function CertSettings({ say }: PageProps) {
       </div>
       <Card variant="panel" className="panel block" role="region" aria-labelledby="cs-issue">
         <h2 id="cs-issue">Issuing</h2>
-        <Row title="Default profile" about="Chosen first in the issue form.">
+        <SettingRow title="Default profile" about="Chosen first in the issue form.">
           <Dropdown aria-label="Default profile" value={s.profile} onChange={(e) => set("profile", e)}>
             {profiles.map((p) => (
               <Option key={p.id} value={p.id}>
@@ -1597,8 +1589,8 @@ function CertSettings({ say }: PageProps) {
               </Option>
             ))}
           </Dropdown>
-        </Row>
-        <Row title="Default lifetime" about="A profile's longest lifetime still wins if it is shorter.">
+        </SettingRow>
+        <SettingRow title="Default lifetime" about="A profile's longest lifetime still wins if it is shorter.">
           <Dropdown aria-label="Default lifetime" value={s.lifetime} onChange={(e) => set("lifetime", Number(e))}>
             {LIFETIMES.map(([v, l]) => (
               <Option key={v} value={v}>
@@ -1606,8 +1598,8 @@ function CertSettings({ say }: PageProps) {
               </Option>
             ))}
           </Dropdown>
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Renew when this many days remain"
           about="Marks certificates as expiring soon, and renews automatic ones."
         >
@@ -1623,8 +1615,8 @@ function CertSettings({ say }: PageProps) {
             />{" "}
             days
           </span>
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Warn this many days before a certificate expires"
           about={
             <>
@@ -1644,17 +1636,17 @@ function CertSettings({ say }: PageProps) {
             />{" "}
             days
           </span>
-        </Row>
+        </SettingRow>
       </Card>
       <Card variant="panel" className="panel block" role="region" aria-labelledby="cs-enroll">
         <h2 id="cs-enroll">Enrollment</h2>
-        <Row title="ACME" about="Lets servers and tools such as certbot request and renew certificates themselves.">
+        <SettingRow title="ACME" about="Lets servers and tools such as certbot request and renew certificates themselves.">
           <Switch label="Allow ACME" checked={s.acme} onChange={(on) => set("acme", on)} />
-        </Row>
+        </SettingRow>
         {s.acme && (
-          <Row title="ACME directory address" about="Point your ACME client at this address.">
+          <SettingRow title="ACME directory address" about="Point your ACME client at this address.">
             <code>https://ca.acme.example/acme/directory</code>
-          </Row>
+          </SettingRow>
         )}
       </Card>
       {dirty && (

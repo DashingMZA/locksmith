@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Card } from "@locksmith-hq/ui/card";
 import { Switch, warn } from "./kit";
 import { Button } from "@locksmith-hq/ui/button";
+import { SettingRow } from "@locksmith-hq/ui/setting-row";
 import { Input } from "@locksmith-hq/ui/input";
 import { useState } from "react";
 import * as seed from "./data";
@@ -36,27 +37,6 @@ function Paid({ feature, action }: { feature: Feature; action: string }) {
     </Button>
   );
 }
-
-const Row = ({
-  title,
-  about,
-  needs,
-  children,
-}: {
-  title: string;
-  about?: string;
-  /** The feature this row needs; its plan is shown beside the title while the plan lacks it. */
-  needs?: Feature;
-  children: React.ReactNode;
-}) => (
-  <div className="set-row">
-    <div>
-      <b>{title}</b> {needs && <GateBadge feature={needs} />}
-      {about && <p>{about}</p>}
-    </div>
-    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
-  </div>
-);
 
 const ICON_TYPES = ["image/png", "image/jpeg", "image/svg+xml", "image/webp"];
 // The control plane keeps the icon as a data URL on the workspace (migration 0033), so it stays small.
@@ -169,13 +149,13 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
 
       <Card variant="panel" className="panel block" role="region" aria-labelledby="set-general">
         <h2 id="set-general">General</h2>
-        <Row
+        <SettingRow
           title={org ? "Organization name" : "Workspace name"}
           about="Shown in the selector at the top right and on invoices."
         >
           <Input aria-label="Name" value={s.name} onChange={(e) => set("name", e.target.value)} required />
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Icon"
           about="Your logo, shown beside the name in the workspace selector. PNG, JPG, SVG or WebP, up to 64 KB."
         >
@@ -204,13 +184,13 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
               </span>
             )}
           </span>
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Region"
           about="Where this workspace's data is stored. It is chosen when the workspace is created and cannot be changed."
         >
           <span className="set-fixed">{regionLabel(ws.region ?? "us-east-1")}</span>
-        </Row>
+        </SettingRow>
       </Card>
 
       <Card variant="panel" className="panel block" role="region" aria-labelledby="set-signin">
@@ -220,21 +200,21 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
             These are set on the sign-in service for every workspace for now, so they cannot be changed here yet.
           </p>
         )}
-        <Row title="Email and password">{toggle("password", "Allow email and password")}</Row>
-        <Row title="Google">{toggle("google", "Allow Google sign-in")}</Row>
-        <Row title="GitHub">{toggle("github", "Allow GitHub sign-in")}</Row>
-        <Row
+        <SettingRow title="Email and password">{toggle("password", "Allow email and password")}</SettingRow>
+        <SettingRow title="Google">{toggle("google", "Allow Google sign-in")}</SettingRow>
+        <SettingRow title="GitHub">{toggle("github", "Allow GitHub sign-in")}</SettingRow>
+        <SettingRow
           title="Require a second step"
           about="A code from an authenticator app after the password. Google and GitHub sign-ins use their own second step."
         >
           {toggle("twoStep", "Require a second step")}
-        </Row>
-        <Row title="Single sign-on" about={FEATURES.sso.about} needs="sso">
+        </SettingRow>
+        <SettingRow title="Single sign-on" about={FEATURES.sso.about} badge={<GateBadge feature="sso" />}>
           <Paid feature="sso" action="Set up" />
-        </Row>
-        <Row title="User provisioning" about={FEATURES.scim.about} needs="scim">
+        </SettingRow>
+        <SettingRow title="User provisioning" about={FEATURES.scim.about} badge={<GateBadge feature="scim" />}>
           <Paid feature="scim" action="Set up" />
-        </Row>
+        </SettingRow>
         {noSignIn && (
           <Alert variant="destructive">
             <AlertDescription>Every sign-in method is off. Turn one on, or nobody can sign in.</AlertDescription>
@@ -244,17 +224,17 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
 
       <Card variant="panel" className="panel block" role="region" aria-labelledby="set-audit">
         <h2 id="set-audit">Audit</h2>
-        <Row
+        <SettingRow
           title="Audit file export"
           about="Export the audit ledger as a file, with its proof that nothing was changed. In every plan."
         >
           <Button variant="outline" size="sm" type="button" onClick={exportAudit} disabled={exporting}>
             {exporting ? "Exporting…" : "Export"}
           </Button>
-        </Row>
-        <Row title="Audit streaming" about={FEATURES.streaming.about} needs="streaming">
+        </SettingRow>
+        <SettingRow title="Audit streaming" about={FEATURES.streaming.about} badge={<GateBadge feature="streaming" />}>
           <Paid feature="streaming" action="Set up" />
-        </Row>
+        </SettingRow>
       </Card>
 
       <Card variant="panel" className="panel danger-zone block" role="region" aria-labelledby="set-danger">

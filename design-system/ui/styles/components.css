@@ -124,11 +124,24 @@
 .ls-facts dt { color: var(--muted-foreground); }
 .ls-facts dd { margin: 0; }
 .ls-set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 0; border-top: 1px solid var(--border); }
-.ls-set-row:first-child { border-top: 0; padding-top: 0; }
+.ls-set-row:first-of-type { border-top: 0; padding-top: 0; }
 .ls-set-row:last-child { padding-bottom: 0; }
 .ls-set-row > div:first-child { flex: 1 1 240px; }
 .ls-set-row b { font-weight: 600; }
 .ls-set-row p { margin: 2px 0 0; font-size: var(--font-size-sm); color: var(--muted-foreground); max-width: 60ch; }
+.ls-set-row > .set-ctl { flex: 0 1 auto; min-width: 0; text-align: right; }
+
+/* Brand icon: another company's logo. A one-colour one is a mask filled with the text colour. */
+.ls-brand-icon { display: inline-block; flex: none; background: center / contain no-repeat; }
+.ls-brand-icon[data-mono] { background-color: currentColor; mask: center / contain no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; }
+
+/* Step list: numbered instructions, the numbers joined by a line. */
+.ls-step-list { counter-reset: ls-step; margin: 0; padding: 0; list-style: none; }
+.ls-step-list > li { counter-increment: ls-step; position: relative; padding: 0 0 20px 40px; }
+.ls-step-list > li::before { content: counter(ls-step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: var(--brand-foreground); font-size: var(--font-size-sm); font-weight: 700; }
+.ls-step-list > li:not(:last-child)::after { content: ""; position: absolute; left: 12.5px; top: 30px; bottom: 4px; width: 1px; background: var(--border); }
+.ls-step-list > li > h3 { margin: 2px 0 4px; font-size: var(--font-size-md); font-weight: 600; }
+.ls-step-list > li > p { margin: 0 0 10px; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 
 /* Meter: a ten-notch gauge. */
 .ls-meter { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 320px; }

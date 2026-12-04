@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { StatusView } from "@locksmith/api-types";
 import * as api from "./api";
 import {
@@ -12,12 +12,10 @@ import {
   Lock,
   LockOpen,
   Monitor,
-  Moon,
   Plug,
   Power,
   ScrollText,
   SquareTerminal,
-  Sun,
   Ticket,
   TriangleAlert,
   Waypoints,
@@ -40,7 +38,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
 } from "@locksmith-hq/ui/sidebar";
-import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
+import { AppearanceToggle, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Wordmark } from "@locksmith-hq/ui/wordmark";
 import { InlineCode } from "./ui";
 import {
@@ -103,42 +101,6 @@ const TAB_ICON: Record<Tab, LucideIcon> = {
 };
 const POLL_MS = 5000;
 
-type Appearance = "system" | "light" | "dark";
-const APPEARANCE: { v: Appearance; label: string; Icon: LucideIcon }[] = [
-  { v: "system", label: "System", Icon: Monitor },
-  { v: "light", label: "Light", Icon: Sun },
-  { v: "dark", label: "Dark", Icon: Moon },
-];
-const PREF = "locksmith.appearance";
-const readPref = (): Appearance => {
-  try {
-    const v = localStorage.getItem(PREF);
-    return v === "light" || v === "dark" ? v : "system";
-  } catch {
-    return "system";
-  }
-};
-
-/** Sets `data-theme` on <html> from the stored choice, following the system while it is "system". */
-function useAppearance() {
-  const [pref, setPref] = useState<Appearance>(readPref);
-  useLayoutEffect(() => {
-    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const apply = () => {
-      document.documentElement.dataset.theme = pref === "system" ? (mq?.matches ? "dark" : "light") : pref;
-    };
-    apply();
-    mq?.addEventListener?.("change", apply);
-    try {
-      if (pref === "system") localStorage.removeItem(PREF);
-      else localStorage.setItem(PREF, pref);
-    } catch {
-      /* storage blocked: keep the choice for this window only */
-    }
-    return () => mq?.removeEventListener?.("change", apply);
-  }, [pref]);
-  return [pref, setPref] as const;
-}
 
 /** `since`: when the vault last changed to its current state, from the ledger's UNLOCK/LOCK events. */
 interface Counts {
@@ -154,7 +116,7 @@ export function App() {
   const [counts, setCounts] = useState<Counts>({});
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
-  const [appearance, setAppearance] = useAppearance();
+  const [appearance, setAppearance] = useAppearance({ storageKey: "locksmith.appearance" });
 
   const refresh = useCallback(async () => {
     try {
@@ -264,22 +226,13 @@ export function App() {
           </nav>
         </SidebarContent>
         <SidebarFooter className="gap-3">
-          <ToggleGroup
-            type="single"
-            size="sm"
-            aria-label="Appearance"
-            className="w-full"
+          <AppearanceToggle
+            labels
+            // The sidebar is narrow: smaller words and padding so the three names fit.
+            className="[&_[data-slot=toggle-group-item]]:px-1 [&_[data-slot=toggle-group-item]]:text-xs"
             value={appearance}
-            // Radix sends "" when the pressed item is pressed again; one appearance is always chosen.
-            onValueChange={(v) => v && setAppearance(v as Appearance)}
-          >
-            {APPEARANCE.map(({ v, label, Icon }) => (
-              <ToggleGroupItem key={v} value={v} title={`Appearance: ${label}`} className="flex-1 px-1 text-xs">
-                <Icon />
-                {label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+            onValueChange={setAppearance}
+          />
           <Pill tone={down ? "danger" : st ? "live" : undefined} className="w-fit">
             <span>
               <b>locksmithd</b> · {down ? "not running" : st ? "running" : "connecting"}

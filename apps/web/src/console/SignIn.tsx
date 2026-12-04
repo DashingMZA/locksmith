@@ -6,7 +6,7 @@ import { Card } from "@locksmith-hq/ui/card";
 import { Mark } from "@locksmith-hq/ui/mark";
 import { useState } from "react";
 import { Wordmark } from "@locksmith-hq/ui/wordmark";
-import { AppearanceToggle } from "./appearance";
+import { AppearanceToggle, useAppearance } from "@locksmith-hq/ui/appearance";
 import type { AuthService, Provider } from "./auth";
 
 const CHOICES: Record<Provider, string> = {
@@ -61,10 +61,11 @@ export function SignIn({ auth, notice }: { auth: AuthService; notice?: string })
   const providers = auth.providers ?? ["github", "google", "email"];
   // Hovering the mark unlocks it, as on the console sidebar and the design-system site.
   const [open, setOpen] = useState(false);
+  const [appearance, setAppearance] = useAppearance();
   return (
     // A soft glow of the brand colour behind the card, from the top of the page.
     <main className="relative grid min-h-screen place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklab,var(--brand)_14%,transparent),transparent_70%)] p-6">
-      <AppearanceToggle className="absolute top-4 right-4" />
+      <AppearanceToggle value={appearance} onValueChange={setAppearance} className="absolute top-4 right-4" />
       <Card className="animate-in fade-in-0 duration-300 motion-reduce:animate-none w-full max-w-[380px] items-center gap-3.5 rounded-[18px] px-7 pt-9 pb-6 text-center shadow-md">
         <Mark size={72} open={open} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} />
         <h1 className="m-0 mt-1">

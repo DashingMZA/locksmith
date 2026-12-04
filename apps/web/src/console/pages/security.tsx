@@ -4,6 +4,7 @@ import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
+import { SettingRow } from "@locksmith-hq/ui/setting-row";
 import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
@@ -447,15 +448,6 @@ function Rules({ say }: PageProps) {
 }
 
 /* ---------- Settings ---------- */
-const Row = ({ title, about, children }: { title: string; about: string; children: React.ReactNode }) => (
-  <div className="set-row">
-    <div>
-      <b>{title}</b>
-      <p>{about}</p>
-    </div>
-    <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
-  </div>
-);
 
 // When scans run and what Locksmith does on its own.
 function SecuritySettings({ say }: PageProps) {
@@ -493,16 +485,16 @@ function SecuritySettings({ say }: PageProps) {
       />
       <Card variant="panel" className="panel block" role="region" aria-labelledby="sec-when">
         <h2 id="sec-when">When to scan</h2>
-        <Row title="Scan on every push" about="Checks the new commits on every branch as soon as they arrive.">
+        <SettingRow title="Scan on every push" about="Checks the new commits on every branch as soon as they arrive.">
           {sw("onPush", "Scan on every push")}
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Block a merge on a critical finding"
           about="A pull request cannot be merged while a secret that still works is in it."
         >
           {sw("blockMerge", "Block a merge on a critical finding")}
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Scan agent transcripts"
           about={
             s.transcripts
@@ -511,16 +503,16 @@ function SecuritySettings({ say }: PageProps) {
           }
         >
           {sw("transcripts", "Scan agent transcripts")}
-        </Row>
+        </SettingRow>
       </Card>
       <Card variant="panel" className="panel block" role="region" aria-labelledby="sec-after">
         <h2 id="sec-after">After a finding</h2>
-        <Row
+        <SettingRow
           title="Open a rotation automatically"
           about="When a new finding matches a Locksmith secret, it arrives with a rotation already opened. You still approve the new value."
         >
           {sw("autoRotate", "Open a rotation automatically")}
-        </Row>
+        </SettingRow>
       </Card>
       {dirty && (
         <div className="savebar" role="status">

@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
 import { Button } from "@locksmith-hq/ui/button";
+import { SettingRow } from "@locksmith-hq/ui/setting-row";
 import { Input } from "@locksmith-hq/ui/input";
 import { Dropdown, Option } from "../../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
@@ -419,18 +420,6 @@ function Sel({
   );
 }
 
-function Row({ title, about, children }: { title: string; about: string; children: React.ReactNode }) {
-  return (
-    <div className="set-row">
-      <div>
-        <b>{title}</b>
-        <p>{about}</p>
-      </div>
-      <div className="set-ctl min-w-0 flex-[0_1_auto] text-right">{children}</div>
-    </div>
-  );
-}
-
 function NotFound({ what, list, href, name }: { what: string; list: string; href: string; name: string }) {
   return (
     <section>
@@ -764,7 +753,7 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
             <dd>{next === null ? "Manual only" : late > 0 ? `Overdue by ${days(late)}` : inTime(next)}</dd>
           </div>
         </dl>
-        <Row
+        <SettingRow
           title="Enabled"
           about={
             k.deleteAt
@@ -777,16 +766,16 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
             checked={k.enabled && !k.deleteAt}
             onChange={(on) => kms.setEnabled(k, on)}
           />
-        </Row>
-        <Row title="Rotation" about="Rotating adds a new version. Older versions still open data they protected.">
+        </SettingRow>
+        <SettingRow title="Rotation" about="Rotating adds a new version. Older versions still open data they protected.">
           <Sel
             label="Rotation schedule"
             value={String(k.every ?? 0)}
             onChange={(x) => kms.setEvery(k, Number(x) || null)}
             options={ROTATIONS.map(([n, t]) => [String(n), t])}
           />
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Deletion"
           about={
             k.deleteAt
@@ -826,7 +815,7 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
               Schedule deletion
             </Button>
           )}
-        </Row>
+        </SettingRow>
       </Card>
 
       <Card variant="panel" className="panel block">
@@ -1251,7 +1240,7 @@ function Settings({ say }: PageProps) {
       </div>
       <Card variant="panel" className="panel block" role="region" aria-labelledby="kms-keys">
         <h2 id="kms-keys">Keys</h2>
-        <Row
+        <SettingRow
           title="Default rotation"
           about="The rotation a new key starts with. Rotating adds a new version; older versions still open data they protected."
         >
@@ -1261,8 +1250,8 @@ function Settings({ say }: PageProps) {
             onChange={(x) => set("rotation", Number(x))}
             options={ROTATIONS.map(([n, t]) => [String(n), t])}
           />
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           title="Wait before a deletion takes effect"
           about="A deleted key is disabled for this long and can be brought back. After that, data it protects cannot be read."
         >
@@ -1272,18 +1261,18 @@ function Settings({ say }: PageProps) {
             onChange={(x) => set("wait", Number(x))}
             options={[7, 14, 30].map((n): [string, string] => [String(n), days(n)])}
           />
-        </Row>
+        </SettingRow>
       </Card>
       <Card variant="panel" className="panel block" role="region" aria-labelledby="kms-root">
         <h2 id="kms-root">Root key</h2>
-        <Row
+        <SettingRow
           title="Where the root key lives"
           about="The root key protects all other keys. It is set when the workspace is created, so changing it re-wraps every key."
         >
           {pick("root", "Where the root key lives", ["Locksmith-managed", "Your own AWS KMS"])}
-        </Row>
+        </SettingRow>
         {s.root === "Your own AWS KMS" && (
-          <Row
+          <SettingRow
             title="AWS connection"
             about="Locksmith asks your AWS account to unwrap keys. If you turn that off in AWS, every key stops working at once."
           >
@@ -1296,7 +1285,7 @@ function Settings({ say }: PageProps) {
             ) : (
               <span className="set-fixed">No AWS connection yet. Add one in Integrations.</span>
             )}
-          </Row>
+          </SettingRow>
         )}
       </Card>
       {changed.length > 0 && (
