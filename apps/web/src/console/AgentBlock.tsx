@@ -3,22 +3,41 @@ import { Ban, ChevronDown } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@locksmith-hq/ui/alert";
 import { Button } from "@locksmith-hq/ui/button";
 import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
+import { DatePicker } from "@locksmith-hq/ui/date-picker";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@locksmith-hq/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@locksmith-hq/ui/dropdown-menu";
+import { Input } from "@locksmith-hq/ui/input";
+import { Label } from "@locksmith-hq/ui/label";
 
-/** How long a block lasts: an hour, a day, or until someone unblocks the agent. */
-export type BlockDuration = "1h" | "24h" | "indefinite";
+/** When a block ends: at a time (ISO), or when someone unblocks the agent. */
+export type BlockEnd = { until: string } | { duration: "indefinite" };
 
-const DURATIONS: [BlockDuration, string, string][] = [
-  ["1h", "For 1 hour", "for an hour"],
-  ["24h", "For 24 hours", "for 24 hours"],
-  ["indefinite", "Until I unblock it", "until someone unblocks it"],
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** The usual lengths, one click each: [label, length in ms, words for the confirmation]. */
+const PRESETS: [string, number, string][] = [
+  ["For 15 minutes", 15 * MINUTE, "for 15 minutes"],
+  ["For 1 hour", HOUR, "for an hour"],
+  ["For 8 hours", 8 * HOUR, "for 8 hours"],
+  ["For 1 day", 24 * HOUR, "for a day"],
+  ["For 1 week", 7 * 24 * HOUR, "for a week"],
 ];
+/** The API's limit for a timed block; longer is "until I unblock it". */
+const MAX_DAYS = 365;
 
 /** An agent's block as the API reports it: `until` is null for a block with no end. */
 export type Block = { until: string | null } | null | undefined;
@@ -27,23 +46,28 @@ export type Block = { until: string | null } | null | undefined;
 export const blockOf = (a: { block?: Block; profile?: { block: Block } | undefined } | undefined): Block =>
   a?.profile ? a.profile.block : a?.block;
 
-/** When a block chosen now ends, for sample data (the API answers its own). */
-export const endOf = (d: BlockDuration): string | null =>
-  d === "indefinite" ? null : new Date(Date.now() + (d === "1h" ? 1 : 24) * 3_600_000).toISOString();
+/** When a block ends, as the API answers it (for sample data, which has no API). */
+export const endOf = (e: BlockEnd): string | null => ("until" in e ? e.until : null);
 
-/** "until 22:50", "until Fri 22:50" or "until unblocked". */
+/** "until 22:50", "until Fri 22:50", "until 12 Dec, 22:50" or "until unblocked". */
 export function blockedUntil(block: NonNullable<Block>): string {
   if (!block.until) return "until unblocked";
   const d = new Date(block.until);
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const today = d.toDateString() === new Date().toDateString();
-  return `until ${today ? "" : `${d.toLocaleDateString([], { weekday: "short" })} `}${time}`;
+  if (d.toDateString() === new Date().toDateString()) return `until ${time}`;
+  if (d.getTime() - Date.now() < 6 * 24 * HOUR)
+    return `until ${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  return `until ${d.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
 }
 
+const pad = (n: number) => String(n).padStart(2, "0");
+const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
 /**
- * Block one agent. Blocked, the gateway refuses its every call within 10 seconds, the tokens it already has included;
- * it stays connected and signed in, and resumes on its own when the block ends. A choice of how long, then a confirmation.
- * Nothing while the agent is blocked: the BlockedNotice beside it carries the way out.
+ * Block one agent. Blocked, its live sessions end and the gateway refuses its every call within 10 seconds; it stays
+ * connected and signed in, and works again on its own when the block ends. One click for the usual lengths, a date
+ * and time of your own, or until someone unblocks it; then a confirmation. Nothing while the agent is blocked: the
+ * BlockedNotice beside it carries the way out.
  */
 export function AgentBlockButton({
   name,
@@ -53,12 +77,30 @@ export function AgentBlockButton({
 }: {
   name: string;
   block: Block;
-  onBlock: (d: BlockDuration) => void;
+  onBlock: (e: BlockEnd) => void;
   size?: "sm" | "default";
 }) {
-  const [asking, setAsking] = useState<BlockDuration | null>(null);
+  // A preset or "until unblocked" waiting for its confirmation, with its words.
+  const [asking, setAsking] = useState<{ ms: number | null; words: string } | null>(null);
+  const [custom, setCustom] = useState(false);
+  const tomorrow = new Date(Date.now() + 24 * HOUR);
+  const [day, setDay] = useState(ymd(tomorrow));
+  const [time, setTime] = useState("09:00");
   if (block) return null;
-  const pick = DURATIONS.find(([d]) => d === asking);
+  const at = new Date(`${day}T${time || "00:00"}`);
+  const late = new Date(Date.now() + MAX_DAYS * 24 * HOUR);
+  const problem = !day
+    ? "Pick a day."
+    : Number.isNaN(at.getTime()) || at.getTime() <= Date.now()
+      ? "Pick a time in the future."
+      : at > late
+        ? "At most a year away. For longer, block it until you unblock it."
+        : "";
+  const openCustom = () => {
+    setDay(ymd(tomorrow));
+    setTime("09:00");
+    setCustom(true);
+  };
   return (
     <>
       <DropdownMenu modal={false}>
@@ -69,30 +111,86 @@ export function AgentBlockButton({
             <ChevronDown className="opacity-70" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" className="min-w-56">
           <DropdownMenuLabel>Block {name}</DropdownMenuLabel>
-          {DURATIONS.map(([d, label]) => (
-            <DropdownMenuItem key={d} onSelect={() => setAsking(d)}>
+          {PRESETS.map(([label, ms, words]) => (
+            <DropdownMenuItem key={label} onSelect={() => setAsking({ ms, words })}>
               {label}
             </DropdownMenuItem>
           ))}
+          <DropdownMenuItem onSelect={openCustom}>Until a date and time…</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setAsking({ ms: null, words: "until someone unblocks it" })}>
+            Until I unblock it
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <ConfirmDialog
         danger
         open={asking !== null}
         onClose={() => setAsking(null)}
-        onConfirm={() => (asking ? onBlock(asking) : undefined)}
-        title={`Block ${name} ${pick?.[2] ?? ""}?`}
+        onConfirm={() => {
+          if (!asking) return;
+          onBlock(
+            asking.ms === null ? { duration: "indefinite" } : { until: new Date(Date.now() + asking.ms).toISOString() },
+          );
+        }}
+        title={`Block ${name} ${asking?.words ?? ""}?`}
         confirmLabel="Block agent"
       >
-        Within 10 seconds the gateway refuses every call it makes, with any token. It stays connected and signed in:
-        each call answers that it is blocked, and it works again{" "}
-        {asking === "indefinite"
+        Within 10 seconds its live sessions end and the gateway refuses every call it makes. It stays connected and
+        signed in: each call answers that it is blocked, and it works again{" "}
+        {asking?.ms === null
           ? "as soon as someone unblocks it"
           : "on its own when the block ends, or when you unblock it"}
-        , with nothing to reconnect.
+        .
       </ConfirmDialog>
+      <Dialog open={custom} onOpenChange={setCustom}>
+        <DialogContent className="sm:max-w-[420px]">
+          <DialogHeader>
+            <DialogTitle>Block {name} until…</DialogTitle>
+            <DialogDescription>
+              Its live sessions end and every call it makes is refused until then. It stays connected and signed in, and
+              works again on its own at that time.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (problem) return;
+              onBlock({ until: at.toISOString() });
+              setCustom(false);
+            }}
+          >
+            <div className="grid grid-cols-[minmax(0,1fr)_120px] items-start gap-3">
+              <DatePicker
+                label="Day"
+                value={day}
+                min={ymd(new Date())}
+                max={ymd(late)}
+                presets={[1, 3, 7, 30]}
+                onChange={setDay}
+              />
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="block-time">Time</Label>
+                <Input id="block-time" type="time" value={time} required onChange={(e) => setTime(e.target.value)} />
+              </div>
+            </div>
+            <p className={`m-0 text-[13px] ${problem ? "text-(--destructive-text)" : "text-muted-foreground"}`}>
+              {problem || `Blocked ${blockedUntil({ until: at.toISOString() })}.`}
+            </p>
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => setCustom(false)}>
+                Cancel
+              </Button>
+              <Button variant="destructive" type="submit" disabled={!!problem}>
+                Block agent
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

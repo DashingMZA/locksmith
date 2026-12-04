@@ -46,15 +46,7 @@ import { Sessions, personOf } from "./Sessions";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
-import {
-  AgentBlockButton,
-  BlockedNotice,
-  blockOf,
-  blockedUntil,
-  endOf,
-  type Block,
-  type BlockDuration,
-} from "./AgentBlock";
+import { AgentBlockButton, BlockedNotice, blockOf, blockedUntil, endOf, type Block, type BlockEnd } from "./AgentBlock";
 import type { AgentProfile } from "@locksmith/control-plane-client";
 import { liveReady, pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
@@ -405,7 +397,7 @@ interface Db {
   agents: Agent[];
   paused: boolean;
   revoke: (ids: string[]) => void;
-  block: (agent: string, d: BlockDuration) => void;
+  block: (agent: string, d: BlockEnd) => void;
   unblock: (agent: string) => void;
   pause: () => void;
   resume: () => void;
@@ -597,20 +589,21 @@ export function Console() {
       warn,
     );
   };
-  // A block lives on the agent (its profile when connected). Its sessions stay: it keeps its sign-in and connection,
-  // and the gateway refuses each call it makes until the block ends.
+  // A block lives on the agent (its profile when connected) and ends its live sessions; the agent keeps its sign-in
+  // and connection, and the gateway refuses each call it makes until the block ends.
   const setBlock = (name: string, b: Block) =>
     setAgents((as) =>
       as.map((a) =>
         a.name !== name ? a : a.profile ? { ...a, profile: { ...a.profile, block: b ?? null } } : { ...a, block: b },
       ),
     );
-  const block = (name: string, d: BlockDuration) =>
+  const block = (name: string, d: BlockEnd) =>
     write(
       (r) => r.blockAgent(name, d),
       (answer) => {
         const b = { until: answer ? answer.until : endOf(d) };
         setBlock(name, b);
+        setSessions((ss) => ss.map(ended(live.filter((s) => s.agent === name).map((s) => s.id))));
         say(`Blocked ${agentLabel(name).name} ${blockedUntil(b)}. The gateway refuses it within 10 seconds.`);
       },
       warn,

@@ -33,7 +33,23 @@ export const AgentSessionList = z.object({ items: z.array(AgentSession) });
 export const AgentSessionParams = z.object({ session_id: z.string() });
 /** How long a block lasts: an hour, a day, or until someone unblocks the agent. */
 const BlockDuration = z.enum(["1h", "24h", "indefinite"]);
-export const NewAgentBlock = z.strictObject({ duration: BlockDuration });
+/** The longest timed block; longer is "until unblocked". */
+const MAX_BLOCK_MS = 366 * 24 * 3_600_000;
+/**
+ * A block: a `duration`, or an `until` time of your own (in the future, at most a year away). Exactly one of the two.
+ */
+export const NewAgentBlock = z
+  .strictObject({
+    duration: BlockDuration.optional(),
+    until: z.iso
+      .datetime({ offset: true })
+      .refine((t) => {
+        const ms = Date.parse(t) - Date.now();
+        return ms > 0 && ms <= MAX_BLOCK_MS;
+      }, "until must be in the future and at most a year away")
+      .optional(),
+  })
+  .refine((b) => (b.duration === undefined) !== (b.until === undefined), "give either duration or until");
 export const AgentBlockParams = z.object({ agent_id: z.string() });
 /**
  * An agent's block. While `blocked`, the gateway refuses its every request (its tokens already handed out included)

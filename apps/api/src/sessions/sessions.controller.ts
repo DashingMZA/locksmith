@@ -53,7 +53,7 @@ export class AgentBlockController {
 
   @Put()
   async block(@Param("agentId") agentId: string, @Body() body: unknown) {
-    return this.svc.block(pathId(agentId), NewAgentBlock.parse(body).duration);
+    return this.svc.block(pathId(agentId), NewAgentBlock.parse(body));
   }
 
   @Delete()

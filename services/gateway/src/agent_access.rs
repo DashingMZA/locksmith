@@ -174,13 +174,15 @@ impl AccessCheck {
     }
 
     /// [`Self::check`], and the agent must not be blocked: the check of a caller that already
-    /// holds an identity (a long-lived Postgres session), never recorded.
+    /// holds an identity (a long-lived Postgres session), never recorded. A block ends the agent's
+    /// sessions, so a blocked agent's token is usually revoked too: it is answered `Blocked`, not
+    /// `Revoked`, so the client is told why and keeps its sign-in (a `401` would send it back to
+    /// sign in). Once the block ends its revoked token is refused and it signs in with its refresh token.
     pub async fn check_held(&self, agent_id: Uuid, jti: Option<Uuid>) -> Result<(), Refusal> {
-        self.check(jti).await?;
-        if self.blocked(agent_id).await {
-            return Err(Refusal::Blocked);
+        match self.check(jti).await {
+            Ok(()) | Err(Refusal::Revoked) if self.blocked(agent_id).await => Err(Refusal::Blocked),
+            other => other,
         }
-        Ok(())
     }
 
     /// Whether `agent_id` is blocked, from the same cached state as [`Self::check`]. A state that
@@ -482,6 +484,26 @@ mod tests {
         assert_eq!(check.check_held(AGENT, None).await, Err(Refusal::Blocked));
         let other = Uuid::from_u128(77);
         assert_eq!(check.check_agent(other, Some(JTI)).await, Ok(()));
+        // The block ended its sessions: its revoked token still reads as blocked, not revoked.
+        src.set(AccessState {
+            paused: false,
+            revoked: HashSet::from([JTI]),
+            blocked: HashSet::from([AGENT]),
+        });
+        assert_eq!(
+            check.check_agent(AGENT, Some(JTI)).await,
+            Err(Refusal::Blocked)
+        );
+        // Unblocked: that token is revoked (the client signs in again with its refresh token).
+        src.set(AccessState {
+            paused: false,
+            revoked: HashSet::from([JTI]),
+            blocked: HashSet::new(),
+        });
+        assert_eq!(
+            check.check_agent(AGENT, Some(JTI)).await,
+            Err(Refusal::Revoked)
+        );
         src.set(AccessState::default());
         assert_eq!(check.check_agent(AGENT, Some(JTI)).await, Ok(()));
     }

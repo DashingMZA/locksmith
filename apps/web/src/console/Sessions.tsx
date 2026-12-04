@@ -13,7 +13,7 @@ import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { SessionCard } from "@locksmith-hq/ui/session-card";
 import { AgentLogo, agentLabel, agentLogoFor } from "@locksmith-hq/ui/agent-logo";
 import { Badge } from "@locksmith-hq/ui/badge";
-import { AgentBlockButton, BlockedNotice, blockOf, type BlockDuration } from "./AgentBlock";
+import { AgentBlockButton, BlockedNotice, blockOf, type BlockEnd } from "./AgentBlock";
 import type { Agent, Session } from "./data";
 import * as seed from "./data";
 import { Head, Icon, SectionHead, ago, plural } from "./kit";
@@ -41,7 +41,7 @@ export interface SessionsDb {
   agents: Agent[];
   paused: boolean;
   revoke: (ids: string[]) => void;
-  block: (agent: string, d: BlockDuration) => void;
+  block: (agent: string, d: BlockEnd) => void;
   unblock: (agent: string) => void;
   pause: () => void;
   resume: () => void;
@@ -280,7 +280,7 @@ function Detail({
 }: {
   r: Row;
   onEnd: () => void;
-  onBlock: (d: BlockDuration) => void;
+  onBlock: (d: BlockEnd) => void;
   onUnblock: () => void;
 }) {
   const p = r.agent?.profile;
