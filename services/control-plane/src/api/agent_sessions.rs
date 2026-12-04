@@ -6,8 +6,9 @@
 //! sessions it saw since the last one, each keyed by the agent token's `jti`, a kind and a slug.
 //! A session seen for the first time is opened; a known one has its `last_seen_at` moved on. A
 //! revoked session is never revived: its row keeps `revoked_at`, and the gateway refuses the
-//! token anyway. The console reads the rows (NestJS `GET /v1/agent-sessions`) and counts a
-//! session live while it was seen within the last 15 seconds.
+//! token anyway. The console reads the rows (NestJS `GET /v1/agent-sessions`): a session is live
+//! while it is unrevoked and its 15-minute token may still be valid, and ended sessions stay
+//! listed for a day.
 //!
 //! `GET /internal/v1/agent-access` is what the gateway checks right after verifying an agent
 //! token, before any grant lookup or decrypt: whether the org's agents are paused, and which

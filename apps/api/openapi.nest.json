@@ -325,6 +325,15 @@
                           "agent_name": {
                             "type": "string"
                           },
+                          "ended_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "expires_at": {
+                            "type": "string"
+                          },
                           "id": {
                             "type": "string"
                           },
@@ -339,6 +348,14 @@
                           },
                           "started_at": {
                             "type": "string"
+                          },
+                          "state": {
+                            "enum": [
+                              "live",
+                              "expired",
+                              "revoked"
+                            ],
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -347,8 +364,11 @@
                           "agent_name",
                           "kind",
                           "slug",
+                          "state",
                           "started_at",
-                          "last_seen_at"
+                          "last_seen_at",
+                          "expires_at",
+                          "ended_at"
                         ],
                         "type": "object"
                       },
