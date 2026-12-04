@@ -43,7 +43,7 @@ import { WorkspaceIcon } from "./WorkspaceIcon";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
 import { Sessions } from "./Sessions";
-import { AgentLogo } from "@locksmith-hq/ui/agent-logo";
+import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import type { AgentProfile } from "@locksmith/control-plane-client";
 import { liveReady, pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
@@ -3047,6 +3047,12 @@ function AgentGrants({ db, agent }: { db: Db; agent: string }) {
   );
 }
 
+/** "via locksmith plugin" for an agent whose client named itself with a note, else null. */
+const viaOf = (name: string) => {
+  const v = agentLabel(name).via;
+  return v ? `via ${v}` : null;
+};
+
 function Agents({ db }: { db: Db }) {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -3154,12 +3160,15 @@ function Agents({ db }: { db: Db }) {
                   onClick={() => setOpen(a.name)}
                 >
                   <AgentLogo
-                    logo={a.profile?.logo ?? (a.profile ? null : a.icon === "s_claude" ? "claude" : null)}
+                    logo={a.profile?.logo ?? a.profile?.product ?? (a.icon === "s_claude" ? "claude" : null)}
+                    name={a.name}
                     type={a.profile?.type ?? "service"}
                   />
                   <span className="grid min-w-0 gap-0.5">
                     <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
-                      <span className="text-[14px] font-semibold">{a.name}</span>
+                      <span className="text-[14px] font-semibold" title={a.name}>
+                        {agentLabel(a.name).name}
+                      </span>
                       {live && <span className="live-dot" title="Has a live session" />}
                       {a.profile && (
                         <Badge variant="secondary" className="ml-2 align-middle">
@@ -3168,7 +3177,7 @@ function Agents({ db }: { db: Db }) {
                       )}
                     </span>
                     <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
-                      {[a.profile?.person?.email, a.machine, a.profile ? null : a.description]
+                      {[a.profile?.person?.email, a.machine, viaOf(a.name), a.profile ? null : a.description]
                         .filter(Boolean)
                         .join(" · ") || a.description}
                     </span>
@@ -3189,13 +3198,16 @@ function Agents({ db }: { db: Db }) {
               <SheetHeader className="border-b border-border">
                 <div className="flex items-center gap-3 pr-8">
                   <AgentLogo
-                    logo={a.profile?.logo ?? (a.profile ? null : a.icon === "s_claude" ? "claude" : null)}
+                    logo={a.profile?.logo ?? a.profile?.product ?? (a.icon === "s_claude" ? "claude" : null)}
+                    name={a.name}
                     type={a.profile?.type ?? "service"}
                     size={40}
                   />
                   <div className="grid min-w-0 gap-0.5">
                     <SheetTitle className="flex items-center gap-2">
-                      <span className="truncate">{a.name}</span>
+                      <span className="truncate" title={a.name}>
+                        {agentLabel(a.name).name}
+                      </span>
                       {db.sessions.some((s) => s.agent === a.name && s.state === "active") && (
                         <span className="live-dot" title="Has a live session" />
                       )}
@@ -3204,7 +3216,8 @@ function Agents({ db }: { db: Db }) {
                       )}
                     </SheetTitle>
                     <SheetDescription className="truncate">
-                      {[a.profile?.person?.email, a.machine].filter(Boolean).join(" · ") || a.description}
+                      {[a.profile?.person?.email, a.machine, viaOf(a.name)].filter(Boolean).join(" · ") ||
+                        a.description}
                     </SheetDescription>
                   </div>
                 </div>

@@ -11,7 +11,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/i
 import { LeaseTimer } from "@locksmith-hq/ui/lease-timer";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { SessionCard } from "@locksmith-hq/ui/session-card";
-import { AgentLogo } from "@locksmith-hq/ui/agent-logo";
+import { AgentLogo, agentLabel, agentLogoFor } from "@locksmith-hq/ui/agent-logo";
 import type { Agent, Session } from "./data";
 import * as seed from "./data";
 import { Head, Icon, SectionHead, ago, plural } from "./kit";
@@ -67,7 +67,7 @@ function rowOf(s: Session, agents: Agent[]): Row {
     live: s.state === "active",
     type: p?.type ?? (agent?.icon === "s_claude" ? "person" : "service"),
     product: p?.product ?? "",
-    logo: p?.logo ?? (agent?.icon === "s_claude" && !p ? "claude" : null),
+    logo: p?.logo ?? agentLogoFor(p?.product, s.agent) ?? (agent?.icon === "s_claude" && !p ? "claude" : null),
     uses: where,
   };
 }
@@ -109,7 +109,7 @@ export function Sessions({ db }: { db: SessionsDb }) {
       <SessionCard
         logo={r.logo}
         agentType={r.type}
-        name={r.s.agent}
+        name={<span title={r.s.agent}>{agentLabel(r.s.agent).name}</span>}
         badge={[r.product, r.agent?.profile?.mcp?.version].filter(Boolean).join(" ")}
         detail={r.uses}
         tags={r.s.kind ? [r.s.kind] : r.s.secrets.slice(0, 3)}
@@ -303,11 +303,15 @@ function Detail({ r, onRevoke }: { r: Row; onRevoke: () => void }) {
         <AgentLogo logo={r.logo} type={r.type} size={40} />
         <div className="min-w-0 flex-1">
           <h2 className="m-0 flex items-center gap-2 text-lg font-semibold">
-            <span className="truncate">{s.agent}</span>
+            <span className="truncate" title={s.agent}>
+              {agentLabel(s.agent).name}
+            </span>
             {r.live && <LiveDot label="Live" />}
           </h2>
           <p className="m-0 text-[13px] text-muted-foreground">
-            {[r.product, TYPE_LABEL[r.type]].filter(Boolean).join(" · ")}
+            {[r.product, TYPE_LABEL[r.type], agentLabel(s.agent).via && `via ${agentLabel(s.agent).via}`]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         {r.live && (
@@ -324,7 +328,7 @@ function Detail({ r, onRevoke }: { r: Row; onRevoke: () => void }) {
       )}
       <p className="m-0 mt-4 text-[13px]">
         <a className="font-semibold text-(--brand-text) underline underline-offset-[3px]" href="#/access/agents">
-          All about {s.agent}
+          All about {agentLabel(s.agent).name}
         </a>
       </p>
     </Card>

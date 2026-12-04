@@ -1,7 +1,7 @@
 {
   "accordion": "Accordion, from shadcn/ui.",
   "action-bar": "the ActionBar component.",
-  "agent-logo": "AgentLogo, a coding agent's product mark (Claude, Cursor, Codex...) on a tile, or a plain bot or server icon.",
+  "agent-logo": "AgentLogo, a coding agent's product mark (Claude, Cursor, Codex...) on a tile, or a plain bot or server icon; matched by product family from any of its names. agentLogoFor and agentLabel (a name without its trailing client note).",
   "alert": "Alert, from shadcn/ui.",
   "alert-dialog": "AlertDialog, from shadcn/ui.",
   "appearance": "AppearanceToggle and useAppearance: system, light or dark, kept on the device and applied as <html data-theme>.",

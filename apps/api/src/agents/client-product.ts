@@ -32,6 +32,7 @@ const REGISTERED: [RegExp, string][] = [
   [/^claude\b/i, "Claude"],
   [/^cursor\b/i, "Cursor"],
   [/^codex\b/i, "OpenAI Codex"],
+  [/^gemini\b/i, "Gemini CLI"],
   [/^mastra\b/i, "Mastra"],
 ];
 
