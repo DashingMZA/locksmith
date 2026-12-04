@@ -6,6 +6,7 @@
 import { detectService } from "@locksmith/service-catalog";
 import {
   buildWorkloadIdentity,
+  type AgentGrant,
   type AgentSession,
   type AuditEvent,
   type Client,
@@ -96,6 +97,9 @@ const ids = {
   invite: new Map<string, string>(),
   machine: new Map<string, string>(),
 };
+// Each grant's mode and scope, by "<secret id>|<agent>", so changing its expiry (revoke, then grant) keeps them.
+type GrantKind = { mode: AgentGrant["mode"]; scope: AgentGrant["scope"] };
+const grantKind = new Map<string, GrantKind>();
 // Workload identities (the Machines page), as the control plane lists them; empty on sample data.
 let identities: WorkloadIdentity[] = [];
 /** The organization's workload identities. The Machines page reads them once per project it opens. */
@@ -261,22 +265,30 @@ export const remote = {
     await api!.deleteEnvironment(id("project", project), id("env", `${project}/${env}`));
     ids.env.delete(`${project}/${env}`);
   },
-  async grant(secretId: string, agent: string, expires: number | null) {
+  /** A relay grant, unless `kind` says otherwise (a changed expiry keeps a delegate grant's mode and scope). */
+  async grant(secretId: string, agent: string, expires: number | null, kind?: GrantKind) {
     const g = await api!.createGrant(id("agent", agent), {
       secret_id: secretId,
-      mode: "relay",
+      mode: kind?.mode ?? "relay",
+      ...(kind?.scope ? { scope: kind.scope } : {}),
       expires_at: iso(expires),
     });
     ids.grant.set(`${secretId}|${agent}`, g.id);
+    grantKind.set(`${secretId}|${agent}`, {
+      mode: g.mode ?? kind?.mode ?? "relay",
+      scope: g.scope ?? kind?.scope ?? null,
+    });
   },
   async revoke(secretId: string, agent: string) {
     await api!.revokeGrant(id("agent", agent), id("grant", `${secretId}|${agent}`));
     ids.grant.delete(`${secretId}|${agent}`);
+    grantKind.delete(`${secretId}|${agent}`);
   },
   /** A new expiry. The API cannot change a grant, so it is revoked first: a failure in between leaves less access, never more. */
   async regrant(secretId: string, agent: string, expires: number | null) {
+    const kind = grantKind.get(`${secretId}|${agent}`);
     await remote.revoke(secretId, agent);
-    await remote.grant(secretId, agent, expires);
+    await remote.grant(secretId, agent, expires, kind);
   },
   /** Returns the enrollment secret. It is shown once by the caller and kept nowhere else. */
   async createAgent(name: string, description: string) {
@@ -633,6 +645,8 @@ export async function load(
             .map((g) => ({
               agent: agentName.get(g.agent_id) ?? g.agent_id,
               expires: g.expires_at ? secs(g.expires_at) : null,
+              mode: g.mode,
+              given: secs(g.created_at),
             })),
         })),
       ),
@@ -648,7 +662,10 @@ export async function load(
   for (const a of agents) ids.agent.set(a.name, a.id);
   identities = workloads;
   for (const w of workloads) ids.machine.set(w.name, w.id);
-  for (const g of grants) ids.grant.set(`${g.secret_id}|${agentName.get(g.agent_id)}`, g.id);
+  for (const g of grants) {
+    ids.grant.set(`${g.secret_id}|${agentName.get(g.agent_id)}`, g.id);
+    grantKind.set(`${g.secret_id}|${agentName.get(g.agent_id)}`, { mode: g.mode, scope: g.scope ?? null });
+  }
   put(seed.defaults.envs, defaultEnvs);
   put(
     seed.projects,
