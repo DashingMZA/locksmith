@@ -481,7 +481,14 @@ const Blocked = ({ why }: { why: string }) => (
 function Grants({ say }: PageProps) {
   const [secs, setSecs] = useSecrets();
   const [gw] = useGw();
-  const [agent, setAgent] = useState("all");
+  // `#/access/grants/<agent>` (from an agent's side panel) opens the page filtered to that agent.
+  const [agent, setAgent] = useState(() => {
+    try {
+      return decodeURIComponent(location.hash.split("/")[3] ?? "") || "all";
+    } catch {
+      return "all";
+    }
+  });
   const [project, setProject] = useState("all");
   const [quick, setQuick] = useState<"all" | "none" | "soon">("all");
   const [editing, setEditing] = useState<string | null>(null);

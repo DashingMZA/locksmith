@@ -22,7 +22,9 @@ import { PasswordField } from "@locksmith-hq/ui/password-field";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
-import { Bell, Trash2 } from "lucide-react";
+import { Bell, Search, Trash2 } from "lucide-react";
+import { Chip } from "@locksmith-hq/ui/chip";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
 import { toast } from "sonner";
 import { Toaster } from "@locksmith-hq/ui/sonner";
 import { Spinner } from "@locksmith-hq/ui/spinner";
@@ -2865,6 +2867,118 @@ function AgentProfileFacts({ p }: { p: AgentProfile }) {
   );
 }
 
+/** How many grants the side panel lists before it asks for a search. */
+const GRANTS_SHOWN = 12;
+
+/**
+ * What an agent can use, in its side panel: a summary, then the grants grouped by project and environment as chips.
+ * A long list is searched rather than scrolled, and the Grants page (filtered to this agent) holds the full table.
+ */
+function AgentGrants({ db, agent }: { db: Db; agent: string }) {
+  const [q, setQ] = useState("");
+  const [all, setAll] = useState(false);
+  const [revoking, setRevoking] = useState<Secret | null>(null);
+  const expiresOf = (s: Secret) => s.grants.find((g) => g.agent === agent)?.expires ?? null;
+  const gs = db.secrets.filter((s) => s.grants.some((g) => g.agent === agent));
+  const projects = new Set(gs.map((s) => s.project)).size;
+  const soon = gs.filter((s) => {
+    const e = expiresOf(s);
+    return e !== null && e - NOW < 86400;
+  }).length;
+  const needle = q.trim().toLowerCase();
+  const found = needle ? gs.filter((s) => `${s.name} ${s.project} ${s.env}`.toLowerCase().includes(needle)) : gs;
+  const shown = all || needle ? found : found.slice(0, GRANTS_SHOWN);
+  const groups = new Map<string, Secret[]>();
+  for (const s of [...shown].sort((x, y) =>
+    `${x.project}/${x.env}/${x.name}`.localeCompare(`${y.project}/${y.env}/${y.name}`),
+  ))
+    groups.set(`${s.project} / ${s.env}`, [...(groups.get(`${s.project} / ${s.env}`) ?? []), s]);
+  const revoke = (s: Secret) =>
+    write(
+      (r) => r.revoke(s.id, agent),
+      () => {
+        db.setSecrets((ss) =>
+          ss.map((x) => (x.id === s.id ? { ...x, grants: x.grants.filter((g) => g.agent !== agent) } : x)),
+        );
+        db.say(`Revoked ${agent} from ${s.name} in ${s.project}/${s.env}`);
+      },
+      warn,
+    );
+  return (
+    <div className="grid gap-3 border-t border-border p-4 text-[13px]">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="m-0 text-[13px] font-semibold">Can use</h3>
+        <a href={`#/access/grants/${encodeURIComponent(agent)}`} className="small">
+          Manage in Grants
+        </a>
+      </div>
+      {gs.length === 0 ? (
+        <p className="m-0 text-muted-foreground">Nothing yet. Open a secret in Secrets and grant this agent access.</p>
+      ) : (
+        <>
+          <p className="m-0 text-muted-foreground">
+            {plural(gs.length, "secret")} in {plural(projects, "project")}
+            {soon > 0 && <span className="text-(--warning-text)"> · {soon} expire within a day</span>}
+          </p>
+          {gs.length > GRANTS_SHOWN && (
+            <InputGroup className="h-8">
+              <InputGroupAddon>
+                <Search />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label="Search this agent's secrets"
+                placeholder="Secret, project or environment"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </InputGroup>
+          )}
+          {found.length === 0 && <p className="m-0 text-muted-foreground">No secret matches.</p>}
+          {[...groups].map(([where, ss]) => (
+            <section key={where} className="grid gap-1.5" aria-label={where}>
+              <h4 className="m-0 text-[12px] font-medium text-muted-foreground">
+                {where} <span className="opacity-70">· {ss.length}</span>
+              </h4>
+              <div className="flex flex-wrap gap-1.5">
+                {ss.map((s) => {
+                  const e = expiresOf(s);
+                  return (
+                    <Chip
+                      key={s.id}
+                      className={e !== null && e - NOW < 86400 ? "mono text-(--warning-text)" : "mono"}
+                      title={`${s.name}: ${until(e)}`}
+                      onRemove={() => setRevoking(s)}
+                    >
+                      {s.name}
+                    </Chip>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+          {!needle && found.length > GRANTS_SHOWN && (
+            <Button variant="ghost" size="sm" type="button" className="justify-self-start" onClick={() => setAll(!all)}>
+              {all ? "Show fewer" : `Show all ${found.length}`}
+            </Button>
+          )}
+        </>
+      )}
+      <ConfirmDialog
+        danger
+        open={revoking !== null}
+        onClose={() => setRevoking(null)}
+        onConfirm={() => (revoking ? revoke(revoking) : undefined)}
+        title={revoking ? `Revoke ${agent} from ${revoking.name}?` : ""}
+        confirmLabel="Revoke"
+      >
+        {revoking
+          ? `${agent} is refused from its next call to ${revoking.name} in ${revoking.project}/${revoking.env}.`
+          : ""}
+      </ConfirmDialog>
+    </div>
+  );
+}
+
 function Agents({ db }: { db: Db }) {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -2897,7 +3011,6 @@ function Agents({ db }: { db: Db }) {
   // The agent whose side panel is open.
   const chosen = db.agents.find((x) => x.name === open);
   const a = chosen;
-  const gs = a ? grantsOf(a.name) : [];
   return (
     <section>
       <Head
@@ -3041,50 +3154,7 @@ function Agents({ db }: { db: Db }) {
                   </>
                 )}
               </dl>
-              <div className="border-t border-border p-4 text-[13px]">
-                <h3 className="m-0 mb-2 text-[13px] font-semibold">Can use</h3>
-                {gs.length === 0 ? (
-                  <span className="text-muted-foreground">
-                    Nothing yet. Open a secret in Secrets and grant this agent access.
-                  </span>
-                ) : (
-                  <ul className="m-0 mb-2.5 p-0 list-none">
-                    {gs.map((s) => (
-                      <li
-                        key={s.id}
-                        className="flex min-h-[44px] items-center gap-2.5 border-t border-border py-1.5 first:border-t-0"
-                      >
-                        <span className="grid min-w-0 gap-0.5">
-                          <span className="mono wrap-anywhere">{s.name}</span>
-                          <span className="text-muted-foreground small">
-                            {s.project} / {s.env} · {until(s.grants.find((g) => g.agent === a.name)!.expires)}
-                          </span>
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="ml-auto text-(--destructive-text)"
-                          type="button"
-                          onClick={() =>
-                            write(
-                              (r) => r.revoke(s.id, a.name),
-                              () =>
-                                db.setSecrets((ss) =>
-                                  ss.map((x) =>
-                                    x.id === s.id ? { ...x, grants: x.grants.filter((g) => g.agent !== a.name) } : x,
-                                  ),
-                                ),
-                              warn,
-                            )
-                          }
-                        >
-                          Revoke
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              <AgentGrants db={db} agent={a.name} />
               <SheetFooter className="mt-auto flex-row flex-wrap items-center gap-2 border-t border-border">
                 <Button
                   variant="outline"
