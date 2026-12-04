@@ -11,12 +11,10 @@ export const claudeCode: Integration = {
       kind: "cli",
       label: "Locksmith plugin",
       command: (s) => {
-        const o = oauth(s);
-        return o && o.url.endsWith("/mcp")
-          ? "/plugin marketplace add locksmith-hq/locksmith\n/plugin install locksmith-gateway@locksmith"
-          : null;
+        const p = oauth(s)?.claudePlugin;
+        return p ? `/plugin marketplace add ${p.marketplace}\n/plugin install ${p.plugin}` : null;
       },
-      note: "Run both inside Claude Code. When it asks for the gateway URL, give this address without /mcp. Then run /mcp, pick locksmith and sign in. The plugin also adds the skills that keep secrets out of the chat.",
+      note: "Run both inside Claude Code, then run /mcp, pick locksmith and sign in. The plugin has this address built in and adds the skills that keep secrets out of the chat.",
     },
     {
       kind: "cli",
