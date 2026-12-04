@@ -383,6 +383,11 @@
     },
     {
       "method": "GET",
+      "path": "/v1/agent-profiles",
+      "owner": "nest"
+    },
+    {
+      "method": "GET",
       "path": "/v1/agent-sessions",
       "owner": "nest"
     },

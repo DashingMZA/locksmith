@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { sql } from "kysely";
 import { AUDIT_SINK, type AdminAuditEvent, type AuditSink, DEV_AUTH_ACTOR } from "../audit/audit-sink.js";
+import { seesNetwork } from "../platform/caller.js";
 import { ProblemException } from "../platform/problem.js";
 import { TenantService } from "../tenant/tenant.service.js";
 import type { AgentSession } from "./sessions.schemas.js";
@@ -46,11 +47,12 @@ export class SessionsService {
    */
   async list(): Promise<AgentSession[]> {
     const { tx } = this.ctx();
+    const network = seesNetwork(this.tenant);
     const rows = await tx
       .selectFrom("agent_sessions as s")
       .innerJoin("agents as a", (j) => j.onRef("a.org_id", "=", "s.org_id").onRef("a.id", "=", "s.agent_id"))
       .select(["s.id", "s.agent_id", "a.name as agent_name", "s.kind", "s.slug", "s.started_at", "s.last_seen_at"])
-      .select(["s.revoked_at", tokenMayBeValid.as("live")])
+      .select(["s.revoked_at", tokenMayBeValid.as("live"), "s.calls", "s.ip", "s.user_agent"])
       .where("s.last_seen_at", ">", sql<Date>`now() - make_interval(secs => ${RECENT_SECONDS})`)
       .orderBy("s.last_seen_at", "desc")
       .orderBy("s.id")
@@ -75,6 +77,9 @@ export class SessionsService {
           : state === "expired"
             ? expires.toISOString()
             : null,
+        calls: Number(r.calls),
+        ip: network ? r.ip : null,
+        user_agent: network ? r.user_agent : null,
       };
     });
   }

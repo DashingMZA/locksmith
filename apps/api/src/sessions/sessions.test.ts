@@ -142,17 +142,34 @@ describe("agent sessions", () => {
     expect(Object.keys(first).sort()).toEqual([
       "agent_id",
       "agent_name",
+      "calls",
       "ended_at",
       "expires_at",
       "id",
+      "ip",
       "kind",
       "last_seen_at",
       "slug",
       "started_at",
       "state",
+      "user_agent",
     ]);
     expect(JSON.stringify(r.body)).not.toMatch(/jti/);
     await http.get("/v1/agent-sessions").expect(401);
+    await a.close();
+  });
+
+  it("shows the gateway's call count, and the caller's address and User-Agent to the dev service", async () => {
+    const a = await app();
+    const http = request(a.getHttpServer());
+    const x = await orgWithAgent(http, "calls-x");
+    const id = await session(x.org, x.agent, jti(), "http");
+    await admin.query(
+      "UPDATE agent_sessions SET calls = 7, ip = '203.0.113.7', user_agent = 'claude-code/2.1' WHERE id = $1",
+      [id],
+    );
+    const r = await http.get("/v1/agent-sessions").set(DEV_ORG, x.org).expect(200);
+    expect(r.body.items[0]).toMatchObject({ id, calls: 7, ip: "203.0.113.7", user_agent: "claude-code/2.1" });
     await a.close();
   });
 

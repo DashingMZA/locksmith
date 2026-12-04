@@ -163,6 +163,7 @@ async function authorize(h: ReturnType<typeof request>, orgId: string, clientId:
   const r = await h
     .post("/v1/oauth/authorize")
     .set(DEV_ORG, orgId)
+    .set("User-Agent", "Mozilla/5.0 (test)")
     .send({ client_id: clientId, redirect_uri: REDIRECT, code_challenge: p.challenge, state: "st-1", ...extra })
     .expect(200);
   const back = new URL(r.body.redirect_to as string);
@@ -179,6 +180,24 @@ describe("oauth client helpers", () => {
       name: "Claude Code",
       redirectUris: ["https://claude.ai/api/mcp/auth_callback"],
     });
+    const full = register({
+      client_name: "Cursor",
+      redirect_uris: ["cursor://anysphere.cursor-mcp/oauth/callback"],
+      client_uri: "https://cursor.com",
+      software_id: "cursor\u0007",
+      software_version: "2.1.0",
+    });
+    expect(decodeClient(full.clientId)).toEqual({
+      name: "Cursor",
+      redirectUris: ["cursor://anysphere.cursor-mcp/oauth/callback"],
+      uri: "https://cursor.com",
+      softwareId: "cursor",
+      softwareVersion: "2.1.0",
+    });
+    // A client_uri that is not https is dropped, not refused.
+    expect(register({ redirect_uris: ["https://x.example/cb"], client_uri: "javascript:alert(1)" }).client.uri).toBe(
+      undefined,
+    );
     expect(decodeClient("lsc_bm9wZQ")).toBeNull();
     expect(decodeClient("someone-else")).toBeNull();
   });
@@ -186,6 +205,12 @@ describe("oauth client helpers", () => {
   it("refuses non-https redirect URIs except loopback, and confidential clients", () => {
     expect(() => register({ redirect_uris: ["http://evil.example/cb"] })).toThrow(/https/);
     expect(() => register({ redirect_uris: ["https://x.example/cb#frag"] })).toThrow();
+    for (const bad of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "ws://x.example/cb"])
+      expect(() => register({ redirect_uris: [bad] })).toThrow(/https/);
+    // A native app's own scheme (RFC 8252 section 7.1), as Cursor registers.
+    expect(register({ redirect_uris: ["cursor://anysphere.cursor-mcp/oauth/callback"] }).client.redirectUris).toEqual([
+      "cursor://anysphere.cursor-mcp/oauth/callback",
+    ]);
     expect(() => register({ redirect_uris: [] })).toThrow();
     expect(() =>
       register({ redirect_uris: ["https://x.example/cb"], token_endpoint_auth_method: "client_secret_basic" }),
@@ -253,12 +278,27 @@ describe("agent sign-in for MCP clients", () => {
     const h = request((await app()).getHttpServer());
     const o = await org(h, "connect-1");
     const clientId = await registerClient(h);
-    const a = await authorize(h, o.id, clientId);
+    const a = await authorize(h, o.id, clientId, { timezone: "Asia/Jerusalem" });
     expect(a.back.origin + a.back.pathname).toBe(REDIRECT);
     expect(a.back.searchParams.get("state")).toBe("st-1");
     expect(a.back.searchParams.get("iss")).toBe(ISS);
     expect(a.body.agent.name).toBe("Claude Code");
     expect(a.body.granted).toBe(3); // the open build: every member is admin of every project
+
+    // Its profile: the client as it registered, the browser that approved it (the dev service sees addresses).
+    const profiles = (await h.get("/v1/agent-profiles").set(DEV_ORG, o.id).expect(200)).body;
+    expect(profiles.network).toBe(true);
+    const mine = profiles.items.find((p: { agent_id: string }) => p.agent_id === a.body.agent.id);
+    expect(mine).toMatchObject({
+      agent_name: "Claude Code",
+      credential: "oauth",
+      product: "Claude Code",
+      logo: "claude",
+      registration: { name: "Claude Code", returns_to: "this computer" },
+      connected: { timezone: "Asia/Jerusalem", user_agent: "Mozilla/5.0 (test)" },
+      usage: { calls: 0 },
+    });
+    expect(mine.connected.ip).toMatch(/^(127\.0\.0\.1|::1)$/);
 
     const grants = await admin.query("SELECT secret_id FROM agent_grants WHERE agent_id = $1", [a.body.agent.id]);
     expect(grants.rows.map((r) => r.secret_id).sort()).toEqual([o.aDevKey, o.aProdKey, o.bKey].sort());

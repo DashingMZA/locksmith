@@ -59,6 +59,37 @@ export interface AgentOauthCodes {
   used_at: Timestamp | null;
 }
 
+export interface AgentProfiles {
+  agent_id: string;
+  calls: Generated<Int8>;
+  connect_ip: string | null;
+  connect_location: string | null;
+  connect_timezone: string | null;
+  connect_user_agent: string | null;
+  connected_at: Timestamp | null;
+  connected_by: string | null;
+  first_seen_at: Timestamp | null;
+  last_ip: string | null;
+  last_seen_at: Timestamp | null;
+  last_user_agent: string | null;
+  mcp_capabilities: Generated<string[]>;
+  mcp_client_name: string | null;
+  mcp_client_title: string | null;
+  mcp_client_version: string | null;
+  mcp_client_website: string | null;
+  mcp_initialized_at: Timestamp | null;
+  mcp_ip: string | null;
+  mcp_protocol_version: string | null;
+  mcp_user_agent: string | null;
+  oauth_client_name: string | null;
+  oauth_client_uri: string | null;
+  oauth_redirect_uri: string | null;
+  oauth_software_id: string | null;
+  oauth_software_version: string | null;
+  org_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface Agents {
   created_at: Generated<Timestamp>;
   description: Generated<string>;
@@ -71,7 +102,9 @@ export interface Agents {
 
 export interface AgentSessions {
   agent_id: string;
+  calls: Generated<Int8>;
   id: Generated<string>;
+  ip: string | null;
   kind: string;
   last_seen_at: Generated<Timestamp>;
   org_id: string;
@@ -79,6 +112,7 @@ export interface AgentSessions {
   slug: string;
   started_at: Generated<Timestamp>;
   token_jti: string;
+  user_agent: string | null;
 }
 
 export interface AuditCheckpointJobs {
@@ -465,6 +499,7 @@ export interface DB {
   agent_budget_usage: AgentBudgetUsage;
   agent_grants: AgentGrants;
   agent_oauth_codes: AgentOauthCodes;
+  agent_profiles: AgentProfiles;
   agent_sessions: AgentSessions;
   agents: Agents;
   audit_checkpoint_jobs: AuditCheckpointJobs;

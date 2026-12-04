@@ -24,6 +24,10 @@ export interface Approval {
   /** Narrows the grants to these secrets (each must be one the person may use). Unset: every one they may use. */
   secretIds?: string[] | undefined;
   issuer: string;
+  /** The person's browser at Allow, for the agent's profile. */
+  connect?:
+    | { ip: string | null; userAgent: string | null; location: string | null; timezone: string | null }
+    | undefined;
 }
 
 /** An OAuth error for the token endpoint (RFC 6749 section 5.2). Never carries request data. */
@@ -118,6 +122,25 @@ export class OAuthService {
       `Connected from ${client.name} on the console`,
     );
     for (const id of ids) await this.agents.createGrant(agent.id, { secret_id: id, mode: "relay" });
+    // The agent is this person's: who connected it, from where, and the client as it registered itself.
+    await tx
+      .insertInto("agent_profiles")
+      .values({
+        org_id: orgId,
+        agent_id: agent.id,
+        connected_by: this.tenant.userId() ?? null,
+        connected_at: new Date(),
+        connect_ip: a.connect?.ip ?? null,
+        connect_user_agent: a.connect?.userAgent ?? null,
+        connect_location: a.connect?.location ?? null,
+        connect_timezone: a.connect?.timezone ?? null,
+        oauth_client_name: client.name,
+        oauth_client_uri: client.uri ?? null,
+        oauth_software_id: client.softwareId ?? null,
+        oauth_software_version: client.softwareVersion ?? null,
+        oauth_redirect_uri: a.redirectUri,
+      })
+      .execute();
 
     const { code, hash } = newCode(orgId);
     await tx

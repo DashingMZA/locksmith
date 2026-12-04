@@ -72,7 +72,7 @@ export interface paths {
         put?: never;
         /**
          * Report the agent sessions the gateway saw (gateway only)
-         * @description Opens a session the first time a (`token_jti`, `kind`, `slug`) is reported and moves its `last_seen_at` on afterwards. A revoked session stays revoked. A session of an agent that does not exist in the org is skipped. At most 200 items (a full report stays well under the 64 KiB body limit); a kind or slug that is not a lowercase label is a `400`. Ids, labels and times only; never a token.
+         * @description Opens a session the first time a (`token_jti`, `kind`, `slug`) is reported and moves its `last_seen_at` on afterwards. A revoked session stays revoked. Also counts `calls` and keeps the last `ip` (only an IP address) and `user_agent` on the session and on the agent's profile. A session of an agent that does not exist in the org is skipped. At most 200 items; a kind or slug that is not a lowercase label is a `400`. Never a token.
          */
         post: operations["report_agent_sessions"];
         delete?: never;
@@ -212,7 +212,7 @@ export interface paths {
         put?: never;
         /**
          * Record an agent MCP client on initialize (gateway only)
-         * @description Upserts the agent-layer `mcp_clients` row for the agent (`client_id` and `principal` are the agent id): inserted on first sight, name and last-seen time refreshed afterwards. A revoked row stays revoked. The answer says whether it is revoked. An agent that does not exist in the org is a `404`. Ids and a display name only; never a token.
+         * @description Upserts the agent-layer `mcp_clients` row for the agent (`client_id` and `principal` are the agent id): inserted on first sight, name and last-seen time refreshed afterwards. A revoked row stays revoked. The answer says whether it is revoked. The client's `clientInfo`, protocol version, capability names, `User-Agent` and address go to the agent's profile (the Agents page; address and User-Agent shown to admins only). An agent that does not exist in the org is a `404`. Never a token.
          */
         post: operations["upsert_agent_mcp_client"];
         delete?: never;
@@ -1230,6 +1230,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                agent_id: string;
+                                agent_name: string;
+                                connected: {
+                                    at: string | null;
+                                    ip: string | null;
+                                    location: string | null;
+                                    timezone: string | null;
+                                    user_agent: string | null;
+                                } | null;
+                                /** @enum {string} */
+                                credential: "oauth" | "enrollment_secret" | "workload_identity";
+                                logo: string | null;
+                                mcp: {
+                                    at: string | null;
+                                    capabilities: string[];
+                                    ip: string | null;
+                                    name: string | null;
+                                    protocol_version: string | null;
+                                    title: string | null;
+                                    user_agent: string | null;
+                                    version: string | null;
+                                    website: string | null;
+                                } | null;
+                                person: {
+                                    email: string | null;
+                                    user_id: string;
+                                } | null;
+                                product: string | null;
+                                registration: {
+                                    name: string | null;
+                                    returns_to: string | null;
+                                    software_id: string | null;
+                                    software_version: string | null;
+                                    uri: string | null;
+                                } | null;
+                                /** @enum {string} */
+                                type: "person" | "service";
+                                usage: {
+                                    calls: number;
+                                    first_seen_at: string | null;
+                                    last_ip: string | null;
+                                    last_seen_at: string | null;
+                                    last_user_agent: string | null;
+                                };
+                            }[];
+                            network: boolean;
+                        };
+                    };
+                };
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agent-sessions": {
         parameters: {
             query?: never;
@@ -1255,15 +1355,18 @@ export interface paths {
                             items: {
                                 agent_id: string;
                                 agent_name: string;
+                                calls: number;
                                 ended_at: string | null;
                                 expires_at: string;
                                 id: string;
+                                ip: string | null;
                                 kind: string;
                                 last_seen_at: string;
                                 slug: string;
                                 started_at: string;
                                 /** @enum {string} */
                                 state: "live" | "expired" | "revoked";
+                                user_agent: string | null;
                             }[];
                         };
                     };
@@ -2427,6 +2530,7 @@ export interface paths {
                         redirect_uri: string;
                         secret_ids?: string[];
                         state?: string;
+                        timezone?: string;
                     };
                 };
             };
@@ -2542,7 +2646,10 @@ export interface paths {
                 content: {
                     "application/json": {
                         client_name?: string;
+                        client_uri?: string;
                         redirect_uris: string[];
+                        software_id?: string;
+                        software_version?: string;
                         /** @constant */
                         token_endpoint_auth_method?: "none";
                     };
@@ -4044,8 +4151,22 @@ export interface components {
              *     `principal` (an agent token has no OAuth client id).
              */
             agent_id: string;
+            /** @description The names of the capabilities the client declared (`roots`, `sampling`, `elicitation`...). */
+            capabilities?: string[];
             /** @description The client's display name from `initialize`; stored capped at 200 characters. */
             client_name: string;
+            /** @description `clientInfo.title`, when the client sent one. */
+            client_title?: string | null;
+            /** @description `clientInfo.version`. */
+            client_version?: string | null;
+            /** @description `clientInfo.websiteUrl`; kept only when it is an https URL. */
+            client_website?: string | null;
+            /** @description The caller's address as the gateway saw it; dropped unless it is an IP address. */
+            ip?: string | null;
+            /** @description The protocol version the client asked for. */
+            protocol_version?: string | null;
+            /** @description The `User-Agent` of the `initialize` request. */
+            user_agent?: string | null;
         };
         /**
          * @description One refused agent request. The agent and a reason code only: nothing of the request (no
@@ -4481,6 +4602,13 @@ export interface components {
              * @description The verified token's `sub`.
              */
             agent_id: string;
+            /**
+             * Format: int32
+             * @description Calls counted since the last report (0 from a gateway that does not count).
+             */
+            calls?: number;
+            /** @description The caller's address as the gateway saw it; dropped unless it is an IP address. */
+            ip?: string | null;
             /** @description What the session is for: `http`, `git`, `aws`, `pg` or `mcp`. */
             kind: string;
             /** @description The binding's name, or `mcp` for the agent MCP endpoint. Never a host or URL. */
@@ -4490,6 +4618,8 @@ export interface components {
              * @description The verified token's `jti`.
              */
             token_jti: string;
+            /** @description The caller's `User-Agent`, as sent; stored without control characters, at most 512. */
+            user_agent?: string | null;
         };
         /** @description One agent whose MCP access was revoked. */
         RevokedAgentClient: {

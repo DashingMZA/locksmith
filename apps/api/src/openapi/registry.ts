@@ -33,6 +33,7 @@ import {
 } from "../workload-identities/workload-identities.schemas.js";
 import { NewSealedVersion, SealKey, SealKeyParams } from "../secrets/sealed.schemas.js";
 import { NewSecret, Secret, SecretParams, SecretVersion, SecretVersionListSchema } from "../secrets/secrets.schemas.js";
+import { AgentProfileList } from "../agents/agent-profiles.schemas.js";
 import {
   AgentPause,
   AgentSessionList,
@@ -301,6 +302,11 @@ routes.push(
 
 // T8 live agent sessions, revoke and the org-wide pause: Nest-only (NC-1).
 routes.push(
+  defineRoute({
+    method: "GET",
+    path: "/v1/agent-profiles",
+    responses: { 200: AgentProfileList, ...E(401, 403, 503) },
+  }),
   defineRoute({
     method: "GET",
     path: "/v1/agent-sessions",
