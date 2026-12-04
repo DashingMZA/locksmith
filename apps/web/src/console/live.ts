@@ -427,6 +427,14 @@ export const remote = {
     else for (const id of ids) await api!.revokeAgentSession(id);
     return remote.sessions();
   },
+  /** Blocks an agent for an hour, a day or until unblocked; answers when the block ends. */
+  async blockAgent(name: string, duration: "1h" | "24h" | "indefinite") {
+    return api!.blockAgent(id("agent", name), duration);
+  },
+  /** Ends an agent's block now. */
+  async unblockAgent(name: string) {
+    return api!.unblockAgent(id("agent", name));
+  },
   /** Pauses or resumes every agent of the workspace. */
   async pauseAgents(paused: boolean) {
     seed.agentPause.on = await api!.setAgentPause(paused);

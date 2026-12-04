@@ -49,8 +49,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read the org's agent pause flag and revoked token ids (gateway only)
-         * @description The gateway reads this (cached for at most its grant TTL, failing closed when unreadable) and refuses every agent while `agents_paused` is set, and every token whose `jti` is listed, before any grant lookup or decrypt. Ids only.
+         * Read the org's agent pause flag, revoked token ids and blocked agents (gateway only)
+         * @description The gateway reads this (cached for at most its grant TTL, failing closed when unreadable) and refuses every agent while `agents_paused` is set, every token whose `jti` is listed and every token of a listed blocked agent, before any grant lookup or decrypt. Ids only.
          */
         get: operations["get_internal_agent_access"];
         put?: never;
@@ -1255,6 +1255,9 @@ export interface paths {
                             items: {
                                 agent_id: string;
                                 agent_name: string;
+                                block: {
+                                    until: string | null;
+                                } | null;
                                 connected: {
                                     at: string | null;
                                     ip: string | null;
@@ -1506,6 +1509,129 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{agent_id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        duration: "1h" | "24h" | "indefinite";
+                    };
+                };
+            };
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            blocked: boolean;
+                            until: string | null;
+                        };
+                    };
+                };
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agent_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            blocked: boolean;
+                            until: string | null;
+                        };
+                    };
+                };
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -3739,6 +3865,11 @@ export interface components {
         AgentAccess: {
             /** @description Every agent of the org is refused while this is set. */
             agents_paused: boolean;
+            /**
+             * @description Agents blocked from the console right now (`agents.blocked_until` in the future); the
+             *     gateway refuses every token of theirs.
+             */
+            blocked_agents: string[];
             /** @description Token ids whose sessions were revoked within the last hour; the gateway refuses them. */
             revoked_jtis: string[];
         };

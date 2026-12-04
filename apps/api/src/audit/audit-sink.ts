@@ -55,6 +55,8 @@ export interface AdminAuditEvent {
     | "session.revoked"
     | "agents.paused"
     | "agents.resumed"
+    | "agent.blocked"
+    | "agent.unblocked"
     | "secret.version_created"
     | "notification.rules_changed"
     | "notification.delivery_failed"

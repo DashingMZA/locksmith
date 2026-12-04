@@ -365,9 +365,9 @@ impl PgListener {
             if now.unix_timestamp() >= expires_at {
                 return CloseReason::Expired;
             }
-            match self.relay.auth().check_access(agent.jti).await {
+            match self.relay.auth().check_access(agent_id, agent.jti).await {
                 Ok(()) => {}
-                // Paused, revoked, or the state is unreadable: fail closed at once.
+                // Paused, revoked, blocked, or the state is unreadable: fail closed at once.
                 Err(e) => {
                     tracing::info!(agent.id = %agent_id, reason = e.as_str(), "pg: session stopped");
                     return CloseReason::Revoked;

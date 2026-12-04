@@ -52,6 +52,11 @@ export const AgentProfile = z.object({
       ip: z.string().nullable(),
     })
     .nullable(),
+  /**
+   * Set while the agent is blocked: the gateway refuses its every request. `until` is when the block ends, `null` when
+   * it lasts until someone unblocks it.
+   */
+  block: z.object({ until: z.string().nullable() }).nullable(),
   /** Its use of the gateway. */
   usage: z.object({
     first_seen_at: z.string().nullable(),

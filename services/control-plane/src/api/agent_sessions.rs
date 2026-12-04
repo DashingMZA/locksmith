@@ -187,6 +187,9 @@ pub struct AgentAccess {
     pub agents_paused: bool,
     /// Token ids whose sessions were revoked within the last hour; the gateway refuses them.
     pub revoked_jtis: Vec<Uuid>,
+    /// Agents blocked from the console right now (`agents.blocked_until` in the future); the
+    /// gateway refuses every token of theirs.
+    pub blocked_agents: Vec<Uuid>,
 }
 
 #[utoipa::path(
@@ -194,8 +197,8 @@ pub struct AgentAccess {
     path = "/internal/v1/agent-access",
     operation_id = "get_internal_agent_access",
     tag = "internal",
-    summary = "Read the org's agent pause flag and revoked token ids (gateway only)",
-    description = "The gateway reads this (cached for at most its grant TTL, failing closed when unreadable) and refuses every agent while `agents_paused` is set, and every token whose `jti` is listed, before any grant lookup or decrypt. Ids only.",
+    summary = "Read the org's agent pause flag, revoked token ids and blocked agents (gateway only)",
+    description = "The gateway reads this (cached for at most its grant TTL, failing closed when unreadable) and refuses every agent while `agents_paused` is set, every token whose `jti` is listed and every token of a listed blocked agent, before any grant lookup or decrypt. Ids only.",
     params(
         ("X-Locksmith-Org" = Uuid, Header, description = "The org the gateway acts for"),
     ),
@@ -229,11 +232,19 @@ pub async fn access(
                      ORDER BY token_jti",
                 )
                 .bind(org_id)
+                .fetch_all(&mut *c)
+                .await?;
+                let blocked_agents: Vec<Uuid> = sql::query_scalar(
+                    "SELECT id FROM agents \
+                     WHERE org_id = $1 AND blocked_until > now() ORDER BY id",
+                )
+                .bind(org_id)
                 .fetch_all(c)
                 .await?;
                 Ok::<_, ApiError>(AgentAccess {
                     agents_paused,
                     revoked_jtis,
+                    blocked_agents,
                 })
             })
         })

@@ -161,6 +161,11 @@ pub mod kind {
     pub const AGENTS_PAUSED: Code = Code::new("agents.paused");
     /// A member resumed the org's agents (T8).
     pub const AGENTS_RESUMED: Code = Code::new("agents.resumed");
+    /// One agent was blocked from the console: the gateway refuses its every request until
+    /// `until` (`indefinite` when it lasts until someone unblocks it).
+    pub const AGENT_BLOCKED: Code = Code::new("agent.blocked");
+    /// A blocked agent was unblocked before its block ended.
+    pub const AGENT_UNBLOCKED: Code = Code::new("agent.unblocked");
     /// A person saved a secret's value from the console: a new version sealed in their browser (T7). Targets the
     /// secret and records the version number; never the value or its ciphertext.
     pub const SECRET_VERSION_CREATED: Code = Code::new("secret.version_created");
@@ -237,6 +242,8 @@ pub mod kind {
         SESSION_REVOKED,
         AGENTS_PAUSED,
         AGENTS_RESUMED,
+        AGENT_BLOCKED,
+        AGENT_UNBLOCKED,
         SECRET_VERSION_CREATED,
         AGENT_REFUSED,
         NOTIFICATION_RULES_CHANGED,

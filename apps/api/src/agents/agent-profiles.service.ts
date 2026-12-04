@@ -65,6 +65,8 @@ export class AgentProfilesService {
         "p.last_user_agent",
       ])
       .select((eb) => [
+        sql<boolean>`coalesce(a.blocked_until > now(), false)`.as("blocked"),
+        sql<Date | null>`CASE WHEN isfinite(a.blocked_until) THEN a.blocked_until END`.as("blocked_until"),
         eb
           .selectFrom("agent_oauth_codes as c")
           .select("c.created_by")
@@ -152,6 +154,7 @@ export class AgentProfilesService {
               ip: network ? r.connect_ip : null,
             }
           : null,
+        block: r.blocked ? { until: iso(r.blocked_until) } : null,
         usage: {
           first_seen_at: iso(r.first_seen_at),
           last_seen_at: iso(r.last_seen_at),

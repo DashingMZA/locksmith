@@ -42,6 +42,8 @@ const MAX_REPORTED: usize = 100;
 pub struct AccessState {
     pub paused: bool,
     pub revoked: HashSet<Uuid>,
+    /// Agents blocked from the console: every token of theirs is refused.
+    pub blocked: HashSet<Uuid>,
 }
 
 /// The access state could not be read. Carries no response text.
@@ -55,6 +57,8 @@ pub enum Refusal {
     Paused,
     /// This token's session was revoked.
     Revoked,
+    /// The agent is blocked from the console for now.
+    Blocked,
     /// The pause and revoke state could not be read (fail closed).
     Unavailable,
 }
@@ -68,6 +72,9 @@ pub trait AccessSource: Send + Sync {
 struct AccessBody {
     agents_paused: bool,
     revoked_jtis: Vec<Uuid>,
+    /// Absent from a control plane older than agent blocks: nobody is blocked.
+    #[serde(default)]
+    blocked_agents: Vec<Uuid>,
 }
 
 /// Parse the internal endpoint's answer.
@@ -76,6 +83,7 @@ pub fn parse_access(body: &[u8]) -> Result<AccessState, AccessError> {
     Ok(AccessState {
         paused: b.agents_paused,
         revoked: b.revoked_jtis.into_iter().collect(),
+        blocked: b.blocked_agents.into_iter().collect(),
     })
 }
 
@@ -108,7 +116,9 @@ impl RefusalSink for ControlPlane {
             // Only a pause is recorded: the one refusal an admin chose, so the ledger shows what it stopped.
             let reason = match refusal {
                 Refusal::Paused => "agents_paused",
-                Refusal::Revoked | Refusal::Unavailable => return Err(AccessError),
+                Refusal::Revoked | Refusal::Blocked | Refusal::Unavailable => {
+                    return Err(AccessError);
+                }
             };
             let body =
                 serde_json::to_vec(&RefusalBody { agent_id, reason }).map_err(|_| AccessError)?;
@@ -151,7 +161,7 @@ impl AccessCheck {
     /// is recorded in the ledger. The record is written off the request path and never changes
     /// the answer: the request is refused either way, and a record that fails is logged.
     pub async fn check_agent(&self, agent_id: Uuid, jti: Option<Uuid>) -> Result<(), Refusal> {
-        let result = self.check(jti).await;
+        let result = self.check_held(agent_id, jti).await;
         if let (Err(Refusal::Paused), Some(sink)) = (result, &self.refusals) {
             let sink = sink.clone();
             tokio::spawn(async move {
@@ -161,6 +171,25 @@ impl AccessCheck {
             });
         }
         result
+    }
+
+    /// [`Self::check`], and the agent must not be blocked: the check of a caller that already
+    /// holds an identity (a long-lived Postgres session), never recorded.
+    pub async fn check_held(&self, agent_id: Uuid, jti: Option<Uuid>) -> Result<(), Refusal> {
+        self.check(jti).await?;
+        if self.blocked(agent_id).await {
+            return Err(Refusal::Blocked);
+        }
+        Ok(())
+    }
+
+    /// Whether `agent_id` is blocked, from the same cached state as [`Self::check`]. A state that
+    /// cannot be read is not answered here: [`Self::check`] has already refused the request.
+    async fn blocked(&self, agent_id: Uuid) -> bool {
+        self.cell
+            .get_or_fetch(|| self.source.access())
+            .await
+            .is_ok_and(|s| s.blocked.contains(&agent_id))
     }
 
     /// `Ok` when an agent holding a token with `jti` may proceed. A token without a `jti`
@@ -419,6 +448,7 @@ mod tests {
         src.set(AccessState {
             paused: false,
             revoked: HashSet::from([JTI]),
+            blocked: Default::default(),
         });
         assert_eq!(check.check(Some(JTI)).await, Err(Refusal::Revoked));
         assert_eq!(check.check(Some(Uuid::from_u128(9))).await, Ok(()));
@@ -427,12 +457,44 @@ mod tests {
         src.set(AccessState {
             paused: true,
             revoked: HashSet::new(),
+            blocked: Default::default(),
         });
         assert_eq!(check.check(Some(JTI)).await, Err(Refusal::Paused));
         assert_eq!(check.check(None).await, Err(Refusal::Paused));
 
         src.set(AccessState::default());
         assert_eq!(check.check(None).await, Ok(()), "resume restores access");
+    }
+
+    #[tokio::test]
+    async fn a_blocked_agent_is_refused_on_every_token_until_unblocked() {
+        let src = Arc::new(StubAccess::default());
+        let check = AccessCheck::new(src.clone(), Duration::ZERO);
+        src.set(AccessState {
+            paused: false,
+            revoked: HashSet::new(),
+            blocked: HashSet::from([AGENT]),
+        });
+        assert_eq!(
+            check.check_agent(AGENT, Some(JTI)).await,
+            Err(Refusal::Blocked)
+        );
+        assert_eq!(check.check_held(AGENT, None).await, Err(Refusal::Blocked));
+        let other = Uuid::from_u128(77);
+        assert_eq!(check.check_agent(other, Some(JTI)).await, Ok(()));
+        src.set(AccessState::default());
+        assert_eq!(check.check_agent(AGENT, Some(JTI)).await, Ok(()));
+    }
+
+    #[test]
+    fn an_answer_without_blocked_agents_blocks_nobody() {
+        let s = parse_access(br#"{"agents_paused":false,"revoked_jtis":[]}"#).unwrap();
+        assert!(s.blocked.is_empty());
+        let s = parse_access(
+            br#"{"agents_paused":false,"revoked_jtis":[],"blocked_agents":["00000000-0000-0000-0000-000000000007"]}"#,
+        )
+        .unwrap();
+        assert!(s.blocked.contains(&Uuid::from_u128(7)));
     }
 
     /// Wait for the spawned records to land.
@@ -455,6 +517,7 @@ mod tests {
         src.set(AccessState {
             paused: false,
             revoked: HashSet::from([JTI]),
+            blocked: Default::default(),
         });
         assert_eq!(
             check.check_agent(AGENT, Some(JTI)).await,
@@ -470,6 +533,7 @@ mod tests {
         src.set(AccessState {
             paused: true,
             revoked: HashSet::new(),
+            blocked: Default::default(),
         });
         assert_eq!(check.check(Some(JTI)).await, Err(Refusal::Paused));
         assert_eq!(

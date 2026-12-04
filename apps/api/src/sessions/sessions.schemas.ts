@@ -31,6 +31,16 @@ export type AgentSession = z.infer<typeof AgentSession>;
 
 export const AgentSessionList = z.object({ items: z.array(AgentSession) });
 export const AgentSessionParams = z.object({ session_id: z.string() });
+/** How long a block lasts: an hour, a day, or until someone unblocks the agent. */
+const BlockDuration = z.enum(["1h", "24h", "indefinite"]);
+export const NewAgentBlock = z.strictObject({ duration: BlockDuration });
+export const AgentBlockParams = z.object({ agent_id: z.string() });
+/**
+ * An agent's block. While `blocked`, the gateway refuses its every request (its tokens already handed out included)
+ * within 10 seconds; it keeps its sign-in and resumes on its own at `until`. `until` is `null` for a block that lasts
+ * until someone unblocks the agent, and when it is not blocked.
+ */
+export const AgentBlock = z.object({ blocked: z.boolean(), until: z.string().nullable() });
 export const RevokedSessions = z.object({ revoked: z.number().int() });
 
 /** The org-wide pause of every agent (T8). */

@@ -6,6 +6,8 @@ import { ProblemException } from "../platform/problem.js";
 import { TenantService } from "../tenant/tenant.service.js";
 import type { AgentSession } from "./sessions.schemas.js";
 
+const BLOCK_INTERVAL = { "1h": "1 hour", "24h": "24 hours" } as const;
+
 /**
  * An agent token lives 15 minutes (`ls_agent_token::DEFAULT_TTL`). A session is live while it is not revoked and its
  * token may still be valid: the gateway first saw the token less than a token's lifetime ago. The gateway reports a
@@ -151,6 +153,73 @@ export class SessionsService {
     const { orgId, tx } = this.ctx();
     const row = await tx.selectFrom("orgs").select("agents_paused").where("id", "=", orgId).executeTakeFirst();
     return row?.agents_paused ?? false;
+  }
+
+  /**
+   * `PUT /v1/agents/{agent_id}/block`: blocks one agent for an hour, a day, or until someone unblocks it. The gateway
+   * refuses its every request within 10 seconds (`GET /internal/v1/agent-access` lists it), so its live sessions are
+   * marked ended too. The agent keeps its sign-in: it resumes on its own when the block ends. Blocking again replaces
+   * the end of the block. An unknown agent is a 404.
+   */
+  async block(
+    agentId: string,
+    duration: "1h" | "24h" | "indefinite",
+  ): Promise<{ blocked: true; until: string | null }> {
+    const { orgId, tx, actor } = this.ctx();
+    const until =
+      duration === "indefinite"
+        ? sql<Date>`'infinity'::timestamptz`
+        : sql<Date>`now() + ${BLOCK_INTERVAL[duration]}::interval`;
+    const row = await tx
+      .updateTable("agents")
+      .set({ blocked_until: until })
+      .where("id", "=", agentId)
+      .returning(
+        sql<
+          string | null
+        >`CASE WHEN isfinite(blocked_until) THEN to_char(blocked_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') END`.as(
+          "until",
+        ),
+      )
+      .executeTakeFirst();
+    if (!row) throw new ProblemException("not-found");
+    await tx
+      .updateTable("agent_sessions")
+      .set({ revoked_at: sql<Date>`now()` })
+      .where("agent_id", "=", agentId)
+      .where("revoked_at", "is", null)
+      .where("started_at", ">", sql<Date>`now() - make_interval(secs => ${TOKEN_SECONDS})`)
+      .execute();
+    await this.audit.appendAdmin({
+      kind: "agent.blocked",
+      orgId,
+      actor,
+      target: { type: "agent", id: agentId },
+      attrs: {},
+    });
+    return { blocked: true, until: row.until };
+  }
+
+  /** `DELETE /v1/agents/{agent_id}/block`: ends a block now. An agent that is not blocked records nothing. */
+  async unblock(agentId: string): Promise<{ blocked: false; until: null }> {
+    const { orgId, tx, actor } = this.ctx();
+    const exists = await tx.selectFrom("agents").select("id").where("id", "=", agentId).executeTakeFirst();
+    if (!exists) throw new ProblemException("not-found");
+    const res = await tx
+      .updateTable("agents")
+      .set({ blocked_until: null })
+      .where("id", "=", agentId)
+      .where("blocked_until", ">", sql<Date>`now()`)
+      .executeTakeFirst();
+    if (res.numUpdatedRows > 0n)
+      await this.audit.appendAdmin({
+        kind: "agent.unblocked",
+        orgId,
+        actor,
+        target: { type: "agent", id: agentId },
+        attrs: {},
+      });
+    return { blocked: false, until: null };
   }
 
   /** `PUT /v1/orgs/current/agent-pause`: pauses or resumes every agent. Setting the current value records nothing. */
