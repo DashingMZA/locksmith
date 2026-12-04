@@ -12,7 +12,8 @@
 //! cache past the TTL and never read as "nobody is revoked": the caller fails closed (`401`).
 //! Tests use a zero TTL, which makes "the next call is refused" exact.
 //!
-//! Nothing here carries a token; ids and a display name only.
+//! Nothing here carries a token: ids, what the client said about itself on `initialize`
+//! (`clientInfo`, protocol version, capability names) and the caller's address and `User-Agent`.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -39,6 +40,45 @@ pub trait AgentClients: Send + Sync {
     /// Record `agent` as an MCP client on `initialize`. `Ok(true)` when it is revoked (the row
     /// stays revoked; nothing new is created for it).
     fn record(&self, agent: Uuid, client_name: &str) -> BoxFuture<'_, Result<bool, ClientsError>>;
+
+    /// [`Self::record`] with everything the client said on `initialize` and who sent it, for the
+    /// agent's profile on the Agents page. By default only the name is recorded.
+    fn record_client<'a>(
+        &'a self,
+        agent: Uuid,
+        client: &'a McpClientInfo,
+    ) -> BoxFuture<'a, Result<bool, ClientsError>> {
+        self.record(agent, &client.name)
+    }
+}
+
+/// What an MCP client said about itself on `initialize`, and the request's caller.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct McpClientInfo {
+    /// `clientInfo.name`, at most 200 characters.
+    #[serde(rename = "client_name")]
+    pub name: String,
+    #[serde(rename = "client_title", skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(rename = "client_version", skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(rename = "client_website", skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol_version: Option<String>,
+    /// The names of the declared capabilities (`roots`, `sampling`, `elicitation`...).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip: Option<String>,
+}
+
+/// `s` cut to `max` characters, or `None` when empty.
+pub fn capped(s: &str, max: usize) -> Option<String> {
+    let s: String = s.chars().take(max).collect();
+    (!s.trim().is_empty()).then_some(s)
 }
 
 /// No registry: nobody is revoked and nothing is recorded. The default for a gateway built
@@ -75,7 +115,8 @@ pub fn parse_revoked(body: &[u8]) -> Result<HashSet<Uuid>, ClientsError> {
 #[derive(Serialize)]
 struct NewClient<'a> {
     agent_id: Uuid,
-    client_name: &'a str,
+    #[serde(flatten)]
+    client: &'a McpClientInfo,
 }
 
 #[derive(Deserialize)]
@@ -95,9 +136,21 @@ impl AgentClients for ControlPlane {
     }
 
     fn record(&self, agent: Uuid, client_name: &str) -> BoxFuture<'_, Result<bool, ClientsError>> {
+        let client = McpClientInfo {
+            name: client_name.to_owned(),
+            ..McpClientInfo::default()
+        };
+        Box::pin(async move { self.record_client(agent, &client).await })
+    }
+
+    fn record_client<'a>(
+        &'a self,
+        agent: Uuid,
+        client: &'a McpClientInfo,
+    ) -> BoxFuture<'a, Result<bool, ClientsError>> {
         let body = serde_json::to_vec(&NewClient {
             agent_id: agent,
-            client_name,
+            client,
         });
         Box::pin(async move {
             let body = body.map_err(|_| ClientsError)?;
@@ -142,6 +195,14 @@ impl AgentClients for ClientsCache {
 
     fn record(&self, agent: Uuid, client_name: &str) -> BoxFuture<'_, Result<bool, ClientsError>> {
         self.source.record(agent, client_name)
+    }
+
+    fn record_client<'a>(
+        &'a self,
+        agent: Uuid,
+        client: &'a McpClientInfo,
+    ) -> BoxFuture<'a, Result<bool, ClientsError>> {
+        self.source.record_client(agent, client)
     }
 }
 

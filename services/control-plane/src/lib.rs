@@ -1,6 +1,7 @@
 //! Locksmith control-plane API service.
 
 pub use ls_agent_token as agent_token;
+pub mod agent_profile;
 pub mod api;
 pub mod app;
 pub mod audit;

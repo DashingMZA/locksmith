@@ -251,9 +251,16 @@ impl PgListener {
     /// Accept connections until the listener fails.
     pub async fn serve(self: Arc<Self>, listener: TcpListener) -> io::Result<()> {
         loop {
-            let (stream, _) = listener.accept().await?;
+            let (stream, peer) = listener.accept().await?;
             let this = self.clone();
-            tokio::spawn(async move { this.connection(stream).await });
+            // The caller's address for the Agents page (a Postgres client sends no User-Agent).
+            let meta = crate::client_meta::ClientMeta {
+                ip: Some(peer.ip()),
+                user_agent: None,
+            };
+            tokio::spawn(crate::client_meta::scope(meta, async move {
+                this.connection(stream).await
+            }));
         }
     }
 
@@ -350,7 +357,9 @@ impl PgListener {
         let agent_id = agent.agent_id;
         let mut failures = 0u8;
         loop {
-            self.relay.auth().touch(&agent, "pg", secret_id.to_string());
+            self.relay
+                .auth()
+                .keep_alive(&agent, "pg", secret_id.to_string());
             tokio::time::sleep(self.options.watch_interval).await;
             let now = time::OffsetDateTime::now_utc();
             if now.unix_timestamp() >= expires_at {

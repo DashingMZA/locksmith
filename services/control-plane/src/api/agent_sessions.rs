@@ -14,7 +14,8 @@
 //! token ids were revoked. The gateway caches it for at most its grant TTL and refuses every
 //! agent when it cannot read it (fail closed).
 //!
-//! Ids, a kind, a slug and times only: no token, secret, address or call content.
+//! Ids, a kind, a slug, times, a call count and the caller's address and `User-Agent` (for the
+//! Agents page, shown to admins only): no token, secret or call content.
 
 use axum::Json;
 use axum::extract::State;
@@ -25,12 +26,14 @@ use uuid::Uuid;
 
 use super::extract::ApiJson;
 use super::responses::{InternalReadErrors, InternalWriteErrors};
+use crate::agent_profile;
 use crate::app::AppState;
 use crate::auth::ServiceOrgBinding;
 use crate::db::sql;
 use crate::problem::ApiError;
 
-/// Most sessions one report may carry: 200 items are about 26 KiB, under the 64 KiB body limit.
+/// Most sessions one report may carry. The gateway sends at most 100 per report, each with a
+/// User-Agent cut to 256 characters, so a report stays under the 64 KiB body limit.
 pub const MAX_REPORTED: usize = 200;
 
 /// One session the gateway saw since its last report.
@@ -47,6 +50,17 @@ pub struct ReportedSession {
     /// The binding's name, or `mcp` for the agent MCP endpoint. Never a host or URL.
     #[schema(max_length = 128)]
     pub slug: String,
+    /// Calls counted since the last report (0 from a gateway that does not count).
+    #[serde(default)]
+    pub calls: u32,
+    /// The caller's address as the gateway saw it; dropped unless it is an IP address.
+    #[serde(default)]
+    #[schema(max_length = 64)]
+    pub ip: Option<String>,
+    /// The caller's `User-Agent`, as sent; stored without control characters, at most 512.
+    #[serde(default)]
+    #[schema(max_length = 512)]
+    pub user_agent: Option<String>,
 }
 
 /// A gateway heartbeat.
@@ -72,7 +86,7 @@ fn label(s: &str, max: usize) -> bool {
     operation_id = "report_agent_sessions",
     tag = "internal",
     summary = "Report the agent sessions the gateway saw (gateway only)",
-    description = "Opens a session the first time a (`token_jti`, `kind`, `slug`) is reported and moves its `last_seen_at` on afterwards. A revoked session stays revoked. A session of an agent that does not exist in the org is skipped. At most 200 items (a full report stays well under the 64 KiB body limit); a kind or slug that is not a lowercase label is a `400`. Ids, labels and times only; never a token.",
+    description = "Opens a session the first time a (`token_jti`, `kind`, `slug`) is reported and moves its `last_seen_at` on afterwards. A revoked session stays revoked. Also counts `calls` and keeps the last `ip` (only an IP address) and `user_agent` on the session and on the agent's profile. A session of an agent that does not exist in the org is skipped. At most 200 items; a kind or slug that is not a lowercase label is a `400`. Never a token.",
     params(
         ("X-Locksmith-Org" = Uuid, Header, description = "The agents' org (the tokens' `org`)"),
     ),
@@ -108,31 +122,54 @@ pub async fn report(
         .with_org(org_id, move |c| {
             Box::pin(async move {
                 for s in input.items {
+                    let calls = i64::from(s.calls);
+                    let ip = s.ip.as_deref().and_then(agent_profile::ip);
+                    let ua = s
+                        .user_agent
+                        .as_deref()
+                        .and_then(|u| agent_profile::clean(u, agent_profile::USER_AGENT_MAX));
                     let seen = sql::query(
-                        "UPDATE agent_sessions SET last_seen_at = now() \
+                        "UPDATE agent_sessions SET last_seen_at = now(), calls = calls + $5, \
+                           ip = coalesce($6, ip), user_agent = coalesce($7, user_agent) \
                          WHERE org_id = $1 AND token_jti = $2 AND kind = $3 AND slug = $4",
                     )
                     .bind(org_id)
                     .bind(s.token_jti)
                     .bind(&s.kind)
                     .bind(&s.slug)
+                    .bind(calls)
+                    .bind(&ip)
+                    .bind(&ua)
                     .execute(&mut *c)
                     .await?;
                     if seen.rows_affected() == 0 {
                         // Inserted only for an agent of this org (row-level security scopes the
                         // select), so a deleted agent's session is skipped, not an error.
                         sql::query(
-                            "INSERT INTO agent_sessions (org_id, agent_id, token_jti, kind, slug) \
-                             SELECT $1, a.id, $3, $4, $5 FROM agents a WHERE a.id = $2",
+                            "INSERT INTO agent_sessions \
+                               (org_id, agent_id, token_jti, kind, slug, calls, ip, user_agent) \
+                             SELECT $1, a.id, $3, $4, $5, $6, $7, $8 FROM agents a WHERE a.id = $2",
                         )
                         .bind(org_id)
                         .bind(s.agent_id)
                         .bind(s.token_jti)
                         .bind(&s.kind)
                         .bind(&s.slug)
+                        .bind(calls)
+                        .bind(&ip)
+                        .bind(&ua)
                         .execute(&mut *c)
                         .await?;
                     }
+                    agent_profile::record_use(
+                        &mut *c,
+                        org_id,
+                        s.agent_id,
+                        calls,
+                        ip.as_deref(),
+                        ua.as_deref(),
+                    )
+                    .await?;
                 }
                 Ok::<_, ApiError>(())
             })

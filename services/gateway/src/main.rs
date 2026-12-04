@@ -208,11 +208,17 @@ async fn main() -> ExitCode {
     };
     tracing::info!(addr = %config.bind, bindings = binding_count, "locksmith-gateway listening");
 
-    let served = axum::serve(listener, router)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await;
+    // Every request notes its caller's address and User-Agent for the Agents page (shown to
+    // admins only); the socket address is what tells a proxied request from a direct one.
+    let router = router.layer(axum::middleware::from_fn(ls_gateway::client_meta::capture));
+    let served = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await;
     if let Some(t) = pg_task {
         t.abort();
     }

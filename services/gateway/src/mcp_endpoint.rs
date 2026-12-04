@@ -41,7 +41,8 @@ use uuid::Uuid;
 use crate::app::AppState;
 use crate::audit::{McpCallEvent, McpOutcome, McpReason};
 use crate::auth::{AgentAuth, AgentIdentity};
-use crate::mcp_clients::{AgentClients, NoClients};
+use crate::client_meta::ClientMeta;
+use crate::mcp_clients::{AgentClients, McpClientInfo, NoClients, capped};
 use crate::mcp_settings::{StaticSettings, ToolSettingsSource};
 use crate::mcp_tools;
 use crate::relay::{Relay, error};
@@ -267,6 +268,44 @@ impl GatewayMcp {
     }
 }
 
+/// What the client said about itself on `initialize`, and who sent it ([`crate::client_meta`]),
+/// for the agent's profile. Every text is capped here and cleaned again by the control plane.
+fn client_info(
+    request: &InitializeRequestParams,
+    context: &RequestContext<RoleServer>,
+) -> McpClientInfo {
+    let info = &request.client_info;
+    let caller = context
+        .extensions
+        .get::<axum::http::request::Parts>()
+        .and_then(|p| p.extensions.get::<ClientMeta>())
+        .cloned()
+        .unwrap_or_default();
+    // Capability names only (never their settings), then the declared extensions' ids.
+    let mut capabilities: Vec<String> = match serde_json::to_value(&request.capabilities) {
+        Ok(serde_json::Value::Object(m)) => m
+            .keys()
+            .filter(|k| k.as_str() != "extensions")
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    };
+    if let Some(ext) = &request.capabilities.extensions {
+        capabilities.extend(ext.keys().cloned());
+    }
+    capabilities.truncate(16);
+    McpClientInfo {
+        name: info.name.chars().take(200).collect(),
+        title: info.title.as_deref().and_then(|t| capped(t, 200)),
+        version: capped(&info.version, 64),
+        website: info.website_url.as_deref().and_then(|w| capped(w, 512)),
+        protocol_version: capped(&request.protocol_version.to_string(), 32),
+        capabilities: capabilities.iter().filter_map(|c| capped(c, 64)).collect(),
+        user_agent: caller.user_agent,
+        ip: caller.ip.map(|ip| ip.to_string()),
+    }
+}
+
 impl ServerHandler for GatewayMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
@@ -283,8 +322,8 @@ impl ServerHandler for GatewayMcp {
         // Record the agent as an MCP client so the console can list and revoke it. A revoked
         // agent never gets here (the middleware refused it with 401); a row that cannot be
         // recorded would make a later revoke impossible, so the session is not opened.
-        let name: String = request.client_info.name.chars().take(200).collect();
-        match self.clients.record(agent.agent_id, &name).await {
+        let client = client_info(&request, &context);
+        match self.clients.record_client(agent.agent_id, &client).await {
             Ok(false) => {}
             Ok(true) | Err(_) => {
                 return Err(McpError::internal_error(

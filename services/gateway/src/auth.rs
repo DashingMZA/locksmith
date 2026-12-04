@@ -328,8 +328,14 @@ impl AgentAuth {
 
     /// Note a session for the console's Sessions page: `kind` is `http`, `git`, `aws`, `pg` or
     /// `mcp`; `slug` the secret id it uses, or `agent` for the agent MCP endpoint.
+    /// Counts one call.
     pub fn touch(&self, agent: &AgentIdentity, kind: &'static str, slug: impl Into<String>) {
         self.sessions.touch(agent, kind, slug);
+    }
+
+    /// [`Self::touch`] without counting a call: a long-lived session (Postgres) that is still open.
+    pub fn keep_alive(&self, agent: &AgentIdentity, kind: &'static str, slug: impl Into<String>) {
+        self.sessions.keep_alive(agent, kind, slug);
     }
 
     /// The T8 check alone, for a caller that already holds an identity: a short-lived
