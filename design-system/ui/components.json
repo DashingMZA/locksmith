@@ -1,6 +1,7 @@
 {
   "accordion": "Accordion, from shadcn/ui.",
   "action-bar": "the ActionBar component.",
+  "agent-logo": "AgentLogo, a coding agent's product mark (Claude, Cursor, Codex...) on a tile, or a plain bot or server icon.",
   "alert": "Alert, from shadcn/ui.",
   "alert-dialog": "AlertDialog, from shadcn/ui.",
   "appearance": "AppearanceToggle and useAppearance: system, light or dark, kept on the device and applied as <html data-theme>.",
@@ -63,6 +64,7 @@
   "secret": "the Secret component.",
   "select": "Select, from shadcn/ui.",
   "separator": "Separator, from shadcn/ui.",
+  "session-card": "SessionCard, one agent session in a list: the agent's mark, name, client, a key tag per use and its lease.",
   "setting-row": "the SettingRow component.",
   "sheet": "Sheet, from shadcn/ui.",
   "sidebar": "Sidebar, from shadcn/ui.",
