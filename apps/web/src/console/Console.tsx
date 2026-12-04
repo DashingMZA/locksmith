@@ -40,6 +40,8 @@ import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
 import { Settings } from "./Settings";
 import { Activity, ActivityLog } from "./Activity";
+import { Grants } from "./Grants";
+import { GatewaySettings } from "./GatewaySettings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
@@ -909,11 +911,15 @@ export function Console() {
                 )
               ) : page === "access" ? (
                 tab === "agents" ? (
-                  <Agents db={db} />
+                  <Agents key={route[2] ?? ""} db={db} />
                 ) : tab === "activity" ? (
                   <Activity />
                 ) : tab === "sessions" ? (
                   <Sessions db={db} />
+                ) : tab === "grants" ? (
+                  <Grants key={route[2] ?? ""} db={db} />
+                ) : tab === "settings" ? (
+                  <GatewaySettings db={db} />
                 ) : (
                   <Soon id="access" tab={tab} sub={route[2]} say={say} />
                 )
@@ -3027,7 +3033,14 @@ const lineOf = (a: Agent) =>
   a.description;
 
 function Agents({ db }: { db: Db }) {
-  const [open, setOpen] = useState<string | null>(null);
+  // `#/access/agents/<name>` (from the Grants page) opens that agent's side panel.
+  const [open, setOpen] = useState<string | null>(() => {
+    try {
+      return decodeURIComponent(location.hash.split("/")[3] ?? "") || null;
+    } catch {
+      return null;
+    }
+  });
   const [adding, setAdding] = useState(false);
   const [once, setOnce] = useState<string | null>(null);
   // The real enrollment secret, held only while its panel is open. On sample data there is none.

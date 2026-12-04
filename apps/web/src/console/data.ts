@@ -52,9 +52,13 @@ function project(id: string, description: string, envs: DefaultEnv[] = defaults.
     prod: envs.filter((e) => e.production).map((e) => e.name),
   };
 }
-interface Grant {
+export interface Grant {
   agent: string;
   expires: number | null;
+  /** How the agent uses it: the gateway makes the call (`relay`) or vends short-lived credentials (`delegate`). */
+  mode?: "relay" | "delegate";
+  /** When it was given; unset on sample rows. */
+  given?: number;
 }
 export interface Secret {
   id: string;
