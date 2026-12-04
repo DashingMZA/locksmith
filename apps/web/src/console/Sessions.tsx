@@ -1,0 +1,332 @@
+import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import { Search } from "lucide-react";
+import { Button } from "@locksmith-hq/ui/button";
+import { Card } from "@locksmith-hq/ui/card";
+import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
+import { EmptyState } from "@locksmith-hq/ui/empty-state";
+import { Facts } from "@locksmith-hq/ui/facts";
+import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
+import { LeaseTimer } from "@locksmith-hq/ui/lease-timer";
+import { LiveDot } from "@locksmith-hq/ui/live-dot";
+import { SessionCard } from "@locksmith-hq/ui/session-card";
+import { AgentLogo } from "@locksmith-hq/ui/agent-logo";
+import type { Agent, Session } from "./data";
+import * as seed from "./data";
+import { Head, Icon, SectionHead, ago, plural } from "./kit";
+
+/** What a session reported by the gateway is for, in words. */
+const KIND: Record<string, string> = {
+  http: "HTTP relay",
+  git: "Git",
+  aws: "AWS credentials",
+  pg: "Postgres relay",
+  mcp: "Agent MCP",
+};
+
+/** A token lives 15 minutes (`ls_agent_token::DEFAULT_TTL`). */
+const TOKEN_MS = 15 * 60_000;
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const clock = (ts: number) => {
+  const d = new Date(ts * 1000);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+export interface SessionsDb {
+  sessions: Session[];
+  agents: Agent[];
+  paused: boolean;
+  revoke: (ids: string[]) => void;
+  pause: () => void;
+  resume: () => void;
+}
+
+/** One session with what is known about its agent. */
+interface Row {
+  s: Session;
+  agent: Agent | undefined;
+  live: boolean;
+  type: "person" | "service";
+  product: string;
+  logo: string | null;
+  /** What it uses: the secret and its project, or the kind of use. */
+  uses: string;
+}
+
+const TYPE_LABEL = { person: "Person's agent", service: "Service" } as const;
+
+function rowOf(s: Session, agents: Agent[]): Row {
+  const agent = agents.find((a) => a.name === s.agent);
+  const p = agent?.profile;
+  const where = s.project ? `${s.project} / ${s.env}` : (KIND[s.kind ?? ""] ?? s.kind ?? "");
+  return {
+    s,
+    agent,
+    live: s.state === "active",
+    type: p?.type ?? (agent?.icon === "s_claude" ? "person" : "service"),
+    product: p?.product ?? "",
+    logo: p?.logo ?? (agent?.icon === "s_claude" && !p ? "claude" : null),
+    uses: where,
+  };
+}
+
+function matches(r: Row, q: string, f: FilterValue): boolean {
+  const pick = (k: string, v: string) => !f[k]?.length || f[k]!.includes(v);
+  if (!pick("status", r.live ? "Live" : "Ended")) return false;
+  if (!pick("type", TYPE_LABEL[r.type])) return false;
+  if (!pick("client", r.product || "Unknown")) return false;
+  if (!pick("use", KIND[r.s.kind ?? ""] ?? "Sample")) return false;
+  if (!q) return true;
+  const hay = [r.s.agent, r.s.id, r.product, r.uses, ...r.s.secrets, r.agent?.profile?.person?.email ?? ""]
+    .join(" ")
+    .toLowerCase();
+  return hay.includes(q.toLowerCase());
+}
+
+/**
+ * The Sessions page: every agent session on one screen, as the landing page shows it. A list of sessions (live first,
+ * then the ones that ended in the last day) with filters, and the selected session's details beside it.
+ */
+export function Sessions({ db }: { db: SessionsDb }) {
+  const [asking, setAsking] = useState<"revoke" | "pause" | null>(null);
+  const [q, setQ] = useState("");
+  const [filters, setFilters] = useState<FilterValue>({});
+  const [picked, setPicked] = useState<string | null>(null);
+
+  const rows = useMemo(() => db.sessions.map((s) => rowOf(s, db.agents)), [db.sessions, db.agents]);
+  const live = rows.filter((r) => r.live).sort((a, b) => a.s.expires - b.s.expires);
+  const ended = rows.filter((r) => !r.live).sort((a, b) => (b.s.endedAt ?? b.s.expires) - (a.s.endedAt ?? a.s.expires));
+  const shownLive = live.filter((r) => matches(r, q, filters));
+  const shownEnded = ended.filter((r) => matches(r, q, filters));
+  const shown = [...shownLive, ...shownEnded];
+  const selected = shown.find((r) => r.s.id === picked) ?? shown[0];
+
+  const options = (f: (r: Row) => string) => [...new Set(rows.map(f))].sort();
+  const card = (r: Row) => (
+    <li key={r.s.id}>
+      <SessionCard
+        logo={r.logo}
+        agentType={r.type}
+        name={r.s.agent}
+        badge={[r.product, r.agent?.profile?.mcp?.version].filter(Boolean).join(" ")}
+        detail={r.uses}
+        tags={r.s.kind ? [r.s.kind] : r.s.secrets.slice(0, 3)}
+        state={r.live ? "live" : r.s.state === "revoked" ? "revoked" : "expired"}
+        aside={
+          r.live ? (
+            <LeaseTimer expiresAt={r.s.expires * 1000} total={TOKEN_MS} label={`${r.s.agent} token`} />
+          ) : (
+            `${r.s.state} ${clock(r.s.endedAt ?? r.s.expires)}`
+          )
+        }
+        selected={selected?.s.id === r.s.id}
+        onClick={() => setPicked(r.s.id)}
+      />
+    </li>
+  );
+
+  return (
+    <section className="max-w-[1180px]">
+      <Head
+        title="Sessions"
+        sub="Every agent session on one screen: who it is, what it runs in and what it uses. A session is a 15-minute token; revoking it stops the agent within 10 seconds."
+      >
+        <Button
+          variant="ghost"
+          className="text-(--destructive-text)"
+          type="button"
+          disabled={!live.length}
+          onClick={() => setAsking("revoke")}
+        >
+          Revoke all
+        </Button>
+        {db.paused ? (
+          <Button type="button" onClick={db.resume}>
+            <Icon name="unlock" />
+            Resume agents
+          </Button>
+        ) : (
+          <Button
+            variant="destructive"
+            type="button"
+            title="Refuses every agent, live sessions included, until you resume"
+            onClick={() => setAsking("pause")}
+          >
+            <Icon name="lock" />
+            Pause agents
+          </Button>
+        )}
+      </Head>
+      <ConfirmDialog
+        danger
+        open={asking === "revoke"}
+        onClose={() => setAsking(null)}
+        onConfirm={() => db.revoke(live.map((r) => r.s.id))}
+        title={`Revoke ${plural(live.length, "live session")}?`}
+        confirmLabel="Revoke all"
+      >
+        Each agent loses its current token within 10 seconds. Agents keep their grants, so one that signs in again opens
+        a new session.
+      </ConfirmDialog>
+      <ConfirmDialog
+        danger
+        open={asking === "pause"}
+        onClose={() => setAsking(null)}
+        onConfirm={db.pause}
+        title="Pause every agent?"
+        confirmLabel="Pause agents"
+      >
+        Within 10 seconds every agent in this workspace is refused, including new ones and live database sessions, until
+        you resume. Unlocking and exporting your own secrets is not affected.
+      </ConfirmDialog>
+
+      <FilterBar
+        className="mb-4"
+        onChange={setFilters}
+        filters={[
+          { key: "status", label: "Status", options: ["Live", "Ended"] },
+          { key: "type", label: "Agent", options: [TYPE_LABEL.person, TYPE_LABEL.service] },
+          { key: "client", label: "Client", options: options((r) => r.product || "Unknown") },
+          { key: "use", label: "Use", options: options((r) => KIND[r.s.kind ?? ""] ?? "Sample") },
+        ]}
+      >
+        <InputGroup className="h-8 w-64">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label="Search sessions"
+            placeholder="Agent, client, project or person"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </InputGroup>
+      </FilterBar>
+
+      {rows.length === 0 ? (
+        <EmptyState kind="first-use" title={db.paused ? "Agents are paused" : "No sessions yet"}>
+          {db.paused
+            ? "Every agent is refused until you resume."
+            : "An agent opens a session when it next signs in or asks for a secret it has access to."}
+        </EmptyState>
+      ) : (
+        <div className="grid items-start gap-5 min-[960px]:grid-cols-[minmax(320px,400px)_minmax(0,1fr)]">
+          <div className="min-w-0">
+            <SectionHead inset>
+              <h2>Sessions</h2>
+              <span className="n">
+                {live.length} live{ended.length > 0 && ` · ${ended.length} ended`}
+              </span>
+            </SectionHead>
+            {shown.length === 0 ? (
+              <EmptyState kind="no-results" size="compact" title="No session matches">
+                Clear the filters or the search to see every session.
+              </EmptyState>
+            ) : (
+              <>
+                <ul className="m-0 grid list-none gap-1 p-0" aria-label="Live sessions">
+                  {shownLive.map(card)}
+                </ul>
+                {shownLive.length === 0 && (
+                  <p className="m-0 px-3.5 py-3 text-[13px] text-muted-foreground">
+                    {db.paused ? "Agents are paused: no live sessions." : "No live session matches."}
+                  </p>
+                )}
+                {shownEnded.length > 0 && (
+                  <>
+                    <p className="m-0 mt-4 px-3.5 pb-1 text-xs text-muted-foreground">Recently ended</p>
+                    <ul className="m-0 grid list-none gap-1 p-0" aria-label="Recently ended sessions">
+                      {shownEnded.map(card)}
+                    </ul>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+          {selected && <Detail r={selected} onRevoke={() => db.revoke([selected.s.id])} />}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Detail({ r, onRevoke }: { r: Row; onRevoke: () => void }) {
+  const p = r.agent?.profile;
+  const s = r.s;
+  const items: { label: string; value: ReactNode }[] = [];
+  const add = (label: string, value: ReactNode) => {
+    if (value !== null && value !== undefined && value !== "") items.push({ label, value });
+  };
+  add(
+    "Agent",
+    r.type === "person"
+      ? p?.person?.email
+        ? `${p.person.email}'s agent`
+        : "A person's agent"
+      : p?.credential === "workload_identity"
+        ? "Service, signs in with a workload identity"
+        : "Service, signs in with an enrollment secret",
+  );
+  add(
+    "Client",
+    p?.mcp ? [p.mcp.title ?? p.product, p.mcp.version && `v${p.mcp.version}`].filter(Boolean).join(" ") : p?.product,
+  );
+  add("MCP client", p?.mcp?.name && <span className="mono">{p.mcp.name}</span>);
+  add("Protocol", p?.mcp?.protocol_version && <span className="mono">{p.mcp.protocol_version}</span>);
+  add("Features", p?.mcp?.capabilities.length ? <span className="mono">{p.mcp.capabilities.join(", ")}</span> : null);
+  add("Uses", s.project ? `${s.secrets.join(", ")} in ${s.project} / ${s.env}` : r.uses);
+  add("Started", `${clock(s.started)}, ${ago(s.started)}`);
+  add("Last call", s.lastSeen ? ago(s.lastSeen) : null);
+  add("Calls", s.calls !== undefined ? s.calls.toLocaleString() : null);
+  add(r.live ? "Token expires" : "Ended", r.live ? clock(s.expires) : `${s.state} ${clock(s.endedAt ?? s.expires)}`);
+  add("Address", s.ip && <span className="mono">{s.ip}</span>);
+  add("User-Agent", s.userAgent && <span className="mono wrap-anywhere">{s.userAgent}</span>);
+  add(
+    "Connected from",
+    p?.connected
+      ? [
+          p.connected.timezone,
+          p.connected.location,
+          p.registration?.returns_to && `returns to ${p.registration.returns_to}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null,
+  );
+  add("Session", <span className="mono">{s.id}</span>);
+
+  return (
+    <Card variant="panel" className="min-w-0 p-5" aria-label={`Session of ${s.agent}`}>
+      <div className="mb-4 flex items-start gap-3">
+        <AgentLogo logo={r.logo} type={r.type} size={40} />
+        <div className="min-w-0 flex-1">
+          <h2 className="m-0 flex items-center gap-2 text-lg font-semibold">
+            <span className="truncate">{s.agent}</span>
+            {r.live && <LiveDot label="Live" />}
+          </h2>
+          <p className="m-0 text-[13px] text-muted-foreground">
+            {[r.product, TYPE_LABEL[r.type]].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        {r.live && (
+          <Button variant="outline" size="sm" className="text-(--destructive-text)" type="button" onClick={onRevoke}>
+            Revoke session
+          </Button>
+        )}
+      </div>
+      <Facts items={items} />
+      {!seed.live.on || p ? null : (
+        <p className="m-0 mt-3 text-xs text-muted-foreground">
+          Nothing more is known about this agent yet. Its client and address appear after its next sign-in.
+        </p>
+      )}
+      <p className="m-0 mt-4 text-[13px]">
+        <a className="font-semibold text-(--brand-text) underline underline-offset-[3px]" href="#/access/agents">
+          All about {s.agent}
+        </a>
+      </p>
+    </Card>
+  );
+}

@@ -3,6 +3,8 @@ import { AuthModule } from "../auth/auth.module.js";
 import { OrgBindingGuard } from "../auth/org-binding.guard.js";
 import { ServiceOrgGuard } from "../auth/service-org.guard.js";
 import { UsersModule } from "../users/users.module.js";
+import { AgentProfilesController } from "./agent-profiles.controller.js";
+import { AgentProfilesService } from "./agent-profiles.service.js";
 import { AgentTokensController } from "./agent-tokens.controller.js";
 import { AgentTokensService } from "./agent-tokens.service.js";
 import { AgentsController } from "./agents.controller.js";
@@ -14,9 +16,10 @@ import { OAuthService } from "./oauth.service.js";
 
 @Module({
   imports: [AuthModule, UsersModule],
-  providers: [AgentsService, AgentTokensService, OAuthService, OrgBindingGuard, ServiceOrgGuard],
+  providers: [AgentsService, AgentProfilesService, AgentTokensService, OAuthService, OrgBindingGuard, ServiceOrgGuard],
   controllers: [
     AgentsController,
+    AgentProfilesController,
     AgentTokensController,
     InternalAgentsController,
     JwksController,

@@ -86,6 +86,8 @@ const GROUPS: [string, string[]][] = [
       "code-block",
       "item",
       "brand-icon",
+      "agent-logo",
+      "session-card",
       "avatar",
       "kbd",
       "copyable-id",

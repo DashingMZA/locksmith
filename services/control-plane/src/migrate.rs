@@ -196,6 +196,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "agent oauth codes",
         include_str!("../migrations/0039_agent_oauth_codes.sql"),
     ),
+    (
+        40,
+        "agent profiles",
+        include_str!("../migrations/0040_agent_profiles.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

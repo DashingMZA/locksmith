@@ -75,6 +75,13 @@ async function open(): Promise<boolean> {
     }
   }
   const mine = await personal.listOrgs();
+  const browserTimezone = () => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const chosen = chooseOrg(mine);
   // An MCP client signing its agent in (c1-connect-agent): the Connect page instead of the console.
   if (location.pathname === "/connect") {
@@ -95,6 +102,8 @@ async function open(): Promise<boolean> {
                 code_challenge: r.codeChallenge,
                 code_challenge_method: r.codeChallengeMethod,
                 ...(r.state !== undefined ? { state: r.state } : {}),
+                // The person's timezone, for the agent's profile on the Agents page.
+                ...(browserTimezone() ? { timezone: browserTimezone() } : {}),
               },
             )
           }

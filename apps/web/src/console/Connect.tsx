@@ -53,7 +53,13 @@ export function readRequest(search: string): ConnectRequest | { error: string } 
   let returnsTo: string;
   try {
     const u = new URL(redirectUri);
-    returnsTo = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ? "this computer" : u.hostname;
+    const scheme = u.protocol.slice(0, -1);
+    returnsTo =
+      scheme !== "http" && scheme !== "https"
+        ? `the ${scheme} app on this computer`
+        : ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)
+          ? "this computer"
+          : u.hostname;
   } catch {
     return { error: "This sign-in request has an invalid return address." };
   }

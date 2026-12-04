@@ -20,6 +20,10 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export interface OAuthClient {
   name: string;
   redirectUris: string[];
+  /** RFC 7591 `client_uri`, `software_id` and `software_version`, when the client sent them. */
+  uri?: string | undefined;
+  softwareId?: string | undefined;
+  softwareVersion?: string | undefined;
 }
 
 /** Why a registration was refused (RFC 7591 section 3.2.2 codes). */
@@ -32,13 +36,57 @@ export class RegistrationError extends Error {
   }
 }
 
-/** A redirect URI a public client may use: https anywhere, or http on a loopback host (RFC 8252 section 7.3). */
+/**
+ * Schemes that are never an app's sign-in return address: they run code, read files or reach the network without
+ * TLS. Every other non-http scheme is a native app's private-use scheme (RFC 8252 section 7.1), such as Cursor's
+ * `cursor://anysphere.cursor-mcp/oauth/callback`.
+ */
+const NOT_AN_APP = new Set([
+  "javascript:",
+  "vbscript:",
+  "data:",
+  "blob:",
+  "file:",
+  "about:",
+  "filesystem:",
+  "view-source:",
+  "ws:",
+  "wss:",
+  "ftp:",
+  "mailto:",
+  "tel:",
+  "sms:",
+  "intent:",
+]);
+
+/**
+ * A redirect URI a public client may use: https anywhere, http on a loopback host (RFC 8252 section 7.3), or a
+ * native app's private-use scheme (section 7.1). The Connect page names where the person is sent back.
+ */
 function validRedirectUri(raw: unknown): raw is string {
   if (typeof raw !== "string" || raw.length > MAX_URI || !URL.canParse(raw)) return false;
   const u = new URL(raw);
   if (u.hash || u.username || u.password) return false;
   if (u.protocol === "https:") return true;
-  return u.protocol === "http:" && LOOPBACK.has(u.hostname);
+  if (u.protocol === "http:") return LOOPBACK.has(u.hostname);
+  return /^[a-z][a-z0-9+.-]*:$/.test(u.protocol) && !NOT_AN_APP.has(u.protocol);
+}
+
+/** An optional printable registration field, capped; undefined when missing or not a string. */
+function optionalText(raw: unknown, max: number): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const v = raw
+    .replace(/[\p{C}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+  return v || undefined;
+}
+
+/** `client_uri` when it is an https URL. */
+function clientUri(raw: unknown): string | undefined {
+  const v = optionalText(raw, MAX_URI);
+  return v && URL.canParse(v) && new URL(v).protocol === "https:" ? v : undefined;
 }
 
 /** A printable client name; a missing one is "MCP client". */
@@ -61,16 +109,26 @@ export function register(body: unknown): { clientId: string; client: OAuthClient
   if (!Array.isArray(uris) || uris.length === 0 || uris.length > MAX_URIS)
     throw new RegistrationError("invalid_redirect_uri", `redirect_uris must list 1 to ${MAX_URIS} URIs`);
   if (!uris.every(validRedirectUri))
-    throw new RegistrationError("invalid_redirect_uri", "each redirect URI must be https, or http on a loopback host");
+    throw new RegistrationError(
+      "invalid_redirect_uri",
+      "each redirect URI must be https, http on a loopback host, or an app's own scheme",
+    );
   const auth = b["token_endpoint_auth_method"];
   if (auth !== undefined && auth !== "none")
     throw new RegistrationError("invalid_client_metadata", "only public clients (token_endpoint_auth_method none)");
-  const client = { name: clientName(b["client_name"]), redirectUris: [...new Set(uris as string[])] };
+  const client: OAuthClient = {
+    name: clientName(b["client_name"]),
+    redirectUris: [...new Set(uris as string[])],
+    uri: clientUri(b["client_uri"]),
+    softwareId: optionalText(b["software_id"], 200),
+    softwareVersion: optionalText(b["software_version"], 64),
+  };
   return { clientId: encodeClient(client), client };
 }
 
 function encodeClient(c: OAuthClient): string {
-  return CLIENT_PREFIX + Buffer.from(JSON.stringify({ n: c.name, r: c.redirectUris })).toString("base64url");
+  const json = { n: c.name, r: c.redirectUris, u: c.uri, s: c.softwareId, v: c.softwareVersion };
+  return CLIENT_PREFIX + Buffer.from(JSON.stringify(json)).toString("base64url");
 }
 
 /** The client a client id describes, or null when it is not one this server made. */
@@ -80,10 +138,20 @@ export function decodeClient(clientId: unknown): OAuthClient | null {
     const v = JSON.parse(Buffer.from(clientId.slice(CLIENT_PREFIX.length), "base64url").toString("utf8")) as {
       n?: unknown;
       r?: unknown;
+      u?: unknown;
+      s?: unknown;
+      v?: unknown;
     };
     if (typeof v.n !== "string" || !Array.isArray(v.r) || v.r.length === 0 || v.r.length > MAX_URIS) return null;
     if (!v.r.every(validRedirectUri)) return null;
-    return { name: clientName(v.n), redirectUris: v.r as string[] };
+    const client: OAuthClient = { name: clientName(v.n), redirectUris: v.r as string[] };
+    const uri = clientUri(v.u);
+    const softwareId = optionalText(v.s, 200);
+    const softwareVersion = optionalText(v.v, 64);
+    if (uri) client.uri = uri;
+    if (softwareId) client.softwareId = softwareId;
+    if (softwareVersion) client.softwareVersion = softwareVersion;
+    return client;
   } catch {
     return null;
   }

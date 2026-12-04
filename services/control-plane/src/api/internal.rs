@@ -34,6 +34,7 @@ use super::agents::{GrantMode, GrantScope, grant_cols, optional_utc, scope_from_
 use super::extract::{ApiJson, ApiPath};
 use super::responses::{InternalReadErrors, InternalWriteErrors};
 use super::{all, exists_or_404, one};
+use crate::agent_profile;
 use crate::app::AppState;
 use crate::auth::ServiceOrgBinding;
 use crate::db::sql::{self, Row};
@@ -1340,6 +1341,66 @@ pub struct NewAgentMcpClient {
     /// The client's display name from `initialize`; stored capped at 200 characters.
     #[schema(max_length = 200)]
     pub client_name: String,
+    /// `clientInfo.title`, when the client sent one.
+    #[serde(default)]
+    #[schema(max_length = 200)]
+    pub client_title: Option<String>,
+    /// `clientInfo.version`.
+    #[serde(default)]
+    #[schema(max_length = 64)]
+    pub client_version: Option<String>,
+    /// `clientInfo.websiteUrl`; kept only when it is an https URL.
+    #[serde(default)]
+    #[schema(max_length = 512)]
+    pub client_website: Option<String>,
+    /// The protocol version the client asked for.
+    #[serde(default)]
+    #[schema(max_length = 32)]
+    pub protocol_version: Option<String>,
+    /// The names of the capabilities the client declared (`roots`, `sampling`, `elicitation`...).
+    #[serde(default)]
+    #[schema(max_items = 16)]
+    pub capabilities: Vec<String>,
+    /// The `User-Agent` of the `initialize` request.
+    #[serde(default)]
+    #[schema(max_length = 512)]
+    pub user_agent: Option<String>,
+    /// The caller's address as the gateway saw it; dropped unless it is an IP address.
+    #[serde(default)]
+    #[schema(max_length = 64)]
+    pub ip: Option<String>,
+}
+
+impl NewAgentMcpClient {
+    /// What goes to `agent_profiles`, cleaned (control characters stripped, capped).
+    fn seen(&self) -> agent_profile::McpClientSeen {
+        use agent_profile::clean;
+        let mut capabilities: Vec<String> = self
+            .capabilities
+            .iter()
+            .filter_map(|c| clean(c, 64))
+            .take(agent_profile::MAX_CAPABILITIES)
+            .collect();
+        capabilities.sort();
+        capabilities.dedup();
+        agent_profile::McpClientSeen {
+            name: clean(&self.client_name, 200),
+            title: self.client_title.as_deref().and_then(|t| clean(t, 200)),
+            version: self.client_version.as_deref().and_then(|v| clean(v, 64)),
+            website: self
+                .client_website
+                .as_deref()
+                .and_then(|w| clean(w, 512))
+                .filter(|w| w.starts_with("https://") && !w.contains(' ')),
+            protocol_version: self.protocol_version.as_deref().and_then(|v| clean(v, 32)),
+            capabilities,
+            user_agent: self
+                .user_agent
+                .as_deref()
+                .and_then(|u| clean(u, agent_profile::USER_AGENT_MAX)),
+            ip: self.ip.as_deref().and_then(agent_profile::ip),
+        }
+    }
 }
 
 /// The agent-layer `mcp_clients` row after the upsert.
@@ -1355,7 +1416,7 @@ pub struct AgentMcpClientState {
     operation_id = "upsert_agent_mcp_client",
     tag = "internal",
     summary = "Record an agent MCP client on initialize (gateway only)",
-    description = "Upserts the agent-layer `mcp_clients` row for the agent (`client_id` and `principal` are the agent id): inserted on first sight, name and last-seen time refreshed afterwards. A revoked row stays revoked. The answer says whether it is revoked. An agent that does not exist in the org is a `404`. Ids and a display name only; never a token.",
+    description = "Upserts the agent-layer `mcp_clients` row for the agent (`client_id` and `principal` are the agent id): inserted on first sight, name and last-seen time refreshed afterwards. A revoked row stays revoked. The answer says whether it is revoked. The client's `clientInfo`, protocol version, capability names, `User-Agent` and address go to the agent's profile (the Agents page; address and User-Agent shown to admins only). An agent that does not exist in the org is a `404`. Never a token.",
     params(
         ("X-Locksmith-Org" = Uuid, Header, description = "The agent's org (the token's `org`)"),
     ),
@@ -1374,6 +1435,7 @@ pub async fn upsert_agent_mcp_client(
 ) -> Result<Json<AgentMcpClientState>, ApiError> {
     let org_id = org.org_id;
     let agent_id = input.agent_id;
+    let seen = input.seen();
     let name = input.client_name;
     let revoked = state
         .db()
@@ -1385,7 +1447,9 @@ pub async fn upsert_agent_mcp_client(
                 )
                 .await?;
                 let id = agent_id.to_string();
-                let at = mcp_store::upsert_client(c, org_id, "agent", &id, &id, &name).await?;
+                let at =
+                    mcp_store::upsert_client(&mut *c, org_id, "agent", &id, &id, &name).await?;
+                agent_profile::record_mcp_client(c, org_id, agent_id, &seen).await?;
                 Ok::<_, ApiError>(at.is_some())
             })
         })

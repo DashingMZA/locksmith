@@ -49,6 +49,8 @@ export type NotificationRule = Json<paths["/v1/notification-rules"]["get"]["resp
 export type NotificationChannels = Json<paths["/v1/notification-channels"]["get"]["responses"][200]>;
 /** One live agent session (T8): ids, a kind, a slug and times; never a token. */
 export type AgentSession = Json<paths["/v1/agent-sessions"]["get"]["responses"][200]>["items"][number];
+export type AgentProfileList = Json<paths["/v1/agent-profiles"]["get"]["responses"][200]>;
+export type AgentProfile = AgentProfileList["items"][number];
 /** One of the org's gateway bindings (GW-1): which secret may go to which upstream. Never a secret value. */
 export type GatewayBinding = Json<paths["/v1/gateway-bindings"]["post"]["responses"][201]>;
 export type NewGatewayBinding = NonNullable<
@@ -278,6 +280,8 @@ export interface Client {
   revokeMcpClient(id: string): Promise<McpClient>;
   /** The org's live agent sessions (T8), most recently seen first. */
   listAgentSessions(): Promise<AgentSession[]>;
+  /** What Locksmith knows about each agent: whose it is, its client, where and how much it is used. */
+  listAgentProfiles(): Promise<AgentProfileList>;
   /** Revoke one session's token; the gateway refuses it within 10 seconds. */
   revokeAgentSession(id: string): Promise<void>;
   /** Revoke every live session; returns how many. Agents keep their grants. */
@@ -494,6 +498,7 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     revokeMcpClient: (client_row_id) =>
       run(c.POST("/v1/mcp/clients/{client_row_id}/revoke", { params: { path: { client_row_id } } })),
     listAgentSessions: async () => (await run(c.GET("/v1/agent-sessions"))).items,
+    listAgentProfiles: () => run(c.GET("/v1/agent-profiles")),
     revokeAgentSession: async (session_id) => {
       await run(c.POST("/v1/agent-sessions/{session_id}/revoke", { params: { path: { session_id } } }));
     },

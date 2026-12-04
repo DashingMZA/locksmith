@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Res, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } from "@nestjs/common";
 import type { CoreClient } from "@locksmith/core-client";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { z } from "zod";
 import { OrgBindingGuard } from "../auth/org-binding.guard.js";
 import { CORE_CLIENT } from "../core/core.tokens.js";
+import { callerOf, timezoneOf } from "../platform/caller.js";
 import { ProblemException } from "../platform/problem.js";
 import { RegistrationError, register } from "./oauth-clients.js";
 import { OAuthError, OAuthService } from "./oauth.service.js";
@@ -74,6 +75,8 @@ const Authorize = z.strictObject({
   code_challenge_method: z.string().max(16).default("S256"),
   state: z.string().max(1024).optional(),
   secret_ids: z.array(z.string().regex(UUID)).max(200).optional(),
+  /** The person's IANA timezone, from their browser (kept on the agent's profile; an unknown one is dropped). */
+  timezone: z.string().max(64).optional(),
 });
 
 @Controller()
@@ -124,7 +127,7 @@ export class OAuthController {
   @Post("authorize")
   @HttpCode(200)
   @UseGuards(OrgBindingGuard)
-  async authorize(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+  async authorize(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const iss = issuer();
     if (!iss) throw new ProblemException("not-found");
     const a = Authorize.parse(body);
@@ -137,6 +140,7 @@ export class OAuthController {
       state: a.state,
       secretIds: a.secret_ids,
       issuer: iss,
+      connect: { ...callerOf(req), timezone: timezoneOf(a.timezone) },
     });
   }
 

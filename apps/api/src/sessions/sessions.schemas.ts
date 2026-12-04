@@ -20,6 +20,12 @@ export const AgentSession = z.object({
   expires_at: z.string(),
   /** When it was revoked, or when its token expired; `null` while live. */
   ended_at: z.string().nullable(),
+  /** Calls the gateway counted in this session. */
+  calls: z.number().int(),
+  /** The caller's address on the last call. `null` unless the reader is a workspace owner or admin. */
+  ip: z.string().nullable(),
+  /** The caller's `User-Agent` on the last call. `null` unless the reader is a workspace owner or admin. */
+  user_agent: z.string().nullable(),
 });
 export type AgentSession = z.infer<typeof AgentSession>;
 

@@ -135,6 +135,28 @@
 .ls-brand-icon { display: inline-block; flex: none; background: center / contain no-repeat; }
 .ls-brand-icon[data-mono] { background-color: currentColor; mask: center / contain no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; }
 
+/* Agent logo: a product mark (Claude Code, Cursor, Codex...) or a plain bot or server icon, on a quiet tile. */
+.ls-agent-logo { display: inline-grid; place-items: center; flex: none; border-radius: var(--radius-lg); background: var(--muted); border: 1px solid var(--border); color: var(--muted-foreground); }
+.ls-agent-logo[data-logo] { background: var(--card); color: var(--foreground); }
+
+/* Session card: one agent session in a list, as on the landing page. Selected: a brand-tinted well. */
+.ls-session-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid transparent; border-radius: var(--radius-xl); background: transparent; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--duration-fast, 120ms) var(--ease-out, ease), border-color var(--duration-fast, 120ms) var(--ease-out, ease); }
+.ls-session-card:hover { background: var(--accent); }
+.ls-session-card:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 35%, transparent); }
+.ls-session-card[aria-pressed="true"] { background: var(--state-selected); border-color: var(--brand-border); }
+.ls-session-main { display: grid; gap: 4px; min-width: 0; }
+.ls-session-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ls-session-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-md); font-weight: 600; }
+.ls-session-badge { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font: var(--font-size-xs) var(--font-mono); font-variant-ligatures: none; }
+.ls-session-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.ls-session-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ls-session-aside { display: inline-flex; align-items: center; gap: 6px; padding-top: 2px; font: 500 var(--font-size-sm) var(--font-mono); font-variant-ligatures: none; white-space: nowrap; }
+.ls-session-card:not([data-state="live"]) :is(.ls-session-name, .ls-agent-logo) { opacity: 0.7; }
+.ls-session-card:not([data-state="live"]) .ls-session-name { font-weight: 500; }
+.ls-session-card:not([data-state="live"]) .ls-scope { background: var(--track); color: var(--muted-foreground); }
+.ls-session-card[data-state="revoked"] .ls-session-aside { color: var(--destructive-text); }
+.ls-session-card[data-state="expired"] .ls-session-aside { color: var(--muted-foreground); }
+
 /* Step list: numbered instructions, the numbers joined by a line. */
 .ls-step-list { counter-reset: ls-step; margin: 0; padding: 0; list-style: none; }
 .ls-step-list > li { counter-increment: ls-step; position: relative; padding: 0 0 20px 40px; }

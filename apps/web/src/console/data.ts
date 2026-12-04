@@ -1,4 +1,5 @@
 // Sample data for the console. Nothing here is read from a control plane.
+import type { AgentProfile } from "@locksmith/control-plane-client";
 import type { IconName } from "./kit";
 import { NOW } from "./time";
 
@@ -72,6 +73,8 @@ export interface Agent {
   machine: string;
   enrolled: number;
   lastSeen: number;
+  /** What Locksmith knows about it (whose it is, its client, where it is used); unset on sample rows. */
+  profile?: AgentProfile;
 }
 export interface Session {
   id: string;
@@ -85,6 +88,11 @@ export interface Session {
   endedAt?: number;
   /** What a session reported by the gateway is for (`http`, `git`, `aws`, `pg`, `mcp`); unset on sample rows. */
   kind?: string;
+  /** Calls the gateway counted, and the caller's last address and User-Agent (admins only); unset on sample rows. */
+  calls?: number;
+  ip?: string | null;
+  userAgent?: string | null;
+  lastSeen?: number;
 }
 type Outcome = "ok" | "denied" | "redaction_failed";
 export interface Event {
@@ -107,14 +115,75 @@ export const projects: Project[] = [
   project("billing", "Invoices, payouts and the Stripe integration", without("development")),
 ];
 
+/** A sample agent's profile (made-up names, addresses from the documentation ranges). */
+const profile = (
+  agentName: string,
+  over: Partial<AgentProfile> & Pick<AgentProfile, "type" | "credential">,
+  seenAgo: number,
+): AgentProfile => ({
+  agent_id: `sample-${agentName}`,
+  agent_name: agentName,
+  person: null,
+  product: null,
+  logo: null,
+  mcp: null,
+  registration: null,
+  connected: null,
+  usage: {
+    first_seen_at: new Date((NOW - 20 * 86400) * 1000).toISOString(),
+    last_seen_at: new Date((NOW - seenAgo) * 1000).toISOString(),
+    calls: 0,
+    last_ip: null,
+    last_user_agent: null,
+  },
+  ...over,
+});
+const sampleMcp = (name: string, version: string, ip: string, ua: string) => ({
+  name,
+  title: null,
+  version,
+  website: null,
+  protocol_version: "2025-06-18",
+  capabilities: ["elicitation", "roots"],
+  at: new Date((NOW - 3600) * 1000).toISOString(),
+  user_agent: ua,
+  ip,
+});
+
 export const agents: Agent[] = [
   {
     name: "claude-laptop",
     description: "Claude Code on Tomer's MacBook",
     icon: "s_claude",
-    machine: "tomer-mbp",
+    machine: "Claude Code 2.1.3",
     enrolled: NOW - 21 * d,
     lastSeen: NOW - 40,
+    profile: profile(
+      "claude-laptop",
+      {
+        type: "person",
+        credential: "oauth",
+        person: { user_id: "sample-tomer", email: "tomer@acme.example" },
+        product: "Claude Code",
+        logo: "claude",
+        mcp: sampleMcp("claude-code", "2.1.3", "203.0.113.24", "claude-code/2.1.3 (cli)"),
+        registration: {
+          name: "Claude Code",
+          uri: null,
+          software_id: null,
+          software_version: null,
+          returns_to: "this computer",
+        },
+        connected: {
+          at: new Date((NOW - 21 * 86400) * 1000).toISOString(),
+          timezone: "Asia/Jerusalem",
+          location: "Tel Aviv, IL",
+          user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/142.0",
+          ip: "203.0.113.24",
+        },
+      },
+      40,
+    ),
   },
   {
     name: "ci-deploy",
@@ -123,14 +192,27 @@ export const agents: Agent[] = [
     machine: "gha-runner",
     enrolled: NOW - 64 * d,
     lastSeen: NOW - 3 * m,
+    profile: profile("ci-deploy", { type: "service", credential: "workload_identity" }, 3 * m),
   },
   {
     name: "codex-billing",
     description: "Codex working on the billing service",
     icon: "s_code",
-    machine: "dana-linux",
+    machine: "OpenAI Codex 0.63.0",
     enrolled: NOW - 9 * d,
     lastSeen: NOW - 6 * m,
+    profile: profile(
+      "codex-billing",
+      {
+        type: "person",
+        credential: "oauth",
+        person: { user_id: "sample-dana", email: "dana@acme.example" },
+        product: "OpenAI Codex",
+        logo: "openai",
+        mcp: sampleMcp("codex-mcp-client", "0.63.0", "198.51.100.7", "codex_cli_rs/0.63.0 (Ubuntu 24.04; x86_64)"),
+      },
+      6 * m,
+    ),
   },
   {
     name: "review-bot",
@@ -139,6 +221,7 @@ export const agents: Agent[] = [
     machine: "review-vm-2",
     enrolled: NOW - 2 * d,
     lastSeen: NOW - 5 * h,
+    profile: profile("review-bot", { type: "service", credential: "enrollment_secret" }, 5 * h),
   },
 ];
 
@@ -194,6 +277,11 @@ export const sessions: Session[] = [
     started: NOW - 2 * m,
     expires: NOW + 13 * m,
     state: "active",
+    kind: "mcp",
+    calls: 214,
+    ip: "203.0.113.24",
+    userAgent: "claude-code/2.1.3 (cli)",
+    lastSeen: NOW - 40,
   },
   {
     id: "tok_51d9e7b2",
@@ -204,6 +292,11 @@ export const sessions: Session[] = [
     started: NOW - 6 * m,
     expires: NOW + 9 * m,
     state: "active",
+    kind: "git",
+    calls: 12,
+    ip: "192.0.2.80",
+    userAgent: "git/2.47.1",
+    lastSeen: NOW - 3 * m,
   },
   {
     id: "tok_c03e44a1",
@@ -214,6 +307,11 @@ export const sessions: Session[] = [
     started: NOW - 13 * m,
     expires: NOW + 110,
     state: "active",
+    kind: "http",
+    calls: 58,
+    ip: "198.51.100.7",
+    userAgent: "codex_cli_rs/0.63.0 (Ubuntu 24.04; x86_64)",
+    lastSeen: NOW - 6 * m,
   },
   {
     id: "tok_77ab9d10",

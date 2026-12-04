@@ -1159,10 +1159,66 @@
             "format": "uuid",
             "type": "string"
           },
+          "capabilities": {
+            "description": "The names of the capabilities the client declared (`roots`, `sampling`, `elicitation`...).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
           "client_name": {
             "description": "The client's display name from `initialize`; stored capped at 200 characters.",
             "maxLength": 200,
             "type": "string"
+          },
+          "client_title": {
+            "description": "`clientInfo.title`, when the client sent one.",
+            "maxLength": 200,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "client_version": {
+            "description": "`clientInfo.version`.",
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "client_website": {
+            "description": "`clientInfo.websiteUrl`; kept only when it is an https URL.",
+            "maxLength": 512,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ip": {
+            "description": "The caller's address as the gateway saw it; dropped unless it is an IP address.",
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protocol_version": {
+            "description": "The protocol version the client asked for.",
+            "maxLength": 32,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_agent": {
+            "description": "The `User-Agent` of the `initialize` request.",
+            "maxLength": 512,
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2324,6 +2380,20 @@
             "format": "uuid",
             "type": "string"
           },
+          "calls": {
+            "description": "Calls counted since the last report (0 from a gateway that does not count).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ip": {
+            "description": "The caller's address as the gateway saw it; dropped unless it is an IP address.",
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "description": "What the session is for: `http`, `git`, `aws`, `pg` or `mcp`.",
             "maxLength": 32,
@@ -2338,6 +2408,14 @@
             "description": "The verified token's `jti`.",
             "format": "uuid",
             "type": "string"
+          },
+          "user_agent": {
+            "description": "The caller's `User-Agent`, as sent; stored without control characters, at most 512.",
+            "maxLength": 512,
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2828,7 +2906,7 @@
     },
     "/internal/v1/agent-sessions": {
       "post": {
-        "description": "Opens a session the first time a (`token_jti`, `kind`, `slug`) is reported and moves its `last_seen_at` on afterwards. A revoked session stays revoked. A session of an agent that does not exist in the org is skipped. At most 200 items (a full report stays well under the 64 KiB body limit); a kind or slug that is not a lowercase label is a `400`. Ids, labels and times only; never a token.",
+        "description": "Opens a session the first time a (`token_jti`, `kind`, `slug`) is reported and moves its `last_seen_at` on afterwards. A revoked session stays revoked. Also counts `calls` and keeps the last `ip` (only an IP address) and `user_agent` on the session and on the agent's profile. A session of an agent that does not exist in the org is skipped. At most 200 items; a kind or slug that is not a lowercase label is a `400`. Never a token.",
         "operationId": "report_agent_sessions",
         "parameters": [
           {
@@ -3577,7 +3655,7 @@
     },
     "/internal/v1/mcp/agent-clients": {
       "post": {
-        "description": "Upserts the agent-layer `mcp_clients` row for the agent (`client_id` and `principal` are the agent id): inserted on first sight, name and last-seen time refreshed afterwards. A revoked row stays revoked. The answer says whether it is revoked. An agent that does not exist in the org is a `404`. Ids and a display name only; never a token.",
+        "description": "Upserts the agent-layer `mcp_clients` row for the agent (`client_id` and `principal` are the agent id): inserted on first sight, name and last-seen time refreshed afterwards. A revoked row stays revoked. The answer says whether it is revoked. The client's `clientInfo`, protocol version, capability names, `User-Agent` and address go to the agent's profile (the Agents page; address and User-Agent shown to admins only). An agent that does not exist in the org is a `404`. Never a token.",
         "operationId": "upsert_agent_mcp_client",
         "parameters": [
           {

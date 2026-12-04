@@ -140,6 +140,8 @@ import { Separator } from "@locksmith-hq/ui/separator";
 import { SettingRow } from "@locksmith-hq/ui/setting-row";
 import { AppearanceToggle, type Appearance } from "@locksmith-hq/ui/appearance";
 import { BrandIcon } from "@locksmith-hq/ui/brand-icon";
+import { AgentLogo } from "@locksmith-hq/ui/agent-logo";
+import { SessionCard } from "@locksmith-hq/ui/session-card";
 import {
   Item,
   ItemActions,
@@ -587,6 +589,46 @@ function ToggleDemo() {
       </Toggle>
       <Muted>{shown ? "Values are shown." : "Values are sealed."}</Muted>
     </Row>
+  );
+}
+
+function SessionCardDemo() {
+  const [on, setOn] = useState("a");
+  const now = Date.now();
+  return (
+    <div className="grid max-w-md gap-1">
+      <SessionCard
+        logo="claude"
+        name="Claude Code"
+        badge="ses_8f2a1c04"
+        detail="claude-code 2.1.3 · payments-api / production"
+        tags={["mcp", "http", "git"]}
+        aside={<LeaseTimer expiresAt={now + 11 * 60_000} total={15 * 60_000} label="Token" />}
+        selected={on === "a"}
+        onClick={() => setOn("a")}
+      />
+      <SessionCard
+        logo="cursor"
+        name="Cursor"
+        badge="ses_51d9e7b2"
+        detail="cursor-vscode 1.4 · web / staging"
+        tags={["http"]}
+        aside={<LeaseTimer expiresAt={now + 3 * 60_000} total={15 * 60_000} label="Token" />}
+        selected={on === "b"}
+        onClick={() => setOn("b")}
+      />
+      <SessionCard
+        agentType="service"
+        name="ci-deploy"
+        badge="ses_77ab9d10"
+        detail="Workload identity · acme-api / production"
+        tags={["git"]}
+        state="revoked"
+        aside="revoked 06:58"
+        selected={on === "c"}
+        onClick={() => setOn("c")}
+      />
+    </div>
   );
 }
 
@@ -1719,6 +1761,22 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
       <BrandIcon svg={COLOUR_LOGO} />
       <BrandIcon svg={MONO_LOGO} mono size={18} />
     </Row>,
+  ],
+  "agent-logo": [
+    "A coding agent's product mark on a tile. An agent whose product is not known gets a bot (a person's agent) or a server (a service).",
+    <Row>
+      <AgentLogo logo="claude" />
+      <AgentLogo logo="cursor" />
+      <AgentLogo logo="openai" />
+      <AgentLogo logo="gemini" />
+      <AgentLogo logo="copilot" />
+      <AgentLogo />
+      <AgentLogo type="service" />
+    </Row>,
+  ],
+  "session-card": [
+    "One agent session in a list. Pressing a card selects it; the selected one is tinted. An ended session is dimmed and says how it ended.",
+    <SessionCardDemo />,
   ],
   item: [
     "A row of media, title and description. Outlined and rendered as a button or link (asChild), it is a card to pick from.",

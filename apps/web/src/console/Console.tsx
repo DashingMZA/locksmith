@@ -12,6 +12,7 @@ import { Badge } from "@locksmith-hq/ui/badge";
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
@@ -21,7 +22,9 @@ import { PasswordField } from "@locksmith-hq/ui/password-field";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
-import { Bell, Trash2 } from "lucide-react";
+import { Bell, KeyRound, Search, Trash2 } from "lucide-react";
+import { cn } from "cn";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
 import { toast } from "sonner";
 import { Toaster } from "@locksmith-hq/ui/sonner";
 import { Spinner } from "@locksmith-hq/ui/spinner";
@@ -39,6 +42,9 @@ import { Settings } from "./Settings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
+import { Sessions } from "./Sessions";
+import { AgentLogo } from "@locksmith-hq/ui/agent-logo";
+import type { AgentProfile } from "@locksmith/control-plane-client";
 import { liveReady, pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
 import { useNotices } from "./pages/platform-store";
@@ -76,7 +82,6 @@ const ago = (ts: number | null) => {
         ? `${Math.floor(s / 3600)}h ago`
         : `${Math.floor(s / 86400)}d ago`;
 };
-const left = (s: number) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m`);
 const until = (ts: number | null) =>
   ts === null
     ? "no expiry"
@@ -866,7 +871,7 @@ export function Console() {
                 ) : tab === "activity" ? (
                   <Activity />
                 ) : tab === "sessions" ? (
-                  <Overview db={db} />
+                  <Sessions db={db} />
                 ) : (
                   <Soon id="access" tab={tab} sub={route[2]} say={say} />
                 )
@@ -1747,275 +1752,6 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
       </div>
       <Button type="submit">Create workspace</Button>
     </form>
-  );
-}
-
-const TL_ROW =
-  "grid grid-cols-(--tl-cols) items-center gap-x-4 min-h-[52px] border-t border-border pr-1 pl-2.5 [transition:background-color_120ms_var(--ease-out),opacity_480ms_var(--ease-out)] last:border-b";
-const TL_LIVE = `${TL_ROW} group/row hover:bg-accent focus-within:bg-accent data-[striking]:opacity-50`;
-const TL_TRACK =
-  "relative min-w-0 self-stretch before:absolute before:left-0 before:w-[1.5px] before:bg-(--brand) before:opacity-70 before:content-['']";
-const SCOPES_T =
-  "m-0 flex list-none flex-nowrap overflow-hidden p-0 text-xs whitespace-nowrap text-(--chip-text) [&_li+li]:before:mx-[5px] [&_li+li]:before:text-muted-foreground [&_li+li]:before:content-['·']";
-const AgentIcon = ({ a }: { a?: Agent }) =>
-  a?.icon === "s_claude" ? (
-    <span className="inline-flex self-center text-[#D97757] [&_svg]:size-3.5 [&_svg]:stroke-[1.8]">
-      <Icon name="s_claude" />
-    </span>
-  ) : (
-    <Icon name={a?.icon ?? "s_unknown"} />
-  );
-
-/** What a session reported by the gateway is for, when it names no secret the console can place. */
-const KIND: Record<string, string> = {
-  http: "HTTP relay",
-  git: "Git",
-  aws: "AWS credentials",
-  pg: "Postgres relay",
-  mcp: "Agent MCP",
-};
-
-function Overview({ db }: { db: Db }) {
-  const [striking, setStriking] = useState<string | null>(null);
-  const [asking, setAsking] = useState<"revoke" | "pause" | null>(null);
-  const live = db.sessions.filter((s) => s.state === "active").sort((a, b) => a.expires - b.expires);
-  const ended = db.sessions.filter((s) => s.state !== "active");
-  const span = 900 * 1.06;
-  const ticks = [300, 600, 900]
-    .map((t) => Math.floor(NOW / 300) * 300 + t)
-    .filter((t) => (t - NOW) / span > 0.12 && (t - NOW) / span < 0.95);
-  const x = (t: number) => `${(Math.max(0, t - NOW) / span) * 100}%`;
-  const grid = (axis: boolean) =>
-    ticks.map((t) => (
-      <i
-        key={t}
-        className={`absolute -bottom-px w-px bg-border ${axis ? "top-[22px]" : "top-0"}`}
-        style={{ left: x(t) }}
-      />
-    ));
-  const agentOf = (name: string) => db.agents.find((a) => a.name === name);
-  const who = (s: Session) => (
-    <span className="flex min-w-0 flex-col gap-px">
-      <span className="flex min-w-0 items-baseline gap-2 text-foreground [&>svg]:size-3.5 [&>svg]:self-center">
-        <AgentIcon a={agentOf(s.agent)} />
-        <span className="text-[14px] font-semibold group-data-[ended]/row:font-medium group-data-[ended]/row:text-muted-foreground group-data-[striking]/row:animate-[strike_480ms_var(--ease-out)_forwards] group-data-[striking]/row:[background:linear-gradient(var(--destructive),var(--destructive))_no-repeat_0_55%/0_1.5px]">
-          {s.agent}
-        </span>
-        <span className="mono min-w-0 truncate text-[11px] text-muted-foreground">{s.id}</span>
-      </span>
-      <span className="truncate text-[12.5px] leading-[17px] text-muted-foreground">
-        {s.project ? (
-          <>
-            {s.project} /{" "}
-            <span className={seed.isProd(s.project, s.env) ? "text-(--warning-text)" : undefined}>{s.env}</span>
-          </>
-        ) : (
-          (KIND[s.kind ?? ""] ?? s.kind ?? "")
-        )}
-        {agentOf(s.agent)?.machine ? ` · ${agentOf(s.agent)!.machine}` : agentOf(s.agent) ? "" : " · removed agent"}
-      </span>
-    </span>
-  );
-  const names = (s: Session) => (
-    <ul className={`${SCOPES_T} mono group-data-[ended]/row:text-muted-foreground`} aria-label="Secrets in use">
-      {s.secrets.map((n) => (
-        <li key={n}>{n}</li>
-      ))}
-    </ul>
-  );
-  const revokeOne = (id: string) => {
-    setStriking(id);
-    setTimeout(() => {
-      db.revoke([id]);
-      setStriking(null);
-    }, 480);
-  };
-  return (
-    <section className="max-w-[1120px]">
-      <Head
-        title="Sessions"
-        sub="What agents hold right now, and until when. A session is a 15-minute token; revoking it stops the agent within 10 seconds."
-      >
-        <Button
-          variant="ghost"
-          className="text-(--destructive-text)"
-          type="button"
-          disabled={!live.length}
-          onClick={() => setAsking("revoke")}
-        >
-          Revoke all
-        </Button>
-        {db.paused ? (
-          <Button type="button" onClick={db.resume}>
-            <Icon name="unlock" />
-            Resume agents
-          </Button>
-        ) : (
-          <Button
-            variant="destructive"
-            type="button"
-            title="Refuses every agent, live sessions included, until you resume"
-            onClick={() => setAsking("pause")}
-          >
-            <Icon name="lock" />
-            Pause agents
-          </Button>
-        )}
-      </Head>
-      <ConfirmDialog
-        danger
-        open={asking === "revoke"}
-        onClose={() => setAsking(null)}
-        onConfirm={() => db.revoke(live.map((s) => s.id))}
-        title={`Revoke ${plural(live.length, "live session")}?`}
-        confirmLabel="Revoke all"
-      >
-        Each agent loses its current token within 10 seconds. Agents keep their grants, so one that signs in again opens
-        a new session.
-      </ConfirmDialog>
-      <ConfirmDialog
-        danger
-        open={asking === "pause"}
-        onClose={() => setAsking(null)}
-        onConfirm={db.pause}
-        title="Pause every agent?"
-        confirmLabel="Pause agents"
-      >
-        Within 10 seconds every agent in this workspace is refused, including new ones and live database sessions, until
-        you resume. Unlocking and exporting your own secrets is not affected.
-      </ConfirmDialog>
-      <SectionHead inset>
-        <h2>Sessions</h2>
-        <span className="n">
-          {live.length} live{ended.length > 0 && ` · ${ended.length} ended`}
-        </span>
-      </SectionHead>
-      <div
-        className="[--tl-cols:minmax(200px,260px)_156px_minmax(140px,1fr)_72px_76px] max-[1100px]:[--tl-cols:minmax(160px,200px)_152px_minmax(120px,1fr)_64px_70px]"
-        role="list"
-        aria-label="Sessions"
-      >
-        {live.length > 0 && (
-          <div className={`${TL_ROW} min-h-[30px] border-t-0 text-xs text-muted-foreground`} aria-hidden="true">
-            <span>Agent</span>
-            <span>Secrets in use</span>
-            <span className={`${TL_TRACK} h-[30px] before:top-[18px] before:-bottom-px`}>
-              <b
-                className="absolute top-[5px] pl-1.5 font-sans text-[11.5px] font-semibold whitespace-nowrap text-(--brand-text)"
-                style={{ left: 0 }}
-              >
-                now
-              </b>
-              {grid(true)}
-              {ticks.map((t) => (
-                <b
-                  key={t}
-                  className="absolute top-[5px] -translate-x-1/2 text-[11.5px] font-medium whitespace-nowrap mono"
-                  style={{ left: x(t) }}
-                >
-                  {clock(t)}
-                </b>
-              ))}
-            </span>
-            <span className="text-right">Left</span>
-            <span />
-          </div>
-        )}
-        {live.length === 0 && (
-          <div className="block border-t border-border px-2.5 py-3.5 text-muted-foreground" role="listitem">
-            {db.paused ? (
-              <p>
-                <b className="font-semibold text-(--foreground)">Agents are paused.</b> Every agent is refused until you
-                resume.
-              </p>
-            ) : (
-              <p>
-                <b className="font-semibold text-(--foreground)">No live sessions.</b> An enrolled agent opens one when
-                it next asks for a secret it has access to.
-              </p>
-            )}
-          </div>
-        )}
-        {live.map((s) => (
-          <div
-            key={s.id}
-            role="listitem"
-            className={TL_LIVE}
-            data-soon={s.expires - NOW < 180 || undefined}
-            data-striking={striking === s.id || undefined}
-          >
-            {who(s)}
-            {names(s)}
-            <span className={`${TL_TRACK} before:top-0 before:-bottom-px`} aria-hidden="true">
-              {grid(false)}
-              <span
-                className="absolute top-1/2 left-0 -mt-[3px] h-1.5 rounded-r-[3px] bg-(--brand) opacity-85 group-data-[soon]/row:bg-(--warning) group-data-[soon]/row:opacity-100 group-data-[striking]/row:bg-(--destructive) after:absolute after:-top-1 after:-right-px after:h-3.5 after:w-0.5 after:rounded-[1px] after:bg-inherit after:content-['']"
-                style={{ width: x(s.expires) }}
-              />
-            </span>
-            <span
-              className="text-right mono text-[12.5px] font-medium whitespace-nowrap group-data-[soon]/row:text-(--warning-text)"
-              title={`Token expires ${clock(s.expires)}`}
-            >
-              {left(s.expires - NOW)}
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-self-end text-(--destructive-text) opacity-0 group-hover/row:opacity-100"
-              type="button"
-              aria-label={`Revoke ${s.agent} session ${s.id}`}
-              disabled={striking !== null}
-              onClick={() => revokeOne(s.id)}
-            >
-              Revoke
-            </Button>
-          </div>
-        ))}
-        {ended.length > 0 && (
-          <div
-            className="flex items-center gap-2.5 border-t border-(--input) px-2.5 pt-3.5 pb-1 text-xs text-(--muted-foreground)"
-            role="presentation"
-          >
-            <span>Recently ended</span>
-          </div>
-        )}
-        {ended.map((s) => (
-          <div
-            key={s.id}
-            role="listitem"
-            className={`${TL_LIVE} min-h-11 text-muted-foreground`}
-            data-ended
-            data-state={s.state}
-          >
-            {who(s)}
-            {names(s)}
-            <span
-              className={`relative mono min-w-0 self-center text-xs ${s.state === "revoked" ? "text-(--destructive-text)" : ""}`}
-            >
-              {s.state} {s.endedAt === NOW ? "just now" : clock(s.endedAt ?? s.expires)}
-            </span>
-            <span />
-            <span />
-          </div>
-        ))}
-      </div>
-
-      <SectionHead spaced inset>
-        <h2 id="h-events">Activity</h2>
-        <a
-          className="ml-auto cursor-pointer rounded-sm py-0.5 text-[13px] font-semibold text-[var(--brand-text)] underline decoration-1 underline-offset-[3px] hover:decoration-2"
-          href="#/access/activity"
-        >
-          All activity
-        </a>
-      </SectionHead>
-      <Log events={seed.events.slice(0, 10)} />
-      <p className="mx-0 mb-0 mt-2.5 flex items-center gap-2 px-2.5 text-xs text-muted-foreground [&>svg]:size-3.5 [&>svg]:text-(--live-text)">
-        <Icon name="shield" />
-        Ledger chain verified {ago(NOW - 240)} · 18,420 entries
-      </p>
-    </section>
   );
 }
 
@@ -3064,6 +2800,253 @@ function SecretDetail({
   );
 }
 
+/** Everything known about an agent, as label and value rows of the Agents page's details. */
+function AgentProfileFacts({ p }: { p: AgentProfile }) {
+  const at = (iso: string | null) => (iso ? ago(Math.floor(Date.parse(iso) / 1000)) : null);
+  const rows: [string, React.ReactNode][] = [
+    [
+      "Type",
+      p.type === "person"
+        ? `A person's agent: it acts with ${p.person?.email ?? "their"} access`
+        : "Service agent: it has only the grants given to it",
+    ],
+    [
+      "Signs in with",
+      {
+        oauth: "Sign-in from its MCP client",
+        enrollment_secret: "An enrollment secret",
+        workload_identity: "A workload identity",
+      }[p.credential],
+    ],
+    [
+      "Client",
+      p.product ? [p.mcp?.title ?? p.product, p.mcp?.version && `v${p.mcp.version}`].filter(Boolean).join(" ") : null,
+    ],
+    ["MCP client", p.mcp?.name ? <span className="mono">{p.mcp.name}</span> : null],
+    ["Protocol", p.mcp?.protocol_version ? <span className="mono">{p.mcp.protocol_version}</span> : null],
+    ["Features", p.mcp?.capabilities.length ? p.mcp.capabilities.join(", ") : null],
+    ["Website", p.mcp?.website ?? p.registration?.uri ?? null],
+    [
+      "Registered as",
+      p.registration
+        ? [p.registration.name, p.registration.software_id, p.registration.software_version].filter(Boolean).join(" · ")
+        : null,
+    ],
+    ["Returns to", p.registration?.returns_to ?? null],
+    [
+      "Connected",
+      p.connected ? [at(p.connected.at), p.connected.timezone, p.connected.location].filter(Boolean).join(" · ") : null,
+    ],
+    ["From browser", p.connected?.user_agent ? <span className="mono">{p.connected.user_agent}</span> : null],
+    ["From address", p.connected?.ip ? <span className="mono">{p.connected.ip}</span> : null],
+    ["First seen", at(p.usage.first_seen_at)],
+    ["Last seen", at(p.usage.last_seen_at) ?? "Not through the gateway yet"],
+    ["Calls", p.usage.calls.toLocaleString()],
+    [
+      "Last address",
+      (p.usage.last_ip ?? p.mcp?.ip) ? <span className="mono">{p.usage.last_ip ?? p.mcp?.ip}</span> : null,
+    ],
+    [
+      "Last User-Agent",
+      (p.usage.last_user_agent ?? p.mcp?.user_agent) ? (
+        <span className="mono">{p.usage.last_user_agent ?? p.mcp?.user_agent}</span>
+      ) : null,
+    ],
+  ];
+  return (
+    <>
+      {rows
+        .filter(([, v]) => v !== null && v !== undefined && v !== "")
+        .map(([k, v]) => (
+          <Fragment key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </Fragment>
+        ))}
+    </>
+  );
+}
+
+type AccessFilter = "all" | "soon" | "none";
+const ACCESS_FILTERS: [AccessFilter, string][] = [
+  ["all", "All"],
+  ["soon", "Expiring soon"],
+  ["none", "No expiry"],
+];
+
+/**
+ * What an agent can use, in its side panel: search, a quick filter by expiry, and the secrets grouped by project and
+ * environment under sticky headers, in a list that scrolls on its own. Each row says when access ends and when the
+ * secret was last used; its menu revokes access (after a confirmation) or opens the Grants page filtered to the agent.
+ */
+function AgentGrants({ db, agent }: { db: Db; agent: string }) {
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<AccessFilter>("all");
+  const [revoking, setRevoking] = useState<Secret | null>(null);
+  const expiresOf = (s: Secret) => s.grants.find((g) => g.agent === agent)?.expires ?? null;
+  const soon = (s: Secret) => {
+    const e = expiresOf(s);
+    return e !== null && e - NOW < 86400;
+  };
+  const gs = db.secrets.filter((s) => s.grants.some((g) => g.agent === agent));
+  const count: Record<AccessFilter, number> = {
+    all: gs.length,
+    soon: gs.filter(soon).length,
+    none: gs.filter((s) => expiresOf(s) === null).length,
+  };
+  const needle = q.trim().toLowerCase();
+  const found = gs
+    .filter((s) => (filter === "soon" ? soon(s) : filter === "none" ? expiresOf(s) === null : true))
+    .filter((s) => !needle || `${s.name} ${s.project} ${s.env}`.toLowerCase().includes(needle))
+    .sort((x, y) => `${x.project}/${x.env}/${x.name}`.localeCompare(`${y.project}/${y.env}/${y.name}`));
+  const groups = new Map<string, Secret[]>();
+  for (const s of found)
+    groups.set(`${s.project}\u0000${s.env}`, [...(groups.get(`${s.project}\u0000${s.env}`) ?? []), s]);
+  const grantsHref = `#/access/grants/${encodeURIComponent(agent)}`;
+  const revoke = (s: Secret) =>
+    write(
+      (r) => r.revoke(s.id, agent),
+      () => {
+        db.setSecrets((ss) =>
+          ss.map((x) => (x.id === s.id ? { ...x, grants: x.grants.filter((g) => g.agent !== agent) } : x)),
+        );
+        db.say(`${agent} can no longer use ${s.name} in ${s.project}/${s.env}`);
+      },
+      warn,
+    );
+  return (
+    <section aria-labelledby="agent-access" className="grid gap-3 border-t border-border p-4 text-[13px]">
+      <header className="flex items-center justify-between gap-3">
+        <div className="grid gap-0.5">
+          <h3 id="agent-access" className="m-0 flex items-center gap-2 text-[14px] font-semibold">
+            Can use
+            <Badge variant="secondary">{gs.length}</Badge>
+          </h3>
+          <p className="m-0 text-muted-foreground">
+            {gs.length === 0
+              ? "No secrets yet."
+              : `Through the gateway, across ${plural(new Set(gs.map((s) => s.project)).size, "project")}. It never sees a value.`}
+          </p>
+        </div>
+        <Button asChild variant="outline" size="sm">
+          <a href={grantsHref}>Manage</a>
+        </Button>
+      </header>
+      {gs.length === 0 ? (
+        <EmptyState kind="first-use" title="This agent can't use any secret yet">
+          Open a secret in Secrets, or go to <a href={grantsHref}>Grants</a>, and give this agent access.
+        </EmptyState>
+      ) : (
+        <>
+          <div className="grid gap-2">
+            <InputGroup>
+              <InputGroupAddon>
+                <Search />
+              </InputGroupAddon>
+              <InputGroupInput
+                type="search"
+                aria-label="Search this agent's secrets"
+                placeholder="Search secrets, projects or environments"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </InputGroup>
+            <ToggleGroup type="single" value={filter} aria-label="Filter by expiry" className="justify-self-start">
+              {ACCESS_FILTERS.map(([k, label]) => (
+                <ToggleGroupItem key={k} size="sm" value={k} onClick={() => setFilter(k)} disabled={count[k] === 0}>
+                  {label}
+                  <span className="n">{count[k]}</span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
+          {found.length === 0 ? (
+            <p className="m-0 rounded-[10px] border border-dashed border-border p-4 text-center text-muted-foreground">
+              Nothing matches{needle ? ` "${q.trim()}"` : ""}.{" "}
+              <Button
+                variant="link"
+                size="sm"
+                type="button"
+                className="h-auto p-0"
+                onClick={() => {
+                  setQ("");
+                  setFilter("all");
+                }}
+              >
+                Clear search
+              </Button>
+            </p>
+          ) : (
+            <div className="max-h-[360px] overflow-y-auto rounded-[12px] border border-border bg-card">
+              {[...groups].map(([key, ss]) => {
+                const [project, env] = key.split("\u0000");
+                return (
+                  <div key={key} role="group" aria-label={`${project} / ${env}`}>
+                    <div className="sticky top-0 z-[1] flex items-center justify-between border-b border-border bg-muted px-3 py-1.5 text-[12px] font-medium text-muted-foreground">
+                      <span>
+                        <span className="text-foreground">{project}</span> / {env}
+                      </span>
+                      <span>{ss.length}</span>
+                    </div>
+                    <ul className="m-0 list-none p-0">
+                      {ss.map((s) => {
+                        const e = expiresOf(s);
+                        return (
+                          <li
+                            key={s.id}
+                            className="flex items-center gap-3 border-b border-border px-3 py-2 last:border-b-0 hover:bg-accent/50"
+                          >
+                            <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                            <span className="grid min-w-0 flex-1 gap-0.5">
+                              <span className="mono truncate text-[13px]" title={s.name}>
+                                {s.name}
+                              </span>
+                              <span className="small text-muted-foreground">
+                                {s.lastUsed === null ? "Not used yet" : `Used ${ago(s.lastUsed)}`}
+                              </span>
+                            </span>
+                            <span
+                              className={cn(
+                                "small shrink-0 whitespace-nowrap",
+                                soon(s) ? "text-(--warning-text)" : "text-muted-foreground",
+                              )}
+                            >
+                              {until(e)}
+                            </span>
+                            <RowActions
+                              name={s.name}
+                              actions={[
+                                { label: "Open in Grants", run: () => (location.hash = grantsHref) },
+                                { label: "Revoke access", run: () => setRevoking(s), danger: true },
+                              ]}
+                            />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+      <ConfirmDialog
+        danger
+        open={revoking !== null}
+        onClose={() => setRevoking(null)}
+        onConfirm={() => (revoking ? revoke(revoking) : undefined)}
+        title={revoking ? `Stop ${agent} from using ${revoking.name}?` : ""}
+        confirmLabel="Revoke access"
+      >
+        {revoking
+          ? `${agent} is refused from its next call that needs ${revoking.name} in ${revoking.project}/${revoking.env}. The secret itself is not changed.`
+          : ""}
+      </ConfirmDialog>
+    </section>
+  );
+}
+
 function Agents({ db }: { db: Db }) {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -3093,11 +3076,14 @@ function Agents({ db }: { db: Db }) {
     );
   };
   const grantsOf = (name: string) => db.secrets.filter((s) => s.grants.some((g) => g.agent === name));
+  // The agent whose side panel is open.
+  const chosen = db.agents.find((x) => x.name === open);
+  const a = chosen;
   return (
     <section>
       <Head
         title="Agents"
-        sub="An agent is an identity you enroll on one machine. It uses secrets through the gateway and never receives a value."
+        sub="An agent is a person's coding tool connected from its MCP client, or a service you enroll. It uses secrets through the gateway and never receives a value."
       >
         <Button type="button" onClick={() => setAdding(true)} disabled={adding}>
           <Icon name="plus" />
@@ -3164,19 +3150,27 @@ function Agents({ db }: { db: Db }) {
                   variant="ghost"
                   type="button"
                   className="flex h-auto min-w-0 items-center justify-start gap-3 rounded-[10px] px-2 py-1 text-left text-[length:inherit] leading-[inherit] font-[inherit] font-normal hover:bg-accent"
-                  aria-expanded={open === a.name}
-                  onClick={() => setOpen(open === a.name ? null : a.name)}
+                  aria-haspopup="dialog"
+                  onClick={() => setOpen(a.name)}
                 >
-                  <span className="av grid size-8 flex-none place-items-center rounded-[9px] bg-muted text-[15px] font-bold text-(--chip-text) [&_svg]:size-[18px]">
-                    <AgentIcon a={a} />
-                  </span>
+                  <AgentLogo
+                    logo={a.profile?.logo ?? (a.profile ? null : a.icon === "s_claude" ? "claude" : null)}
+                    type={a.profile?.type ?? "service"}
+                  />
                   <span className="grid min-w-0 gap-0.5">
                     <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
                       <span className="text-[14px] font-semibold">{a.name}</span>
                       {live && <span className="live-dot" title="Has a live session" />}
+                      {a.profile && (
+                        <Badge variant="secondary" className="ml-2 align-middle">
+                          {a.profile.type === "person" ? "Person's agent" : "Service"}
+                        </Badge>
+                      )}
                     </span>
                     <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
-                      {a.description} · {a.machine}
+                      {[a.profile?.person?.email, a.machine, a.profile ? null : a.description]
+                        .filter(Boolean)
+                        .join(" · ") || a.description}
                     </span>
                   </span>
                 </Button>
@@ -3184,101 +3178,95 @@ function Agents({ db }: { db: Db }) {
                 <span className="text-right text-muted-foreground small nowrap">{ago(a.lastSeen)}</span>
                 <span />
               </div>
-              {open === a.name && (
-                <dl className="m-0 grid grid-cols-[110px_minmax(0,1fr)] gap-x-3.5 gap-y-1 pt-1 pr-4 pb-3.5 pl-15 text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
-                  <dt>Enrolled</dt>
-                  <dd>
-                    {ago(a.enrolled)} on {a.machine}
-                  </dd>
-                  <dt>Can use</dt>
-                  <dd>
-                    {gs.length === 0 ? (
-                      <span className="text-muted-foreground">
-                        Nothing yet. Open a secret in Secrets and grant this agent access.
-                      </span>
-                    ) : (
-                      <ul className="m-0 mb-2.5 p-0 list-none">
-                        {gs.map((s) => (
-                          <li
-                            key={s.id}
-                            className="flex min-h-[34px] items-center gap-2.5 border-t border-border first:border-t-0"
-                          >
-                            <span className="mono">{s.name}</span>
-                            <span className="text-muted-foreground small">
-                              {s.project} / {s.env} · {until(s.grants.find((g) => g.agent === a.name)!.expires)}
-                            </span>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="ml-auto text-(--destructive-text)"
-                              type="button"
-                              onClick={() =>
-                                write(
-                                  (r) => r.revoke(s.id, a.name),
-                                  () =>
-                                    db.setSecrets((ss) =>
-                                      ss.map((x) =>
-                                        x.id === s.id
-                                          ? { ...x, grants: x.grants.filter((g) => g.agent !== a.name) }
-                                          : x,
-                                      ),
-                                    ),
-                                  warn,
-                                )
-                              }
-                            >
-                              Revoke
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </dd>
-                  <dt>Enrollment</dt>
-                  <dd className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      type="button"
-                      onClick={() =>
-                        write(
-                          (r) => r.rotateEnrollment(a.name),
-                          (secret) => {
-                            setEnroll(secret ?? null);
-                            setOnce(a.name);
-                          },
-                          warn,
-                        )
-                      }
-                    >
-                      <Icon name="rotate" />
-                      Rotate enrollment secret
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-(--destructive-text)"
-                      type="button"
-                      onClick={() =>
-                        write(
-                          (r) => r.deleteAgent(a.name),
-                          () => {
-                            db.setAgents((as) => as.filter((x) => x !== a));
-                            db.say(`Removed ${a.name}`);
-                          },
-                          warn,
-                        )
-                      }
-                    >
-                      Remove agent
-                    </Button>
-                  </dd>
-                </dl>
-              )}
             </li>
           );
         })}
       </ul>
+      <Sheet open={chosen !== undefined} onOpenChange={(o) => !o && setOpen(null)}>
+        <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
+          {chosen && a !== undefined && (
+            <>
+              <SheetHeader className="border-b border-border">
+                <div className="flex items-center gap-3 pr-8">
+                  <AgentLogo
+                    logo={a.profile?.logo ?? (a.profile ? null : a.icon === "s_claude" ? "claude" : null)}
+                    type={a.profile?.type ?? "service"}
+                    size={40}
+                  />
+                  <div className="grid min-w-0 gap-0.5">
+                    <SheetTitle className="flex items-center gap-2">
+                      <span className="truncate">{a.name}</span>
+                      {db.sessions.some((s) => s.agent === a.name && s.state === "active") && (
+                        <span className="live-dot" title="Has a live session" />
+                      )}
+                      {a.profile && (
+                        <Badge variant="secondary">{a.profile.type === "person" ? "Person's agent" : "Service"}</Badge>
+                      )}
+                    </SheetTitle>
+                    <SheetDescription className="truncate">
+                      {[a.profile?.person?.email, a.machine].filter(Boolean).join(" · ") || a.description}
+                    </SheetDescription>
+                  </div>
+                </div>
+              </SheetHeader>
+              <dl className="m-0 grid grid-cols-[104px_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 p-4 sm:grid-cols-[130px_minmax(0,1fr)] text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
+                {a.profile ? (
+                  <AgentProfileFacts p={a.profile} />
+                ) : (
+                  <>
+                    <dt>Enrolled</dt>
+                    <dd>
+                      {ago(a.enrolled)}
+                      {a.machine ? ` on ${a.machine}` : ""}
+                    </dd>
+                  </>
+                )}
+              </dl>
+              <AgentGrants db={db} agent={a.name} />
+              <SheetFooter className="mt-auto flex-row flex-wrap items-center gap-2 border-t border-border">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    write(
+                      (r) => r.rotateEnrollment(a.name),
+                      (secret) => {
+                        setEnroll(secret ?? null);
+                        setOnce(a.name);
+                        setOpen(null);
+                      },
+                      warn,
+                    )
+                  }
+                >
+                  <Icon name="rotate" />
+                  Rotate enrollment secret
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-(--destructive-text)"
+                  type="button"
+                  onClick={() =>
+                    write(
+                      (r) => r.deleteAgent(a.name),
+                      () => {
+                        setOpen(null);
+                        db.setAgents((as) => as.filter((x) => x !== a));
+                        db.say(`Removed ${a.name}`);
+                      },
+                      warn,
+                    )
+                  }
+                >
+                  Remove agent
+                </Button>
+              </SheetFooter>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </section>
   );
 }

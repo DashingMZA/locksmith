@@ -12,7 +12,8 @@
 //! [`HEARTBEAT`], so the console lists the live sessions. A report that fails is dropped: the
 //! next heartbeat sends the sessions again, and a missed one only makes a session look idle.
 //!
-//! Ids, kinds, slugs and times only; never a token, secret or address.
+//! Ids, kinds, slugs, times, call counts and the caller's address and `User-Agent`
+//! ([`crate::client_meta`], shown to admins only); never a token, secret or call content.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -32,8 +33,9 @@ const MAX_RESPONSE: usize = 256 * 1024;
 /// How often the seen sessions are reported (T8 design decision 1). The control plane counts a
 /// session live for three heartbeats.
 pub const HEARTBEAT: Duration = Duration::from_secs(5);
-/// Most sessions in one report (the control plane's limit).
-const MAX_REPORTED: usize = 200;
+/// Most sessions in one report: with a 256-character User-Agent each, a report stays well under
+/// the control plane's 64 KiB body limit (it accepts up to 200).
+const MAX_REPORTED: usize = 100;
 
 /// What the gateway enforces right after token verification.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -179,8 +181,8 @@ impl AccessCheck {
     }
 }
 
-/// One session the gateway saw: a token, what it was used for.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+/// One session the gateway saw: a token, what it was used for, how often and by whom.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SeenSession {
     pub agent_id: Uuid,
     pub token_jti: Uuid,
@@ -188,6 +190,14 @@ pub struct SeenSession {
     pub kind: &'static str,
     /// The secret id the session uses, or `agent` for the agent MCP endpoint: never a host.
     pub slug: String,
+    /// Calls counted since the last report.
+    pub calls: u32,
+    /// The caller's address on the last call ([`crate::client_meta`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip: Option<String>,
+    /// The caller's `User-Agent` on the last call, capped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -215,33 +225,55 @@ impl SessionSink for ControlPlane {
     }
 }
 
+type SessionKey = (Uuid, Uuid, &'static str, String);
+
 /// The sessions seen since the last heartbeat. Cheap to note from any request path.
 #[derive(Default)]
 pub struct SessionReporter {
-    seen: Mutex<HashSet<SeenSession>>,
+    seen: Mutex<HashMap<SessionKey, SeenSession>>,
 }
 
 impl SessionReporter {
-    /// Note that `agent` used its token for `kind` on `slug`. A token without a `jti` is not a
-    /// session the console can revoke, so it is not reported.
+    /// Note one call by `agent` with its token for `kind` on `slug`, by the request's caller
+    /// ([`crate::client_meta::current`]). A token without a `jti` is not a session the console
+    /// can revoke, so it is not reported.
     pub fn touch(&self, agent: &AgentIdentity, kind: &'static str, slug: impl Into<String>) {
+        self.note(agent, kind, slug.into(), 1);
+    }
+
+    /// [`Self::touch`] without counting a call: a long-lived session that is still open.
+    pub fn keep_alive(&self, agent: &AgentIdentity, kind: &'static str, slug: impl Into<String>) {
+        self.note(agent, kind, slug.into(), 0);
+    }
+
+    fn note(&self, agent: &AgentIdentity, kind: &'static str, slug: String, calls: u32) {
         let Some(token_jti) = agent.jti else { return };
-        let s = SeenSession {
-            agent_id: agent.agent_id,
-            token_jti,
-            kind,
-            slug: slug.into(),
-        };
-        self.seen
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(s);
+        let caller = crate::client_meta::current().unwrap_or_default();
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let s = seen
+            .entry((agent.agent_id, token_jti, kind, slug.clone()))
+            .or_insert_with(|| SeenSession {
+                agent_id: agent.agent_id,
+                token_jti,
+                kind,
+                slug,
+                calls: 0,
+                ip: None,
+                user_agent: None,
+            });
+        s.calls = s.calls.saturating_add(calls);
+        if let Some(ip) = caller.ip {
+            s.ip = Some(ip.to_string());
+        }
+        if caller.user_agent.is_some() {
+            s.user_agent = caller.user_agent;
+        }
     }
 
     /// Everything noted since the last call, at most [`MAX_REPORTED`] per batch.
     pub fn drain(&self) -> Vec<Vec<SeenSession>> {
         let seen = std::mem::take(&mut *self.seen.lock().unwrap_or_else(|e| e.into_inner()));
-        let all: Vec<SeenSession> = seen.into_iter().collect();
+        let all: Vec<SeenSession> = seen.into_values().collect();
         all.chunks(MAX_REPORTED).map(<[_]>::to_vec).collect()
     }
 
@@ -485,8 +517,41 @@ mod tests {
             by_kind(&reports[0]),
             HashMap::from([("http", 1), ("mcp", 1)])
         );
+        let http = reports[0].iter().find(|s| s.kind == "http").unwrap();
+        assert_eq!(http.calls, 2, "every call is counted");
         let json = serde_json::to_string(&Report { items: &reports[0] }).unwrap();
         assert!(!json.contains("Bearer"));
+        assert!(!json.contains("\"ip\""), "no caller, no address");
+    }
+
+    #[tokio::test]
+    async fn reporter_keeps_the_last_caller_and_keep_alive_counts_nothing() {
+        use crate::client_meta::{ClientMeta, scope};
+        let r = SessionReporter::default();
+        let a = ClientMeta {
+            ip: Some("203.0.113.7".parse().unwrap()),
+            user_agent: Some("claude-code/2.1.3".into()),
+        };
+        let b = ClientMeta {
+            ip: Some("198.51.100.9".parse().unwrap()),
+            user_agent: None,
+        };
+        scope(a, async { r.touch(&me(Some(JTI)), "http", "s1") }).await;
+        scope(b, async { r.touch(&me(Some(JTI)), "http", "s1") }).await;
+        r.keep_alive(&me(Some(JTI)), "pg", "s2");
+        let batch = r.drain().remove(0);
+        let http = batch.iter().find(|s| s.kind == "http").unwrap();
+        assert_eq!(http.calls, 2);
+        assert_eq!(http.ip.as_deref(), Some("198.51.100.9"));
+        assert_eq!(
+            http.user_agent.as_deref(),
+            Some("claude-code/2.1.3"),
+            "kept when not sent"
+        );
+        let pg = batch.iter().find(|s| s.kind == "pg").unwrap();
+        assert_eq!(pg.calls, 0);
+        let json = serde_json::to_string(&Report { items: &batch }).unwrap();
+        assert!(json.contains("\"calls\":2"));
     }
 
     #[test]

@@ -17,6 +17,9 @@ export const OAuthMetadata = z.object({
 export const ClientRegistration = z.object({
   redirect_uris: z.array(z.string()),
   client_name: z.string().optional(),
+  client_uri: z.string().optional(),
+  software_id: z.string().optional(),
+  software_version: z.string().optional(),
   token_endpoint_auth_method: z.literal("none").optional(),
 });
 
@@ -37,6 +40,7 @@ export const AuthorizeRequest = z.object({
   code_challenge_method: z.literal("S256").optional(),
   state: z.string().optional(),
   secret_ids: z.array(z.string()).optional(),
+  timezone: z.string().optional(),
 });
 
 export const AuthorizeResult = z.object({
