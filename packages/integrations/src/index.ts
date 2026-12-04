@@ -34,5 +34,6 @@ export const INTEGRATIONS: Integration[] = [
   other,
 ];
 
+export { ICONS, type Icon } from "./icons";
 export { render } from "./render";
 export type { Integration, Rendered, Server } from "./types";

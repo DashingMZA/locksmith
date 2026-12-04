@@ -3,7 +3,7 @@ import type { Integration } from "../types";
 
 export const claudeApp: Integration = {
   id: "claude-app",
-  name: "Claude (web, desktop and mobile)",
+  name: "Claude",
   kind: "app",
   docs: "https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp",
   methods: [

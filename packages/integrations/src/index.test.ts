@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { parse as parseToml } from "smol-toml";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { INTEGRATIONS, render, type Server } from "./index";
+import { ICONS, INTEGRATIONS, render, type Server } from "./index";
 
 const URL_ = "https://gateway.example.test/mcp";
 const ENV = "LOCKSMITH_MCP_TOKEN";
@@ -40,6 +40,12 @@ describe("catalog", () => {
         expect(any).toBe(true);
         if (i.kind !== "framework") expect(render(i, SERVERS.oauth!).length).toBeGreaterThan(0);
         expect(i.docs).toMatch(/^https:\/\//);
+        // Every entry has a logo; a one-colour logo must take the text colour so it shows in both themes.
+        const icon = ICONS[i.id];
+        expect(icon?.svg).toMatch(/^<svg[^>]*viewBox=/);
+        expect(icon?.svg).not.toMatch(/<script|on[a-z]+=|href=/i);
+        if (icon?.mono) expect(icon.svg).toContain("currentColor");
+        expect(Object.keys(ICONS).sort()).toEqual(INTEGRATIONS.map((x) => x.id).sort());
       });
 
       for (const [shape, server] of Object.entries(SERVERS)) {
