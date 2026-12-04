@@ -61,8 +61,10 @@ const CHOICES = [
   ["dark", "Dark", Moon],
 ] as const;
 
-export interface AppearanceToggleProps
-  extends Omit<ComponentProps<typeof ToggleGroup>, "type" | "value" | "defaultValue" | "onValueChange" | "children"> {
+export interface AppearanceToggleProps extends Omit<
+  ComponentProps<typeof ToggleGroup>,
+  "type" | "value" | "defaultValue" | "onValueChange" | "children"
+> {
   /** The chosen appearance, usually from `useAppearance`. */
   value: Appearance;
   /** Called with the new choice. Pressing the chosen one again does nothing: one is always chosen. */

@@ -1557,7 +1557,6 @@ function Templates({ sub, say }: PageProps) {
 
 /* ---------------------------------------------------------------- Settings */
 
-
 function CertSettings({ say }: PageProps) {
   const [saved, setSaved] = useSettings(),
     [profiles] = useProfiles();
@@ -1640,7 +1639,10 @@ function CertSettings({ say }: PageProps) {
       </Card>
       <Card variant="panel" className="panel block" role="region" aria-labelledby="cs-enroll">
         <h2 id="cs-enroll">Enrollment</h2>
-        <SettingRow title="ACME" about="Lets servers and tools such as certbot request and renew certificates themselves.">
+        <SettingRow
+          title="ACME"
+          about="Lets servers and tools such as certbot request and renew certificates themselves."
+        >
           <Switch label="Allow ACME" checked={s.acme} onChange={(on) => set("acme", on)} />
         </SettingRow>
         {s.acme && (

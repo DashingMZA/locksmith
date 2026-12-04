@@ -101,7 +101,6 @@ const TAB_ICON: Record<Tab, LucideIcon> = {
 };
 const POLL_MS = 5000;
 
-
 /** `since`: when the vault last changed to its current state, from the ledger's UNLOCK/LOCK events. */
 interface Counts {
   tokens?: number;

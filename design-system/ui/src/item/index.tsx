@@ -6,7 +6,9 @@ import { Slot } from "radix-ui";
 import { Separator } from "../separator";
 
 function ItemGroup({ className, ...props }: React.ComponentProps<"div">) {
-  return <div role="list" data-slot="item-group" className={cn("group/item-group flex flex-col", className)} {...props} />;
+  return (
+    <div role="list" data-slot="item-group" className={cn("group/item-group flex flex-col", className)} {...props} />
+  );
 }
 
 function ItemSeparator({ className, ...props }: React.ComponentProps<typeof Separator>) {

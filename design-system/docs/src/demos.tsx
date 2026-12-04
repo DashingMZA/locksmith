@@ -140,7 +140,15 @@ import { Separator } from "@locksmith-hq/ui/separator";
 import { SettingRow } from "@locksmith-hq/ui/setting-row";
 import { AppearanceToggle, type Appearance } from "@locksmith-hq/ui/appearance";
 import { BrandIcon } from "@locksmith-hq/ui/brand-icon";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@locksmith-hq/ui/item";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@locksmith-hq/ui/item";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { StepList, StepListItem } from "@locksmith-hq/ui/step-list";
 

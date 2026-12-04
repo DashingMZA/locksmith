@@ -892,7 +892,10 @@ function GatewaySettings({ say }: PageProps) {
             onChange={(v) => setS({ ...s, maxGrant: GRANT_MAX.find((o) => o === v) ?? s.maxGrant })}
           />
         </SettingRow>
-        <SettingRow title="When an agent calls a host that is not allowed" about="The secret is never sent in either case.">
+        <SettingRow
+          title="When an agent calls a host that is not allowed"
+          about="The secret is never sent in either case."
+        >
           <Pick
             name="When an agent calls a host that is not allowed"
             value={s.onBlocked}

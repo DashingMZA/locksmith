@@ -767,7 +767,10 @@ function KeyDetail({ name, say }: { name: string; say: (n: string) => void }) {
             onChange={(on) => kms.setEnabled(k, on)}
           />
         </SettingRow>
-        <SettingRow title="Rotation" about="Rotating adds a new version. Older versions still open data they protected.">
+        <SettingRow
+          title="Rotation"
+          about="Rotating adds a new version. Older versions still open data they protected."
+        >
           <Sel
             label="Rotation schedule"
             value={String(k.every ?? 0)}
