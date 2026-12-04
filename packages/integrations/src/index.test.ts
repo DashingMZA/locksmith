@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { parse as parseToml } from "smol-toml";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -116,10 +116,11 @@ describe("Claude plugin", () => {
     expect(first?.text).toBe("/plugin marketplace add acme/plugins\n/plugin install locksmith-gateway@acme");
   });
 
-  it("has no manifest of its own, so each marketplace entry's built-in address applies", () => {
+  it("never asks for an address: each channel builds its gateway into .mcp.json", () => {
     const dir = new URL("../../../integrations/claude-gateway/", import.meta.url);
-    expect(existsSync(new URL("skills/locksmith-gateway/SKILL.md", dir))).toBe(true);
-    expect(existsSync(new URL(".claude-plugin/plugin.json", dir))).toBe(false);
-    expect(existsSync(new URL(".mcp.json", dir))).toBe(false);
+    const manifest = JSON.parse(readFileSync(new URL(".claude-plugin/plugin.json", dir), "utf8"));
+    expect(manifest.userConfig).toBeUndefined();
+    const mcp = new URL(".mcp.json", dir);
+    if (existsSync(mcp)) expect(readFileSync(mcp, "utf8")).not.toContain("user_config");
   });
 });

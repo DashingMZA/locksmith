@@ -9,30 +9,23 @@ Connects Claude Code (and any Claude surface that installs Claude plugins) to a 
 | `skills/locksmith-gateway-blocked` | What to do when the gateway refuses: stop, `explain_block`, tell the person. |
 | `hooks/hooks.json` | `SessionStart` adds the rules to every session. `PreToolUse` runs `smith hook` when the `smith` CLI is installed, which blocks reads of secret files and environment dumps. Without `smith` the protection is guidance only, not prevention. |
 
-## Install (Claude Code)
+## Install (Claude Code and the Claude app)
 
-Nobody types a gateway address. This folder has no manifest of its own: each Locksmith deployment publishes a marketplace entry that names the plugin and builds in its own gateway address, the release-channel pattern from the Claude Code docs (one marketplace per audience, each entry pointing at the same plugin files).
+Nobody types a gateway address. Each channel is a complete copy of this plugin with its gateway address built into `.mcp.json`, listed in its own marketplace: the release-channel pattern from the Claude Code docs. The Claude app installs only plugins that are self-contained inside the marketplace repository (their own `.claude-plugin/plugin.json`, no source in another repo), so a channel copies `skills/` and `hooks/` rather than pointing here.
 
 | Channel | Marketplace | Install |
 |---|---|---|
-| Locksmith Cloud (production) | this repo, once production is live | `/plugin marketplace add locksmith-hq/locksmith`, then `/plugin install locksmith-gateway@locksmith` |
+| Locksmith Cloud (production) | this repo, once production is live: add `.mcp.json` with the production gateway and list the plugin in `.claude-plugin/marketplace.json` | `/plugin marketplace add locksmith-hq/locksmith`, then `/plugin install locksmith-gateway@locksmith` |
 | A test environment | its own marketplace, usually in a private repo, so only the team sees it | `/plugin marketplace add <owner>/<repo>`, then `/plugin install <name>@<marketplace>` |
 | Self-hosted | your own marketplace | as above |
 
-The entry, with the deployment's gateway in `url`:
+A channel's `.mcp.json`:
 
 ```json
-{
-  "name": "locksmith-gateway",
-  "description": "Locksmith for Claude: sign in through the Locksmith console, then use APIs and your company's MCP servers without holding a credential.",
-  "version": "0.0.1-alpha.5",
-  "author": { "name": "Locksmith" },
-  "source": { "source": "git-subdir", "url": "locksmith-hq/locksmith", "path": "integrations/claude-gateway", "ref": "main" },
-  "mcpServers": { "locksmith": { "type": "http", "url": "https://gateway.example.com/mcp" } }
-}
+{ "mcpServers": { "locksmith": { "type": "http", "url": "https://gateway.example.com/mcp" } } }
 ```
 
-Because the folder has no `plugin.json`, the entry is the manifest: its `mcpServers` applies, and the skills and hooks here load from their default folders. Do not add a `plugin.json` or `.mcp.json` here, or the entry's address is ignored. The console's Connect page shows the install lines when the deployment sets them, and otherwise a `claude mcp add` command with its own address.
+In the Claude app: Customize > Plugins > Add > Add marketplace, enter the repository, then install the plugin. A private repository needs your GitHub account connected and the Claude GitHub App given access to it. The console's Connect page shows the install lines when the deployment sets them, and otherwise a `claude mcp add` command with its own address.
 
 After installing, run `/mcp`, choose `locksmith`, and pick Authenticate. The console opens in your browser: sign in, choose the workspace, click Allow.
 
