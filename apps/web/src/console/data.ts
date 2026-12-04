@@ -75,6 +75,8 @@ export interface Agent {
   lastSeen: number;
   /** What Locksmith knows about it (whose it is, its client, where it is used); unset on sample rows. */
   profile?: AgentProfile;
+  /** Set while it is blocked on sample data; a connected agent's block is in its profile. */
+  block?: { until: string | null } | null;
 }
 export interface Session {
   id: string;
@@ -128,6 +130,7 @@ const profile = (
   logo: null,
   mcp: null,
   registration: null,
+  block: null,
   connected: null,
   usage: {
     first_seen_at: new Date((NOW - 20 * 86400) * 1000).toISOString(),

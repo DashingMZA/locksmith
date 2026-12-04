@@ -42,8 +42,19 @@ import { Settings } from "./Settings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
-import { Sessions } from "./Sessions";
+import { Sessions, personOf } from "./Sessions";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
+import { LiveDot } from "@locksmith-hq/ui/live-dot";
+import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
+import {
+  AgentBlockButton,
+  BlockedNotice,
+  blockOf,
+  blockedUntil,
+  endOf,
+  type Block,
+  type BlockDuration,
+} from "./AgentBlock";
 import type { AgentProfile } from "@locksmith/control-plane-client";
 import { liveReady, pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
@@ -394,6 +405,8 @@ interface Db {
   agents: Agent[];
   paused: boolean;
   revoke: (ids: string[]) => void;
+  block: (agent: string, d: BlockDuration) => void;
+  unblock: (agent: string) => void;
   pause: () => void;
   resume: () => void;
   setSecrets: React.Dispatch<React.SetStateAction<Secret[]>>;
@@ -563,8 +576,8 @@ export function Console() {
     </SidebarMenuItem>
   );
 
-  // The page's copy marks the sessions revoked; connected, the API revokes their tokens first and the rows still live
-  // are read back (with "Revoke all" it revokes every live session, also ones reported since the page loaded).
+  // The page's copy marks the sessions ended; connected, the API revokes their tokens first and the rows still live
+  // are read back (with "End all" it ends every live session, also ones reported since the page loaded).
   const ended = (ids: string[]) => (s: Session) =>
     ids.includes(s.id) ? { ...s, state: "revoked" as const, endedAt: NOW } : s;
   const revoke = (ids: string[]) => {
@@ -579,11 +592,38 @@ export function Console() {
           // Keep the ended rows shown under "Recently ended", replace the live ones with what the API lists.
           return [...now, ...marked.filter((s) => s.state !== "active" && !fresh.has(s.id))];
         });
-        say(`Revoked ${plural(ids.length, "session")}. Agents are refused within 10 seconds.`);
+        say(`Ended ${plural(ids.length, "session")}. Their tokens are refused within 10 seconds.`);
       },
       warn,
     );
   };
+  // A block lives on the agent (its profile when connected); its live sessions end with it.
+  const setBlock = (name: string, b: Block) =>
+    setAgents((as) =>
+      as.map((a) =>
+        a.name !== name ? a : a.profile ? { ...a, profile: { ...a.profile, block: b ?? null } } : { ...a, block: b },
+      ),
+    );
+  const block = (name: string, d: BlockDuration) =>
+    write(
+      (r) => r.blockAgent(name, d),
+      (answer) => {
+        const b = { until: answer ? answer.until : endOf(d) };
+        setBlock(name, b);
+        setSessions((ss) => ss.map(ended(live.filter((s) => s.agent === name).map((s) => s.id))));
+        say(`Blocked ${agentLabel(name).name} ${blockedUntil(b)}. The gateway refuses it within 10 seconds.`);
+      },
+      warn,
+    );
+  const unblock = (name: string) =>
+    write(
+      (r) => r.unblockAgent(name),
+      () => {
+        setBlock(name, null);
+        say(`Unblocked ${agentLabel(name).name}`);
+      },
+      warn,
+    );
   const pause = () =>
     write(
       (r) => r.pauseAgents(true),
@@ -625,7 +665,20 @@ export function Console() {
     );
     return () => clearInterval(t);
   }, [onSessions]);
-  const db: Db = { sessions, secrets, agents, paused, revoke, pause, resume, setSecrets, setAgents, say };
+  const db: Db = {
+    sessions,
+    secrets,
+    agents,
+    paused,
+    revoke,
+    block,
+    unblock,
+    pause,
+    resume,
+    setSecrets,
+    setAgents,
+    say,
+  };
 
   return (
     <PlanContext value={planOf[at]!}>
@@ -3053,6 +3106,11 @@ const viaOf = (name: string) => {
   return v ? `via ${v}` : null;
 };
 
+/** An agent's second line: whose it is, its client and version, and the plugin it came through. */
+const lineOf = (a: Agent) =>
+  [a.profile?.person?.email, a.machine, viaOf(a.name), a.profile ? null : a.description].filter(Boolean).join(" · ") ||
+  a.description;
+
 function Agents({ db }: { db: Db }) {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -3082,6 +3140,23 @@ function Agents({ db }: { db: Db }) {
     );
   };
   const grantsOf = (name: string) => db.secrets.filter((s) => s.grants.some((g) => g.agent === name));
+  const [q, setQ] = useState("");
+  const [filters, setFilters] = useState<FilterValue>({});
+  const isLiveAgent = (name: string) => db.sessions.some((s) => s.agent === name && s.state === "active");
+  const statusOf = (a: Agent) => (blockOf(a) ? "Blocked" : isLiveAgent(a.name) ? "Live" : "Idle");
+  const options = (f: (a: Agent) => string) => [...new Set(db.agents.map(f))].sort();
+  const shown = db.agents.filter((a) => {
+    const pick = (k: string, v: string) => !filters[k]?.length || filters[k]!.includes(v);
+    if (!pick("person", personOf(a))) return false;
+    if (!pick("type", a.profile?.type === "person" ? "Person's agent" : "Service")) return false;
+    if (!pick("client", a.profile?.product || "Unknown")) return false;
+    if (!pick("status", statusOf(a))) return false;
+    if (!q) return true;
+    return [a.name, a.description, a.machine, a.profile?.person?.email ?? "", a.profile?.product ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(q.toLowerCase());
+  });
   // The agent whose side panel is open.
   const chosen = db.agents.find((x) => x.name === open);
   const a = chosen;
@@ -3145,52 +3220,83 @@ function Agents({ db }: { db: Db }) {
           </Button>
         </Card>
       )}
-      <ul className="m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
-        {db.agents.map((a) => {
-          const gs = grantsOf(a.name);
-          const live = db.sessions.some((s) => s.agent === a.name && s.state === "active");
-          return (
-            <li key={a.name} className="[&+&]:border-t [&+&]:border-border">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 py-2.5 pr-4 pl-2 min-[761px]:grid-cols-[minmax(0,1fr)_auto_72px_76px]">
-                <Button
-                  variant="ghost"
-                  type="button"
-                  className="flex h-auto min-w-0 items-center justify-start gap-3 rounded-[10px] px-2 py-1 text-left text-[length:inherit] leading-[inherit] font-[inherit] font-normal hover:bg-accent"
-                  aria-haspopup="dialog"
-                  onClick={() => setOpen(a.name)}
-                >
-                  <AgentLogo
-                    logo={a.profile?.logo ?? a.profile?.product ?? (a.icon === "s_claude" ? "claude" : null)}
-                    name={a.name}
-                    type={a.profile?.type ?? "service"}
-                  />
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
-                      <span className="text-[14px] font-semibold" title={a.name}>
-                        {agentLabel(a.name).name}
+      <FilterBar
+        className="mb-4"
+        onChange={setFilters}
+        filters={[
+          { key: "person", label: "Person", options: options(personOf) },
+          { key: "type", label: "Agent", options: ["Person's agent", "Service"] },
+          { key: "client", label: "Client", options: options((a) => a.profile?.product || "Unknown") },
+          { key: "status", label: "Status", options: ["Live", "Blocked", "Idle"] },
+        ]}
+      >
+        <InputGroup className="h-8 w-64">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label="Search agents"
+            placeholder="Agent, person or client"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </InputGroup>
+      </FilterBar>
+      {shown.length === 0 && db.agents.length > 0 ? (
+        <EmptyState kind="no-results" size="compact" title="No agent matches">
+          Clear the filters or the search to see every agent.
+        </EmptyState>
+      ) : (
+        <ul className="m-0 list-none rounded-[14px] border border-border bg-card p-0 shadow-xs">
+          {shown.map((a) => {
+            const gs = grantsOf(a.name);
+            const b = blockOf(a);
+            return (
+              <li key={a.name} className="[&+&]:border-t [&+&]:border-border">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 py-2.5 pr-4 pl-2 min-[761px]:grid-cols-[minmax(0,1fr)_auto_72px_76px]">
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    className="flex h-auto min-w-0 items-center justify-start gap-3 rounded-[10px] px-2 py-1 text-left text-[length:inherit] leading-[inherit] font-[inherit] font-normal hover:bg-accent"
+                    aria-haspopup="dialog"
+                    onClick={() => setOpen(a.name)}
+                  >
+                    <AgentLogo
+                      logo={a.profile?.logo ?? a.profile?.product ?? (a.icon === "s_claude" ? "claude" : null)}
+                      name={a.name}
+                      type={a.profile?.type ?? "service"}
+                    />
+                    <span className="grid min-w-0 gap-0.5">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-[14px] leading-5 font-semibold text-foreground" title={a.name}>
+                          {agentLabel(a.name).name}
+                        </span>
+                        {isLiveAgent(a.name) && <LiveDot label="Has a live session" className="shrink-0" />}
+                        {a.profile && (
+                          <Badge variant="secondary" className="shrink-0">
+                            {a.profile.type === "person" ? "Person's agent" : "Service"}
+                          </Badge>
+                        )}
+                        {b && (
+                          <Badge variant="destructive" className="shrink-0" title={`Blocked ${blockedUntil(b)}`}>
+                            Blocked
+                          </Badge>
+                        )}
                       </span>
-                      {live && <span className="live-dot" title="Has a live session" />}
-                      {a.profile && (
-                        <Badge variant="secondary" className="ml-2 align-middle">
-                          {a.profile.type === "person" ? "Person's agent" : "Service"}
-                        </Badge>
-                      )}
+                      <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">
+                        {lineOf(a)}
+                      </span>
                     </span>
-                    <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
-                      {[a.profile?.person?.email, a.machine, viaOf(a.name), a.profile ? null : a.description]
-                        .filter(Boolean)
-                        .join(" · ") || a.description}
-                    </span>
-                  </span>
-                </Button>
-                <span className="text-muted-foreground small">{plural(gs.length, "secret")}</span>
-                <span className="text-right text-muted-foreground small nowrap">{ago(a.lastSeen)}</span>
-                <span />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+                  </Button>
+                  <span className="text-muted-foreground small">{plural(gs.length, "secret")}</span>
+                  <span className="text-right text-muted-foreground small nowrap">{ago(a.lastSeen)}</span>
+                  <span />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <Sheet open={chosen !== undefined} onOpenChange={(o) => !o && setOpen(null)}>
         <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
           {chosen && a !== undefined && (
@@ -3208,20 +3314,24 @@ function Agents({ db }: { db: Db }) {
                       <span className="truncate" title={a.name}>
                         {agentLabel(a.name).name}
                       </span>
-                      {db.sessions.some((s) => s.agent === a.name && s.state === "active") && (
-                        <span className="live-dot" title="Has a live session" />
-                      )}
+                      {isLiveAgent(a.name) && <LiveDot label="Has a live session" className="shrink-0" />}
                       {a.profile && (
                         <Badge variant="secondary">{a.profile.type === "person" ? "Person's agent" : "Service"}</Badge>
                       )}
+                      {blockOf(a) && <Badge variant="destructive">Blocked</Badge>}
                     </SheetTitle>
-                    <SheetDescription className="truncate">
-                      {[a.profile?.person?.email, a.machine, viaOf(a.name)].filter(Boolean).join(" · ") ||
-                        a.description}
-                    </SheetDescription>
+                    <SheetDescription className="truncate">{lineOf(a)}</SheetDescription>
                   </div>
                 </div>
               </SheetHeader>
+              {(() => {
+                const b = blockOf(a);
+                return b ? (
+                  <div className="px-4 pt-4">
+                    <BlockedNotice block={b} onUnblock={() => db.unblock(a.name)} />
+                  </div>
+                ) : null;
+              })()}
               <dl className="m-0 grid grid-cols-[104px_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 p-4 sm:grid-cols-[130px_minmax(0,1fr)] text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
                 {a.profile ? (
                   <AgentProfileFacts p={a.profile} />
@@ -3237,6 +3347,11 @@ function Agents({ db }: { db: Db }) {
               </dl>
               <AgentGrants db={db} agent={a.name} />
               <SheetFooter className="mt-auto flex-row flex-wrap items-center gap-2 border-t border-border">
+                <AgentBlockButton
+                  name={agentLabel(a.name).name}
+                  block={blockOf(a)}
+                  onBlock={(d) => db.block(a.name, d)}
+                />
                 <Button
                   variant="outline"
                   size="sm"

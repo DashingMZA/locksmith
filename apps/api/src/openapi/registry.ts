@@ -35,6 +35,9 @@ import { NewSealedVersion, SealKey, SealKeyParams } from "../secrets/sealed.sche
 import { NewSecret, Secret, SecretParams, SecretVersion, SecretVersionListSchema } from "../secrets/secrets.schemas.js";
 import { AgentProfileList } from "../agents/agent-profiles.schemas.js";
 import {
+  AgentBlock,
+  AgentBlockParams,
+  NewAgentBlock,
   AgentPause,
   AgentSessionList,
   AgentSessionParams,
@@ -322,6 +325,19 @@ routes.push(
     method: "POST",
     path: "/v1/agent-sessions/revoke-all",
     responses: { 200: RevokedSessions, ...E(401, 403, 503) },
+  }),
+  defineRoute({
+    method: "PUT",
+    path: "/v1/agents/{agent_id}/block",
+    params: AgentBlockParams,
+    body: NewAgentBlock,
+    responses: { 200: AgentBlock, ...E(400, 401, 403, 404, 503) },
+  }),
+  defineRoute({
+    method: "DELETE",
+    path: "/v1/agents/{agent_id}/block",
+    params: AgentBlockParams,
+    responses: { 200: AgentBlock, ...E(401, 403, 404, 503) },
   }),
   defineRoute({
     method: "GET",

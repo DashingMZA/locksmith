@@ -264,3 +264,44 @@ describe("agent pause", () => {
     await a.close();
   });
 });
+
+describe("agent block", () => {
+  it("blocks one agent for a while or until unblocked, ends its live sessions, and records each change", async () => {
+    const a = await app();
+    const http = request(a.getHttpServer());
+    const x = await orgWithAgent(http, "block-x");
+    const y = await orgWithAgent(http, "block-y");
+    const live = await session(x.org, x.agent, jti(), "mcp");
+    const other = await session(y.org, y.agent, jti(), "mcp");
+
+    const hour = (
+      await http.put(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).send({ duration: "1h" }).expect(200)
+    ).body;
+    expect(hour.blocked).toBe(true);
+    const ends = Date.parse(hour.until) - Date.now();
+    expect(ends).toBeGreaterThan(55 * 60_000);
+    expect(ends).toBeLessThan(65 * 60_000);
+    const left = (await http.get("/v1/agent-sessions").set(DEV_ORG, x.org)).body.items;
+    expect(ids(left, "revoked")).toEqual([live]);
+    expect(ids((await http.get("/v1/agent-sessions").set(DEV_ORG, y.org)).body.items, "live")).toEqual([other]);
+
+    const ever = await http.put(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).send({ duration: "indefinite" });
+    expect(ever.body).toEqual({ blocked: true, until: null });
+    const row = await admin.query("SELECT blocked_until = 'infinity' AS forever FROM agents WHERE id = $1", [x.agent]);
+    expect(row.rows[0].forever).toBe(true);
+
+    expect((await http.delete(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).expect(200)).body).toEqual({
+      blocked: false,
+      until: null,
+    });
+    await http.delete(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).expect(200);
+    expect(events.map((e) => e.kind)).toEqual(["agent.blocked", "agent.blocked", "agent.unblocked"]);
+    expect(events[0]).toMatchObject({ target: { type: "agent", id: x.agent }, attrs: {} });
+
+    await http.put(`/v1/agents/${y.agent}/block`).set(DEV_ORG, x.org).send({ duration: "1h" }).expect(404);
+    await http.delete(`/v1/agents/${MISSING}/block`).set(DEV_ORG, x.org).expect(404);
+    await http.put(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).send({ duration: "2h" }).expect(400);
+    await http.put(`/v1/agents/${x.agent}/block`).send({ duration: "1h" }).expect(401);
+    await a.close();
+  });
+});

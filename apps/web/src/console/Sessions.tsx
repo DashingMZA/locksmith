@@ -12,6 +12,8 @@ import { LeaseTimer } from "@locksmith-hq/ui/lease-timer";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { SessionCard } from "@locksmith-hq/ui/session-card";
 import { AgentLogo, agentLabel, agentLogoFor } from "@locksmith-hq/ui/agent-logo";
+import { Badge } from "@locksmith-hq/ui/badge";
+import { AgentBlockButton, BlockedNotice, blockOf, type BlockDuration } from "./AgentBlock";
 import type { Agent, Session } from "./data";
 import * as seed from "./data";
 import { Head, Icon, SectionHead, ago, plural } from "./kit";
@@ -39,6 +41,8 @@ export interface SessionsDb {
   agents: Agent[];
   paused: boolean;
   revoke: (ids: string[]) => void;
+  block: (agent: string, d: BlockDuration) => void;
+  unblock: (agent: string) => void;
   pause: () => void;
   resume: () => void;
 }
@@ -57,6 +61,13 @@ interface Row {
 
 const TYPE_LABEL = { person: "Person's agent", service: "Service" } as const;
 
+/** Whose agent it is, for the Person filter: the person's email, or "Service" for one nobody signed in as. */
+export function personOf(a: Agent | undefined): string {
+  const p = a?.profile;
+  if (p?.person) return p.person.email ?? "Unknown person";
+  return p?.type === "person" || (!p && a?.icon === "s_claude") ? "Unknown person" : "Service";
+}
+
 function rowOf(s: Session, agents: Agent[]): Row {
   const agent = agents.find((a) => a.name === s.agent);
   const p = agent?.profile;
@@ -74,6 +85,7 @@ function rowOf(s: Session, agents: Agent[]): Row {
 
 function matches(r: Row, q: string, f: FilterValue): boolean {
   const pick = (k: string, v: string) => !f[k]?.length || f[k]!.includes(v);
+  if (!pick("person", personOf(r.agent))) return false;
   if (!pick("status", r.live ? "Live" : "Ended")) return false;
   if (!pick("type", TYPE_LABEL[r.type])) return false;
   if (!pick("client", r.product || "Unknown")) return false;
@@ -131,7 +143,7 @@ export function Sessions({ db }: { db: SessionsDb }) {
     <section className="max-w-[1180px]">
       <Head
         title="Sessions"
-        sub="Every agent session on one screen: who it is, what it runs in and what it uses. A session is a 15-minute token; revoking it stops the agent within 10 seconds."
+        sub="Every agent session on one screen: who it is, what it runs in and what it uses. A session is a 15-minute token. Ending one stops that token; to keep an agent out, block it."
       >
         <Button
           variant="ghost"
@@ -140,7 +152,7 @@ export function Sessions({ db }: { db: SessionsDb }) {
           disabled={!live.length}
           onClick={() => setAsking("revoke")}
         >
-          Revoke all
+          End all sessions
         </Button>
         {db.paused ? (
           <Button type="button" onClick={db.resume}>
@@ -164,11 +176,11 @@ export function Sessions({ db }: { db: SessionsDb }) {
         open={asking === "revoke"}
         onClose={() => setAsking(null)}
         onConfirm={() => db.revoke(live.map((r) => r.s.id))}
-        title={`Revoke ${plural(live.length, "live session")}?`}
-        confirmLabel="Revoke all"
+        title={`End ${plural(live.length, "live session")}?`}
+        confirmLabel="End all sessions"
       >
-        Each agent loses its current token within 10 seconds. Agents keep their grants, so one that signs in again opens
-        a new session.
+        Each agent loses its current token within 10 seconds. Agents keep their sign-in and grants, so one that calls
+        again opens a new session. To keep one out, block the agent; to stop all of them, pause agents.
       </ConfirmDialog>
       <ConfirmDialog
         danger
@@ -186,6 +198,7 @@ export function Sessions({ db }: { db: SessionsDb }) {
         className="mb-4"
         onChange={setFilters}
         filters={[
+          { key: "person", label: "Person", options: options((r) => personOf(r.agent)) },
           { key: "status", label: "Status", options: ["Live", "Ended"] },
           { key: "type", label: "Agent", options: [TYPE_LABEL.person, TYPE_LABEL.service] },
           { key: "client", label: "Client", options: options((r) => r.product || "Unknown") },
@@ -245,15 +258,33 @@ export function Sessions({ db }: { db: SessionsDb }) {
               </>
             )}
           </div>
-          {selected && <Detail r={selected} onRevoke={() => db.revoke([selected.s.id])} />}
+          {selected && (
+            <Detail
+              r={selected}
+              onEnd={() => db.revoke([selected.s.id])}
+              onBlock={(d) => db.block(selected.s.agent, d)}
+              onUnblock={() => db.unblock(selected.s.agent)}
+            />
+          )}
         </div>
       )}
     </section>
   );
 }
 
-function Detail({ r, onRevoke }: { r: Row; onRevoke: () => void }) {
+function Detail({
+  r,
+  onEnd,
+  onBlock,
+  onUnblock,
+}: {
+  r: Row;
+  onEnd: () => void;
+  onBlock: (d: BlockDuration) => void;
+  onUnblock: () => void;
+}) {
   const p = r.agent?.profile;
+  const block = blockOf(r.agent);
   const s = r.s;
   const items: { label: string; value: ReactNode }[] = [];
   const add = (label: string, value: ReactNode) => {
@@ -306,7 +337,8 @@ function Detail({ r, onRevoke }: { r: Row; onRevoke: () => void }) {
             <span className="truncate" title={s.agent}>
               {agentLabel(s.agent).name}
             </span>
-            {r.live && <LiveDot label="Live" />}
+            {r.live && <LiveDot label="Live" className="shrink-0" />}
+            {block && <Badge variant="destructive">Blocked</Badge>}
           </h2>
           <p className="m-0 text-[13px] text-muted-foreground">
             {[r.product, TYPE_LABEL[r.type], agentLabel(s.agent).via && `via ${agentLabel(s.agent).via}`]
@@ -314,12 +346,26 @@ function Detail({ r, onRevoke }: { r: Row; onRevoke: () => void }) {
               .join(" · ")}
           </p>
         </div>
-        {r.live && (
-          <Button variant="outline" size="sm" className="text-(--destructive-text)" type="button" onClick={onRevoke}>
-            Revoke session
-          </Button>
-        )}
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          {r.live && (
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              title="Stops this token within 10 seconds. The agent keeps its sign-in and can open a new session."
+              onClick={onEnd}
+            >
+              End session
+            </Button>
+          )}
+          {r.agent && <AgentBlockButton name={agentLabel(s.agent).name} block={block} onBlock={onBlock} />}
+        </div>
       </div>
+      {block && (
+        <div className="mb-4">
+          <BlockedNotice block={block} onUnblock={onUnblock} />
+        </div>
+      )}
       <Facts items={items} />
       {!seed.live.on || p ? null : (
         <p className="m-0 mt-3 text-xs text-muted-foreground">

@@ -91,6 +91,7 @@ export interface AgentProfiles {
 }
 
 export interface Agents {
+  blocked_until: Timestamp | null;
   created_at: Generated<Timestamp>;
   description: Generated<string>;
   enrollment_hash: string;

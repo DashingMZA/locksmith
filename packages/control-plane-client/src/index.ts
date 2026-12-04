@@ -48,6 +48,7 @@ export type NotificationRule = Json<paths["/v1/notification-rules"]["get"]["resp
 /** The channels this deployment can deliver, and whether email is on for the org. */
 export type NotificationChannels = Json<paths["/v1/notification-channels"]["get"]["responses"][200]>;
 /** One live agent session (T8): ids, a kind, a slug and times; never a token. */
+export type AgentBlock = Json<paths["/v1/agents/{agent_id}/block"]["put"]["responses"][200]>;
 export type AgentSession = Json<paths["/v1/agent-sessions"]["get"]["responses"][200]>["items"][number];
 export type AgentProfileList = Json<paths["/v1/agent-profiles"]["get"]["responses"][200]>;
 export type AgentProfile = AgentProfileList["items"][number];
@@ -284,6 +285,10 @@ export interface Client {
   listAgentProfiles(): Promise<AgentProfileList>;
   /** Revoke one session's token; the gateway refuses it within 10 seconds. */
   revokeAgentSession(id: string): Promise<void>;
+  /** Blocks an agent for an hour, a day or until unblocked: the gateway refuses its every call within 10 seconds. */
+  blockAgent(agentId: string, duration: "1h" | "24h" | "indefinite"): Promise<AgentBlock>;
+  /** Ends an agent's block now. */
+  unblockAgent(agentId: string): Promise<AgentBlock>;
   /** Revoke every live session; returns how many. Agents keep their grants. */
   revokeAllAgentSessions(): Promise<number>;
   /** Whether every agent of the org is paused. */
@@ -502,6 +507,9 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     revokeAgentSession: async (session_id) => {
       await run(c.POST("/v1/agent-sessions/{session_id}/revoke", { params: { path: { session_id } } }));
     },
+    blockAgent: (agent_id, duration) =>
+      run(c.PUT("/v1/agents/{agent_id}/block", { params: { path: { agent_id } }, body: { duration } })),
+    unblockAgent: (agent_id) => run(c.DELETE("/v1/agents/{agent_id}/block", { params: { path: { agent_id } } })),
     revokeAllAgentSessions: async () => (await run(c.POST("/v1/agent-sessions/revoke-all"))).revoked,
     getAgentPause: async () => (await run(c.GET("/v1/orgs/current/agent-pause"))).paused,
     setAgentPause: async (paused) => (await run(c.PUT("/v1/orgs/current/agent-pause", { body: { paused } }))).paused,

@@ -330,12 +330,16 @@ struct ErrorBody {
     request_id: String,
 }
 
-/// The answer to a refused agent token. A paused org is a `403 agents_paused`, so the agent (and
-/// `smith doctor`) can say why every call fails until an admin resumes agents; every other
+/// The answer to a refused agent token. A paused org is a `403 agents_paused` and a blocked agent
+/// a `403 agent_blocked`, so the agent (and `smith doctor`) can say why every call fails until an
+/// admin resumes or unblocks it, without signing in again; every other
 /// refusal, a revoked session included, is the usual `401 unauthenticated` with no reason.
 pub(crate) fn auth_refused(e: crate::auth::AuthError, request_id: &str) -> Response {
     match e {
         crate::auth::AuthError::Paused => error(StatusCode::FORBIDDEN, "agents_paused", request_id),
+        crate::auth::AuthError::Blocked => {
+            error(StatusCode::FORBIDDEN, "agent_blocked", request_id)
+        }
         _ => error(StatusCode::UNAUTHORIZED, "unauthenticated", request_id),
     }
 }

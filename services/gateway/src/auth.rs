@@ -72,6 +72,8 @@ pub enum AuthError {
     Paused,
     /// This token's session was revoked (T8).
     Revoked,
+    /// The agent is blocked from the console for now.
+    Blocked,
     /// The pause and revoke state could not be read: refused (fail closed, T8).
     AccessUnavailable,
 }
@@ -88,6 +90,7 @@ impl AuthError {
             Self::WrongOrg => "wrong_org",
             Self::Paused => "agents_paused",
             Self::Revoked => "session_revoked",
+            Self::Blocked => "agent_blocked",
             Self::AccessUnavailable => "access_unavailable",
         }
     }
@@ -97,6 +100,7 @@ fn refused(r: Refusal) -> AuthError {
     match r {
         Refusal::Paused => AuthError::Paused,
         Refusal::Revoked => AuthError::Revoked,
+        Refusal::Blocked => AuthError::Blocked,
         Refusal::Unavailable => AuthError::AccessUnavailable,
     }
 }
@@ -339,12 +343,12 @@ impl AgentAuth {
     }
 
     /// The T8 check alone, for a caller that already holds an identity: a short-lived
-    /// credential (no `jti`, so only a pause stops it) or a long-lived Postgres session.
-    pub async fn check_access(&self, jti: Option<Uuid>) -> Result<(), AuthError> {
+    /// credential (no `jti`, so only a pause or a block stops it) or a long-lived Postgres session.
+    pub async fn check_access(&self, agent_id: Uuid, jti: Option<Uuid>) -> Result<(), AuthError> {
         let Some(access) = &self.access else {
             return Ok(());
         };
-        access.check(jti).await.map_err(refused)
+        access.check_held(agent_id, jti).await.map_err(refused)
     }
 
     /// The T8 check for a request by `agent_id`: as [`Self::check_access`], and a request
@@ -827,6 +831,7 @@ mod tests {
         src.set(AccessState {
             paused: false,
             revoked: [jti].into(),
+            blocked: Default::default(),
         });
         assert_eq!(a.verify(&t).await, Err(AuthError::Revoked));
         assert!(
@@ -837,9 +842,13 @@ mod tests {
         src.set(AccessState {
             paused: true,
             revoked: Default::default(),
+            blocked: Default::default(),
         });
         assert_eq!(a.verify(&token(&s)).await, Err(AuthError::Paused));
-        assert_eq!(a.check_access(None).await, Err(AuthError::Paused));
+        assert_eq!(
+            a.check_access(Uuid::nil(), None).await,
+            Err(AuthError::Paused)
+        );
 
         src.fail.store(true, Ordering::SeqCst);
         assert_eq!(a.verify(&t).await, Err(AuthError::AccessUnavailable));
@@ -867,6 +876,7 @@ mod tests {
         src.set(AccessState {
             paused: true,
             revoked: Default::default(),
+            blocked: Default::default(),
         });
         assert_eq!(a.verify(&token(&s)).await, Err(AuthError::Paused));
         for _ in 0..100 {

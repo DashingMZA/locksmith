@@ -25,7 +25,7 @@ use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use ls_mcp_server::{Layer, Registry, agent_tools};
 use rmcp::model::{
@@ -439,6 +439,19 @@ impl GatewayMcp {
     }
 }
 
+/// The `403 agent_blocked` for an agent blocked from the console.
+fn blocked() -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        [(header::CACHE_CONTROL, "no-store")],
+        axum::Json(serde_json::json!({
+            "error": "agent_blocked",
+            "error_description": "This agent is blocked in the Locksmith console. Ask an admin to unblock it."
+        })),
+    )
+        .into_response()
+}
+
 pub(crate) fn unauthorized(token_presented: bool) -> Response {
     unauthorized_with(token_presented, None)
 }
@@ -514,6 +527,9 @@ pub(crate) async fn admit(
             request.extensions_mut().insert(identity);
             Ok(identity)
         }
+        // A blocked agent is told so with a `403`, not the `401` challenge: signing in again would
+        // not help, and the client keeps its sign-in for when the block ends.
+        Err(crate::auth::AuthError::Blocked) => Err(Box::new(blocked())),
         Err(e) => {
             // The reason is a fixed label, never token text.
             tracing::debug!(reason = e.as_str(), "mcp request refused");

@@ -1,4 +1,5 @@
-import mcpClients from "mcp-client-capabilities";
+// The named export: under Node's ESM loader the package's default export is the whole module, not the index.
+import { mcpClients } from "mcp-client-capabilities";
 
 /**
  * Which product an agent runs in, from what its client said about itself: the MCP `clientInfo.name` (looked up in

@@ -1585,7 +1585,10 @@ async fn gateway_reports_agent_sessions_and_reads_pause_and_revoked_tokens() {
     // Nothing paused or revoked yet.
     let r = access(a).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
-    assert_eq!(r.body, json!({"agents_paused": false, "revoked_jtis": []}));
+    assert_eq!(
+        r.body,
+        json!({"agents_paused": false, "revoked_jtis": [], "blocked_agents": []})
+    );
 
     // A revoked session is listed by its jti and stays revoked across heartbeats; a pause shows.
     let mut c = f.pg.admin().await;
@@ -1601,6 +1604,12 @@ async fn gateway_reports_agent_sessions_and_reads_pause_and_revoked_tokens() {
         .execute(&mut c)
         .await
         .unwrap();
+    // A block that is still running is listed; one that has ended is not.
+    sqlx_core::query::query("UPDATE agents SET blocked_until = 'infinity' WHERE id = $1")
+        .bind(agent)
+        .execute(&mut c)
+        .await
+        .unwrap();
     c.close().await.unwrap();
     let r = report(a, Some(&auth), json!({"items": [item(jti, "mcp")]})).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);
@@ -1613,10 +1622,28 @@ async fn gateway_reports_agent_sessions_and_reads_pause_and_revoked_tokens() {
     let r = access(a).await;
     assert_eq!(
         r.body,
-        json!({"agents_paused": true, "revoked_jtis": [jti.to_string()]})
+        json!({
+            "agents_paused": true,
+            "revoked_jtis": [jti.to_string()],
+            "blocked_agents": [agent.to_string()]
+        })
     );
+    let mut c = f.pg.admin().await;
+    sqlx_core::query::query(
+        "UPDATE agents SET blocked_until = now() - interval '1 second' WHERE id = $1",
+    )
+    .bind(agent)
+    .execute(&mut c)
+    .await
+    .unwrap();
+    c.close().await.unwrap();
+    let r = access(a).await;
+    assert_eq!(r.body["blocked_agents"], json!([]));
     let r = access(b).await;
-    assert_eq!(r.body, json!({"agents_paused": false, "revoked_jtis": []}));
+    assert_eq!(
+        r.body,
+        json!({"agents_paused": false, "revoked_jtis": [], "blocked_agents": []})
+    );
 }
 
 const HUMAN_EVENTS: &str = "/internal/v1/audit/human-events";

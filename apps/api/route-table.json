@@ -402,6 +402,16 @@
       "owner": "nest"
     },
     {
+      "method": "PUT",
+      "path": "/v1/agents/{agent_id}/block",
+      "owner": "nest"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/agents/{agent_id}/block",
+      "owner": "nest"
+    },
+    {
       "method": "GET",
       "path": "/v1/orgs/current/agent-pause",
       "owner": "nest"
