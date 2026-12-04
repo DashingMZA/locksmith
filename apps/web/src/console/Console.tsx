@@ -597,7 +597,8 @@ export function Console() {
       warn,
     );
   };
-  // A block lives on the agent (its profile when connected); its live sessions end with it.
+  // A block lives on the agent (its profile when connected). Its sessions stay: it keeps its sign-in and connection,
+  // and the gateway refuses each call it makes until the block ends.
   const setBlock = (name: string, b: Block) =>
     setAgents((as) =>
       as.map((a) =>
@@ -610,7 +611,6 @@ export function Console() {
       (answer) => {
         const b = { until: answer ? answer.until : endOf(d) };
         setBlock(name, b);
-        setSessions((ss) => ss.map(ended(live.filter((s) => s.agent === name).map((s) => s.id))));
         say(`Blocked ${agentLabel(name).name} ${blockedUntil(b)}. The gateway refuses it within 10 seconds.`);
       },
       warn,

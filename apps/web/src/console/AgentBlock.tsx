@@ -41,8 +41,8 @@ export function blockedUntil(block: NonNullable<Block>): string {
 }
 
 /**
- * Block or unblock one agent. Blocked, the gateway refuses its every call within 10 seconds, the tokens it already has
- * included; it keeps its sign-in and resumes on its own when the block ends. A choice of how long, then a confirmation.
+ * Block one agent. Blocked, the gateway refuses its every call within 10 seconds, the tokens it already has included;
+ * it stays connected and signed in, and resumes on its own when the block ends. A choice of how long, then a confirmation.
  * Nothing while the agent is blocked: the BlockedNotice beside it carries the way out.
  */
 export function AgentBlockButton({
@@ -86,12 +86,12 @@ export function AgentBlockButton({
         title={`Block ${name} ${pick?.[2] ?? ""}?`}
         confirmLabel="Block agent"
       >
-        Within 10 seconds the gateway refuses every call it makes, including with tokens it already has, and its live
-        sessions end. It keeps its sign-in, so it works again{" "}
+        Within 10 seconds the gateway refuses every call it makes, with any token. It stays connected and signed in:
+        each call answers that it is blocked, and it works again{" "}
         {asking === "indefinite"
           ? "as soon as someone unblocks it"
           : "on its own when the block ends, or when you unblock it"}
-        .
+        , with nothing to reconnect.
       </ConfirmDialog>
     </>
   );
@@ -103,7 +103,9 @@ export function BlockedNotice({ block, onUnblock }: { block: NonNullable<Block>;
     <Alert variant="destructive">
       <Ban />
       <AlertTitle>Blocked {blockedUntil(block)}</AlertTitle>
-      <AlertDescription>The gateway refuses every call this agent makes. It keeps its sign-in.</AlertDescription>
+      <AlertDescription>
+        The gateway refuses every call this agent makes and tells it why. It stays connected and signed in.
+      </AlertDescription>
       <AlertAction>
         <Button variant="outline" size="sm" type="button" onClick={onUnblock}>
           Unblock

@@ -67,7 +67,7 @@ use crate::app::AppState;
 use crate::auth::AgentIdentity;
 use crate::config::McpUpstream;
 use crate::grants::allows_relay;
-use crate::mcp_endpoint::{admit, unauthorized};
+use crate::mcp_endpoint::{admit, is_blocked, unauthorized};
 use crate::relay::{Relay, error};
 use crate::ttl::{MAX_CACHE_TTL, TtlCell};
 
@@ -308,6 +308,10 @@ impl ServerHandler for UpstreamMcp {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
         let agent = Self::agent(&context)?;
+        // A blocked agent stays connected but reaches nothing upstream, not even the tool list.
+        if is_blocked(&context) {
+            return Ok(ListToolsResult::default());
+        }
         let catalogue = self.catalogue(agent).await?;
         // The upstream's own paging is folded into the catalogue; the agent gets one page.
         let Some(decisions) = self.decisions(agent, &catalogue).await else {
@@ -335,6 +339,9 @@ impl ServerHandler for UpstreamMcp {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         let agent = Self::agent(&context)?;
+        if is_blocked(&context) {
+            return Ok(crate::mcp_tools::blocked_result().into());
+        }
         let audit = CallAudit::new(&self.relay, agent, &self.upstream.name);
         let catalogue = match self.catalogue(agent).await {
             Ok(c) => c,

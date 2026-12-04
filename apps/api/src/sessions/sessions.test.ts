@@ -266,7 +266,7 @@ describe("agent pause", () => {
 });
 
 describe("agent block", () => {
-  it("blocks one agent for a while or until unblocked, ends its live sessions, and records each change", async () => {
+  it("blocks one agent for a while or until unblocked, keeps its sessions and sign-in, and records each change", async () => {
     const a = await app();
     const http = request(a.getHttpServer());
     const x = await orgWithAgent(http, "block-x");
@@ -282,7 +282,7 @@ describe("agent block", () => {
     expect(ends).toBeGreaterThan(55 * 60_000);
     expect(ends).toBeLessThan(65 * 60_000);
     const left = (await http.get("/v1/agent-sessions").set(DEV_ORG, x.org)).body.items;
-    expect(ids(left, "revoked")).toEqual([live]);
+    expect(ids(left, "live")).toEqual([live]);
     expect(ids((await http.get("/v1/agent-sessions").set(DEV_ORG, y.org)).body.items, "live")).toEqual([other]);
 
     const ever = await http.put(`/v1/agents/${x.agent}/block`).set(DEV_ORG, x.org).send({ duration: "indefinite" });

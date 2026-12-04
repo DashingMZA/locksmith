@@ -157,8 +157,9 @@ export class SessionsService {
 
   /**
    * `PUT /v1/agents/{agent_id}/block`: blocks one agent for an hour, a day, or until someone unblocks it. The gateway
-   * refuses its every request within 10 seconds (`GET /internal/v1/agent-access` lists it), so its live sessions are
-   * marked ended too. The agent keeps its sign-in: it resumes on its own when the block ends. Blocking again replaces
+   * refuses its every request within 10 seconds (`GET /internal/v1/agent-access` lists it). Its sessions are left as they
+   * are: a revoked token would send an MCP client back to sign in, and a blocked agent keeps its sign-in and connection
+   * (each tool call answers that it is blocked), so it resumes on its own when the block ends. Blocking again replaces
    * the end of the block. An unknown agent is a 404.
    */
   async block(
@@ -183,13 +184,6 @@ export class SessionsService {
       )
       .executeTakeFirst();
     if (!row) throw new ProblemException("not-found");
-    await tx
-      .updateTable("agent_sessions")
-      .set({ revoked_at: sql<Date>`now()` })
-      .where("agent_id", "=", agentId)
-      .where("revoked_at", "is", null)
-      .where("started_at", ">", sql<Date>`now() - make_interval(secs => ${TOKEN_SECONDS})`)
-      .execute();
     await this.audit.appendAdmin({
       kind: "agent.blocked",
       orgId,
