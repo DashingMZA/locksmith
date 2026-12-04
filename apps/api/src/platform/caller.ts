@@ -37,7 +37,7 @@ export function printable(raw: string | undefined, max: number): string | null {
 }
 
 /** An IP address in canonical form (IPv4-mapped IPv6 as IPv4), or null. */
-export function ipOf(raw: string | undefined): string | null {
+function ipOf(raw: string | undefined): string | null {
   if (!raw) return null;
   let v = raw.trim();
   if (v.startsWith("::ffff:") && isIP(v.slice(7)) === 4) v = v.slice(7);
@@ -45,7 +45,7 @@ export function ipOf(raw: string | undefined): string | null {
 }
 
 /** Whether `ip` is a proxy of ours: loopback, private, link-local or unique-local. */
-export function isLocal(ip: string): boolean {
+function isLocal(ip: string): boolean {
   if (isIP(ip) === 4) {
     const [a, b] = ip.split(".").map(Number) as [number, number];
     return (

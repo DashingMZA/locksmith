@@ -11,7 +11,7 @@ export interface ClientProduct {
 }
 
 /** The logos the kit carries (design-system/ui/src/agent-logo). */
-export type AgentLogoId =
+type AgentLogoId =
   | "claude"
   | "cursor"
   | "openai"
