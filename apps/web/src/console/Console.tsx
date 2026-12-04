@@ -22,8 +22,8 @@ import { PasswordField } from "@locksmith-hq/ui/password-field";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
-import { Bell, Search, Trash2 } from "lucide-react";
-import { Chip } from "@locksmith-hq/ui/chip";
+import { Bell, KeyRound, Search, Trash2 } from "lucide-react";
+import { cn } from "cn";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
 import { toast } from "sonner";
 import { Toaster } from "@locksmith-hq/ui/sonner";
@@ -2867,32 +2867,42 @@ function AgentProfileFacts({ p }: { p: AgentProfile }) {
   );
 }
 
-/** How many grants the side panel lists before it asks for a search. */
-const GRANTS_SHOWN = 12;
+type AccessFilter = "all" | "soon" | "none";
+const ACCESS_FILTERS: [AccessFilter, string][] = [
+  ["all", "All"],
+  ["soon", "Expiring soon"],
+  ["none", "No expiry"],
+];
 
 /**
- * What an agent can use, in its side panel: a summary, then the grants grouped by project and environment as chips.
- * A long list is searched rather than scrolled, and the Grants page (filtered to this agent) holds the full table.
+ * What an agent can use, in its side panel: search, a quick filter by expiry, and the secrets grouped by project and
+ * environment under sticky headers, in a list that scrolls on its own. Each row says when access ends and when the
+ * secret was last used; its menu revokes access (after a confirmation) or opens the Grants page filtered to the agent.
  */
 function AgentGrants({ db, agent }: { db: Db; agent: string }) {
   const [q, setQ] = useState("");
-  const [all, setAll] = useState(false);
+  const [filter, setFilter] = useState<AccessFilter>("all");
   const [revoking, setRevoking] = useState<Secret | null>(null);
   const expiresOf = (s: Secret) => s.grants.find((g) => g.agent === agent)?.expires ?? null;
-  const gs = db.secrets.filter((s) => s.grants.some((g) => g.agent === agent));
-  const projects = new Set(gs.map((s) => s.project)).size;
-  const soon = gs.filter((s) => {
+  const soon = (s: Secret) => {
     const e = expiresOf(s);
     return e !== null && e - NOW < 86400;
-  }).length;
+  };
+  const gs = db.secrets.filter((s) => s.grants.some((g) => g.agent === agent));
+  const count: Record<AccessFilter, number> = {
+    all: gs.length,
+    soon: gs.filter(soon).length,
+    none: gs.filter((s) => expiresOf(s) === null).length,
+  };
   const needle = q.trim().toLowerCase();
-  const found = needle ? gs.filter((s) => `${s.name} ${s.project} ${s.env}`.toLowerCase().includes(needle)) : gs;
-  const shown = all || needle ? found : found.slice(0, GRANTS_SHOWN);
+  const found = gs
+    .filter((s) => (filter === "soon" ? soon(s) : filter === "none" ? expiresOf(s) === null : true))
+    .filter((s) => !needle || `${s.name} ${s.project} ${s.env}`.toLowerCase().includes(needle))
+    .sort((x, y) => `${x.project}/${x.env}/${x.name}`.localeCompare(`${y.project}/${y.env}/${y.name}`));
   const groups = new Map<string, Secret[]>();
-  for (const s of [...shown].sort((x, y) =>
-    `${x.project}/${x.env}/${x.name}`.localeCompare(`${y.project}/${y.env}/${y.name}`),
-  ))
-    groups.set(`${s.project} / ${s.env}`, [...(groups.get(`${s.project} / ${s.env}`) ?? []), s]);
+  for (const s of found)
+    groups.set(`${s.project}\u0000${s.env}`, [...(groups.get(`${s.project}\u0000${s.env}`) ?? []), s]);
+  const grantsHref = `#/access/grants/${encodeURIComponent(agent)}`;
   const revoke = (s: Secret) =>
     write(
       (r) => r.revoke(s.id, agent),
@@ -2900,66 +2910,124 @@ function AgentGrants({ db, agent }: { db: Db; agent: string }) {
         db.setSecrets((ss) =>
           ss.map((x) => (x.id === s.id ? { ...x, grants: x.grants.filter((g) => g.agent !== agent) } : x)),
         );
-        db.say(`Revoked ${agent} from ${s.name} in ${s.project}/${s.env}`);
+        db.say(`${agent} can no longer use ${s.name} in ${s.project}/${s.env}`);
       },
       warn,
     );
   return (
-    <div className="grid gap-3 border-t border-border p-4 text-[13px]">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="m-0 text-[13px] font-semibold">Can use</h3>
-        <a href={`#/access/grants/${encodeURIComponent(agent)}`} className="small">
-          Manage in Grants
-        </a>
-      </div>
+    <section aria-labelledby="agent-access" className="grid gap-3 border-t border-border p-4 text-[13px]">
+      <header className="flex items-center justify-between gap-3">
+        <div className="grid gap-0.5">
+          <h3 id="agent-access" className="m-0 flex items-center gap-2 text-[14px] font-semibold">
+            Can use
+            <Badge variant="secondary">{gs.length}</Badge>
+          </h3>
+          <p className="m-0 text-muted-foreground">
+            {gs.length === 0
+              ? "No secrets yet."
+              : `Through the gateway, across ${plural(new Set(gs.map((s) => s.project)).size, "project")}. It never sees a value.`}
+          </p>
+        </div>
+        <Button asChild variant="outline" size="sm">
+          <a href={grantsHref}>Manage</a>
+        </Button>
+      </header>
       {gs.length === 0 ? (
-        <p className="m-0 text-muted-foreground">Nothing yet. Open a secret in Secrets and grant this agent access.</p>
+        <EmptyState kind="first-use" title="This agent can't use any secret yet">
+          Open a secret in Secrets, or go to <a href={grantsHref}>Grants</a>, and give this agent access.
+        </EmptyState>
       ) : (
         <>
-          <p className="m-0 text-muted-foreground">
-            {plural(gs.length, "secret")} in {plural(projects, "project")}
-            {soon > 0 && <span className="text-(--warning-text)"> · {soon} expire within a day</span>}
-          </p>
-          {gs.length > GRANTS_SHOWN && (
-            <InputGroup className="h-8">
+          <div className="grid gap-2">
+            <InputGroup>
               <InputGroupAddon>
                 <Search />
               </InputGroupAddon>
               <InputGroupInput
+                type="search"
                 aria-label="Search this agent's secrets"
-                placeholder="Secret, project or environment"
+                placeholder="Search secrets, projects or environments"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />
             </InputGroup>
-          )}
-          {found.length === 0 && <p className="m-0 text-muted-foreground">No secret matches.</p>}
-          {[...groups].map(([where, ss]) => (
-            <section key={where} className="grid gap-1.5" aria-label={where}>
-              <h4 className="m-0 text-[12px] font-medium text-muted-foreground">
-                {where} <span className="opacity-70">· {ss.length}</span>
-              </h4>
-              <div className="flex flex-wrap gap-1.5">
-                {ss.map((s) => {
-                  const e = expiresOf(s);
-                  return (
-                    <Chip
-                      key={s.id}
-                      className={e !== null && e - NOW < 86400 ? "mono text-(--warning-text)" : "mono"}
-                      title={`${s.name}: ${until(e)}`}
-                      onRemove={() => setRevoking(s)}
-                    >
-                      {s.name}
-                    </Chip>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-          {!needle && found.length > GRANTS_SHOWN && (
-            <Button variant="ghost" size="sm" type="button" className="justify-self-start" onClick={() => setAll(!all)}>
-              {all ? "Show fewer" : `Show all ${found.length}`}
-            </Button>
+            <ToggleGroup type="single" value={filter} aria-label="Filter by expiry" className="justify-self-start">
+              {ACCESS_FILTERS.map(([k, label]) => (
+                <ToggleGroupItem key={k} size="sm" value={k} onClick={() => setFilter(k)} disabled={count[k] === 0}>
+                  {label}
+                  <span className="n">{count[k]}</span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
+          {found.length === 0 ? (
+            <p className="m-0 rounded-[10px] border border-dashed border-border p-4 text-center text-muted-foreground">
+              Nothing matches{needle ? ` "${q.trim()}"` : ""}.{" "}
+              <Button
+                variant="link"
+                size="sm"
+                type="button"
+                className="h-auto p-0"
+                onClick={() => {
+                  setQ("");
+                  setFilter("all");
+                }}
+              >
+                Clear search
+              </Button>
+            </p>
+          ) : (
+            <div className="max-h-[360px] overflow-y-auto rounded-[12px] border border-border bg-card">
+              {[...groups].map(([key, ss]) => {
+                const [project, env] = key.split("\u0000");
+                return (
+                  <div key={key} role="group" aria-label={`${project} / ${env}`}>
+                    <div className="sticky top-0 z-[1] flex items-center justify-between border-b border-border bg-muted px-3 py-1.5 text-[12px] font-medium text-muted-foreground">
+                      <span>
+                        <span className="text-foreground">{project}</span> / {env}
+                      </span>
+                      <span>{ss.length}</span>
+                    </div>
+                    <ul className="m-0 list-none p-0">
+                      {ss.map((s) => {
+                        const e = expiresOf(s);
+                        return (
+                          <li
+                            key={s.id}
+                            className="flex items-center gap-3 border-b border-border px-3 py-2 last:border-b-0 hover:bg-accent/50"
+                          >
+                            <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                            <span className="grid min-w-0 flex-1 gap-0.5">
+                              <span className="mono truncate text-[13px]" title={s.name}>
+                                {s.name}
+                              </span>
+                              <span className="small text-muted-foreground">
+                                {s.lastUsed === null ? "Not used yet" : `Used ${ago(s.lastUsed)}`}
+                              </span>
+                            </span>
+                            <span
+                              className={cn(
+                                "small shrink-0 whitespace-nowrap",
+                                soon(s) ? "text-(--warning-text)" : "text-muted-foreground",
+                              )}
+                            >
+                              {until(e)}
+                            </span>
+                            <RowActions
+                              name={s.name}
+                              actions={[
+                                { label: "Open in Grants", run: () => (location.hash = grantsHref) },
+                                { label: "Revoke access", run: () => setRevoking(s), danger: true },
+                              ]}
+                            />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </>
       )}
@@ -2968,14 +3036,14 @@ function AgentGrants({ db, agent }: { db: Db; agent: string }) {
         open={revoking !== null}
         onClose={() => setRevoking(null)}
         onConfirm={() => (revoking ? revoke(revoking) : undefined)}
-        title={revoking ? `Revoke ${agent} from ${revoking.name}?` : ""}
-        confirmLabel="Revoke"
+        title={revoking ? `Stop ${agent} from using ${revoking.name}?` : ""}
+        confirmLabel="Revoke access"
       >
         {revoking
-          ? `${agent} is refused from its next call to ${revoking.name} in ${revoking.project}/${revoking.env}.`
+          ? `${agent} is refused from its next call that needs ${revoking.name} in ${revoking.project}/${revoking.env}. The secret itself is not changed.`
           : ""}
       </ConfirmDialog>
-    </div>
+    </section>
   );
 }
 
