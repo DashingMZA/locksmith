@@ -11,16 +11,7 @@ export interface ClientProduct {
 }
 
 /** The logos the kit carries (design-system/ui/src/agent-logo). */
-type AgentLogoId =
-  | "claude"
-  | "cursor"
-  | "openai"
-  | "gemini"
-  | "copilot"
-  | "windsurf"
-  | "cline"
-  | "opencode"
-  | "kiro";
+type AgentLogoId = "claude" | "cursor" | "openai" | "gemini" | "copilot" | "windsurf" | "cline" | "opencode" | "kiro";
 
 /** Matched against the client's name and product, in order; the first match names the logo. */
 const LOGOS: [RegExp, AgentLogoId][] = [
