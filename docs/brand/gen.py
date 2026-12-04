@@ -55,6 +55,15 @@ def icon(theme):
     body = body.replace('<path class="bolts"', f'<path class="bolts" stroke="{acc}"', 1)
     return svg(body)
 
+def favicon(bolts_light="#0e6e70", bolts_dark="#6cc3bd"):
+    """Browser tab icon: the mark alone on a transparent background, cropped to its bolts so it fills the tab. Ink and
+    bolt colours follow the browser's light or dark scheme. Home-screen icons keep the tile (app-icon-*.svg)."""
+    css = (f".i{{color:#1c1b19}}.b{{stroke:{bolts_light}}}"
+           f"@media (prefers-color-scheme:dark){{.i{{color:#f1eee8}}.b{{stroke:{bolts_dark}}}}}")
+    body = f'<style>{css}</style><g class="i">{mark("locked")}</g>'
+    body = body.replace('<path class="bolts"', '<path class="bolts b"', 1)
+    return svg(body).replace('viewBox="0 0 120 120"', 'viewBox="6 6 108 108"', 1)
+
 out = sys.argv[1] if len(sys.argv) > 1 else "."
 os.makedirs(out, exist_ok=True)
 files = {
@@ -62,6 +71,7 @@ files = {
     "locksmith-mark-unlocked.svg": svg(mark("unlocked")),
     "app-icon-dark.svg": icon("dark"),
     "app-icon-light.svg": icon("light"),
+    "favicon.svg": favicon(),
     "tray-locked.svg": svg(mark("locked", small=True), 18).replace("currentColor", "#000"),
     "tray-unlocked.svg": svg(mark("unlocked", small=True), 18).replace("currentColor", "#000"),
 }
