@@ -239,6 +239,59 @@ async fn mcp_relay_without_a_version_uses_the_current_one_from_the_grant() {
 }
 
 #[tokio::test]
+async fn mcp_relay_takes_headers_as_an_object_too() {
+    let h = harness(Setup::default()).await;
+    Mock::given(method("GET"))
+        .and(path("/obj"))
+        .and(has_header("x-trace", "abc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("fine"))
+        .mount(&h.upstream)
+        .await;
+    let sid = session(&h).await;
+    let msg = call_tool(
+        &h,
+        &sid,
+        "relay_http_request",
+        json!({"secret_id": SECRET, "method": "GET", "url": format!("{}/obj", h.origin()),
+               "headers": {"X-Trace": "abc"}}),
+    )
+    .await;
+    assert_ne!(msg["result"]["isError"], true, "{msg}");
+    assert_eq!(structured(&msg)["status"], 200, "{msg}");
+}
+
+#[tokio::test]
+async fn mcp_relay_says_which_check_a_malformed_request_failed() {
+    let h = harness(Setup::default()).await;
+    // A grant whose control plane reports no current version: the agent must name one.
+    let mut g = grant(SECRET, "UPSTREAM_KEY", None);
+    g.current_version = None;
+    h.grants.set(AGENT, vec![g]);
+    let sid = session(&h).await;
+    for (args, reason) in [
+        (
+            json!({"secret_id": SECRET, "method": "GET", "url": h.origin()}),
+            "version_required",
+        ),
+        (
+            json!({"secret_id": SECRET, "version": 1, "method": "GET", "url": "ftp://x"}),
+            "invalid_url",
+        ),
+        (
+            json!({"secret_id": SECRET, "version": 1, "method": "GET", "url": h.origin(), "extra": 1}),
+            "invalid_arguments",
+        ),
+    ] {
+        let msg = call_tool(&h, &sid, "relay_http_request", args).await;
+        assert_eq!(msg["result"]["isError"], true, "{msg}");
+        let err = &structured(&msg)["error"];
+        assert_eq!(err["code"], "bad_request", "{msg}");
+        assert_eq!(err["reason"], reason, "{msg}");
+    }
+    assert_eq!(h.kms_calls().await, 0);
+}
+
+#[tokio::test]
 async fn mcp_relay_without_a_grant_is_a_typed_refusal_and_unwraps_nothing() {
     let h = harness(Setup::default()).await;
     h.grants.set(AGENT, Vec::new());

@@ -167,6 +167,9 @@ pub struct ActiveGrant {
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(value_type = Option<String>, format = DateTime)]
     pub expires_at: Option<OffsetDateTime>,
+    /// The secret's newest version, so an agent can relay without naming one; `null` when the
+    /// secret has no version yet.
+    pub current_version: Option<i32>,
 }
 
 /// An agent's unexpired grants at the time of the request.
@@ -210,7 +213,9 @@ pub async fn agent_grants(
                 let rows = sql::query(concat!(
                     "SELECT ",
                     grant_cols!(),
-                    " FROM agent_grants g JOIN secrets s ON s.org_id = g.org_id AND s.id = g.secret_id \
+                    ", (SELECT max(v.version) FROM secret_versions v WHERE v.org_id = g.org_id AND v.secret_id = g.secret_id) \
+                     AS current_version \
+                     FROM agent_grants g JOIN secrets s ON s.org_id = g.org_id AND s.id = g.secret_id \
                      WHERE g.agent_id = $1 AND (g.expires_at IS NULL OR g.expires_at > now()) \
                      ORDER BY g.id"
                 ))
@@ -225,6 +230,7 @@ pub async fn agent_grants(
                         mode: GrantMode::parse(r.try_get::<&str, _>("mode")?)?,
                         scope: scope_from_row(r)?,
                         expires_at: optional_utc(r, "expires_at")?,
+                        current_version: r.try_get("current_version")?,
                     })
                 })
             })

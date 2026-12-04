@@ -287,10 +287,26 @@ pub struct RelayRequest {
     pub version: u32,
     pub method: String,
     pub url: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "header_pairs")]
     pub headers: Vec<(String, String)>,
     pub body: Option<String>,
     pub body_base64: Option<String>,
+}
+
+/// Header pairs as `[[name, value], ...]`, or, as many clients write them, `{name: value}`.
+fn header_pairs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<(String, String)>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Headers {
+        Pairs(Vec<(String, String)>),
+        Map(std::collections::BTreeMap<String, String>),
+        Null(()),
+    }
+    Ok(match Headers::deserialize(d)? {
+        Headers::Pairs(p) => p,
+        Headers::Map(m) => m.into_iter().collect(),
+        Headers::Null(()) => Vec::new(),
+    })
 }
 
 /// The redacted upstream response. `body` when the redacted body is UTF-8, else `body_base64`.
@@ -308,6 +324,9 @@ pub struct RelayResponse {
 #[derive(Serialize)]
 struct ErrorBody {
     error: &'static str,
+    /// For `bad_request`: which check failed, a fixed slug (never a value from the request).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
     request_id: String,
 }
 
@@ -322,10 +341,20 @@ pub(crate) fn auth_refused(e: crate::auth::AuthError, request_id: &str) -> Respo
 }
 
 pub(crate) fn error(status: StatusCode, slug: &'static str, request_id: &str) -> Response {
+    error_with(status, slug, None, request_id)
+}
+
+fn error_with(
+    status: StatusCode,
+    slug: &'static str,
+    reason: Option<&'static str>,
+    request_id: &str,
+) -> Response {
     let mut r = (
         status,
         Json(ErrorBody {
             error: slug,
+            reason,
             request_id: request_id.to_owned(),
         }),
     )
@@ -346,39 +375,45 @@ struct Parsed {
     body: Vec<u8>,
 }
 
-fn parse(body: &[u8], max_body: usize) -> Option<Parsed> {
-    let req: RelayRequest = serde_json::from_slice(body).ok()?;
+/// The request, or the fixed slug of the check it failed (`bad_request`'s `reason`).
+fn parse(body: &[u8], max_body: usize) -> Result<Parsed, &'static str> {
+    let value: serde_json::Value = serde_json::from_slice(body).map_err(|_| "invalid_json")?;
+    if value.get("version").is_none_or(serde_json::Value::is_null) {
+        return Err("version_required");
+    }
+    let req: RelayRequest = serde_json::from_value(value).map_err(|_| "invalid_arguments")?;
     if req.version == 0 {
-        return None;
+        return Err("invalid_version");
     }
-    let method = reqwest::Method::from_bytes(req.method.as_bytes()).ok()?;
+    let method =
+        reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|_| "invalid_method")?;
     if method == reqwest::Method::CONNECT {
-        return None;
+        return Err("invalid_method");
     }
-    let mut url = Url::parse(&req.url).ok()?;
+    let mut url = Url::parse(&req.url).map_err(|_| "invalid_url")?;
     if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
-        return None;
+        return Err("invalid_url");
     }
     url.set_fragment(None);
     let mut headers = reqwest::header::HeaderMap::new();
     for (name, value) in &req.headers {
-        let name = HeaderName::from_bytes(name.as_bytes()).ok()?;
-        let value = HeaderValue::from_str(value).ok()?;
+        let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| "invalid_header")?;
+        let value = HeaderValue::from_str(value).map_err(|_| "invalid_header")?;
         if DROPPED_REQUEST_HEADERS.contains(&name.as_str()) {
             continue;
         }
         headers.append(name, value);
     }
     let body = match (req.body, req.body_base64) {
-        (Some(_), Some(_)) => return None,
+        (Some(_), Some(_)) => return Err("body_and_body_base64"),
         (Some(t), None) => t.into_bytes(),
-        (None, Some(b)) => B64.decode(b).ok()?,
+        (None, Some(b)) => B64.decode(b).map_err(|_| "invalid_body_base64")?,
         (None, None) => Vec::new(),
     };
     if body.len() > max_body {
-        return None;
+        return Err("body_too_large");
     }
-    Some(Parsed {
+    Ok(Parsed {
         secret_id: req.secret_id,
         version: req.version,
         method,
@@ -569,6 +604,54 @@ pub(crate) async fn handle_as(
     handle_scoped(relay, agent, None, request_id, body).await
 }
 
+/// A request without `version` relays the secret's newest one, read from the agent's own grant
+/// (the cached set first, then fresh, so a version saved since is found). A secret the agent
+/// holds no grant for is left as it is and refused by the relay's own check.
+async fn with_newest_version(
+    relay: &Relay,
+    agent: &crate::auth::AgentIdentity,
+    body: Bytes,
+) -> Bytes {
+    let Ok(serde_json::Value::Object(mut args)) =
+        serde_json::from_slice::<serde_json::Value>(&body)
+    else {
+        return body;
+    };
+    if !args.get("version").is_none_or(serde_json::Value::is_null) {
+        return body;
+    }
+    let Some(id) = args
+        .get("secret_id")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+    else {
+        return body;
+    };
+    let newest = |grants: Vec<crate::grants::Grant>| {
+        grants
+            .iter()
+            .find(|g| g.secret_id == id)
+            .and_then(|g| g.current_version)
+    };
+    let mut v = relay
+        .grants
+        .grants(agent.agent_id)
+        .await
+        .ok()
+        .and_then(newest);
+    if v.is_none() {
+        v = relay
+            .grants
+            .grants_uncached(agent.agent_id)
+            .await
+            .ok()
+            .and_then(newest);
+    }
+    let Some(v) = v else { return body };
+    args.insert("version".to_owned(), serde_json::json!(v));
+    serde_json::to_vec(&serde_json::Value::Object(args)).map_or(body, Bytes::from)
+}
+
 /// A short-lived credential's restriction: the one secret it may relay.
 #[derive(Clone, Copy)]
 struct Only {
@@ -583,8 +666,18 @@ async fn handle_scoped(
     request_id: String,
     body: Bytes,
 ) -> Response {
-    let Some(req) = parse(&body, relay.options.max_request_body) else {
-        return error(StatusCode::BAD_REQUEST, "bad_request", &request_id);
+    let body = with_newest_version(&relay, &agent, body).await;
+    let req = match parse(&body, relay.options.max_request_body) {
+        Ok(req) => req,
+        Err(reason) => {
+            tracing::info!(request_id = %request_id, reason, "relay request refused as malformed");
+            return error_with(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                Some(reason),
+                &request_id,
+            );
+        }
     };
 
     let host = span_host(&req.url);

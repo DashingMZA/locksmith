@@ -59,6 +59,20 @@ fn tool_error(code: &str, status: u16) -> CallToolResult {
     CallToolResult::structured_error(json!({"error": {"code": code, "status": status}}))
 }
 
+/// A refusal with the fixed slug of the check it failed, so the agent can fix its arguments.
+fn tool_error_reason(code: &str, reason: &str, status: u16) -> CallToolResult {
+    CallToolResult::structured_error(
+        json!({"error": {"code": code, "reason": reason, "status": status}}),
+    )
+}
+
+/// A fixed slug: 1 to 64 of `a-z` and `_`.
+fn slug(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str).filter(|s| {
+        !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+    })
+}
+
 /// The tool error for a call refused before it ran (an unreadable switch).
 pub(crate) fn unavailable_result(code: &str) -> CallToolResult {
     tool_error(code, 503)
@@ -125,22 +139,7 @@ async fn relay_http_request(
     args: Option<JsonObject>,
 ) -> Result<CallToolResult, McpError> {
     // The tool arguments are the relay's own request shape (`deny_unknown_fields` there too).
-    let mut args = args.unwrap_or_default();
-    // No `version`: the secret's newest one, from the agent's own grant (c1-connect-agent). A
-    // secret the agent holds no grant for is left as it is and refused by the relay's own check.
-    if !args.contains_key("version")
-        && let Some(id) = args
-            .get("secret_id")
-            .and_then(Value::as_str)
-            .and_then(|s| Uuid::parse_str(s).ok())
-        && let Ok(grants) = relay.grants().grants(agent.agent_id).await
-        && let Some(v) = grants
-            .iter()
-            .find(|g| g.secret_id == id)
-            .and_then(|g| g.current_version)
-    {
-        args.insert("version".to_owned(), json!(v));
-    }
+    let args = args.unwrap_or_default();
     let body = serde_json::to_vec(&Value::Object(args))
         .map_err(|_| McpError::invalid_params("invalid arguments", None))?;
     let limit = relay.options().max_response_body.saturating_mul(2) + 64 * 1024;
@@ -161,12 +160,11 @@ async fn relay_http_request(
         return Ok(CallToolResult::structured(parsed));
     }
     // A refusal carries a fixed slug and a request id, never upstream text.
-    let code = parsed
-        .get("error")
-        .and_then(Value::as_str)
-        .filter(|s| s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
-        .unwrap_or("relay_failed");
-    Ok(tool_error(code, status.as_u16()))
+    let code = slug(parsed.get("error")).unwrap_or("relay_failed");
+    Ok(match slug(parsed.get("reason")) {
+        Some(reason) => tool_error_reason(code, reason, status.as_u16()),
+        None => tool_error(code, status.as_u16()),
+    })
 }
 
 #[derive(Deserialize)]
