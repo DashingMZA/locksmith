@@ -32,6 +32,7 @@
     "@aws-sdk/client-sqs": "3.1184.0",
     "@locksmith/core-client": "*",
     "@locksmith/emails": "*",
+    "@locksmith/service-catalog": "*",
     "@nestjs/common": "^12.6.0",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.6.0",

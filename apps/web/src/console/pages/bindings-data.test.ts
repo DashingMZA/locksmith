@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Binding, blankFields, fieldsOf, problem, specOf, targetOf, usageOf } from "./bindings-data";
+import { type Binding, blankFields, fieldsOf, problem, sourceLabel, specOf, targetOf, usageOf } from "./bindings-data";
 
 const S = "0190a3b4-1111-7222-8333-444455556666";
 
@@ -78,5 +78,14 @@ describe("binding form", () => {
     };
     expect(targetOf(b)).toBe("https://a.example");
     expect(usageOf(b)).toBe("Authorization: Bearer {secret}");
+  });
+});
+
+describe("binding source", () => {
+  it("names who set a binding, a person by default", () => {
+    expect(sourceLabel("catalog")).toBe("Known service");
+    expect(sourceLabel("first_use")).toBe("First use");
+    expect(sourceLabel("manual")).toBe("Manual");
+    expect(sourceLabel(undefined)).toBe("Manual");
   });
 });

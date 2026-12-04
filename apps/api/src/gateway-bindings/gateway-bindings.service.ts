@@ -1,4 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
+import type { Service } from "@locksmith/service-catalog";
 import { sql } from "kysely";
 import { AUDIT_SINK, type AdminAuditEvent, type AuditSink, DEV_AUTH_ACTOR } from "../audit/audit-sink.js";
 import { ProblemException } from "../platform/problem.js";
@@ -210,6 +211,48 @@ export class GatewayBindingsService {
       });
     }
     return pinned;
+  }
+
+  /**
+   * A known service's relay binding for `secretId` (GW-2), called when a version of it is saved with a detected
+   * service. A secret with no binding gets one (`source = catalog`); a catalog binding for another service is
+   * replaced; a binding a person or a first use set is kept. Runs in the request's tenant transaction, so it commits
+   * with the version. The secret writer needs no binding rights: the origin, header and template come from the
+   * catalog, never from the request.
+   */
+  async bindCatalog(secretId: string, service: Service): Promise<void> {
+    const { orgId, tx, actor, me } = this.ctx();
+    const spec = { secret_id: secretId, origin: service.origin, header: service.header, template: service.template };
+    const rows = await tx
+      .selectFrom("gateway_binding_defs")
+      .select(["id", "kind", "source", "spec"])
+      .where(sql<string>`spec ->> 'secret_id'`, "=", secretId)
+      .execute();
+    if (rows.length === 0) {
+      const made = await tx
+        .insertInto("gateway_binding_defs")
+        .values({
+          org_id: orgId,
+          kind: "http",
+          name: `${service.id}-${secretId.slice(0, 6)}`,
+          spec: JSON.stringify(spec),
+          source: "catalog",
+          created_by: me ?? null,
+        })
+        .onConflict((oc) => oc.doNothing())
+        .returning(["id"])
+        .executeTakeFirst();
+      if (made) await this.record("binding.created", orgId, actor, made.id, "http", secretId);
+      return;
+    }
+    const mine = rows.find((r) => r.kind === "http" && r.source === "catalog");
+    if (!mine || JSON.stringify(mine.spec) === JSON.stringify(spec)) return;
+    await tx
+      .updateTable("gateway_binding_defs")
+      .set({ spec: JSON.stringify(spec), updated_at: sql<Date>`now()` })
+      .where("id", "=", mine.id)
+      .execute();
+    await this.record("binding.updated", orgId, actor, mine.id, "http", secretId);
   }
 
   private async record(
