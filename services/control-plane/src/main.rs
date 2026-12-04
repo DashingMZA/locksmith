@@ -60,21 +60,38 @@ async fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
-    let Ok(owner_options) = db::connect_options(&config.database_owner_url) else {
-        tracing::error!(
-            "environment variable {} has an invalid value",
-            config::ENV_DATABASE_OWNER_URL
-        );
-        return ExitCode::FAILURE;
+    // The owner role's URL, only when this process migrates at start (the default).
+    let owner_options = match config.database_owner_url.as_ref().map(db::connect_options) {
+        None => None,
+        Some(Ok(o)) => Some(o),
+        Some(Err(_)) => {
+            tracing::error!(
+                "environment variable {} has an invalid value",
+                config::ENV_DATABASE_OWNER_URL
+            );
+            return ExitCode::FAILURE;
+        }
     };
 
     // Requests use only the app-role pool. Migrations run through a separate owner pool in the
     // background (retrying until Postgres is up), which is closed once they are applied;
     // /readyz stays 503 until then and whenever Postgres stops answering.
+    // With LOCKSMITH_MIGRATE_ON_START=0 nothing here migrates or takes the migration lock: the
+    // deployment ran `locksmith-migrate` before starting this version.
     let database = Database::connect_lazy(app_options, PoolSettings::default());
     let readiness = Arc::new(DbReadiness::new());
     let probe = database.spawn_readiness_probe(readiness.clone(), PROBE_INTERVAL);
-    let migrations = tokio::spawn(migrate::run_until_done(owner_options, readiness.clone()));
+    let migrations = match owner_options {
+        Some(owner) => Some(tokio::spawn(migrate::run_until_done(owner, readiness.clone()))),
+        None => {
+            readiness.set_migrated();
+            tracing::info!(
+                "{}=0: no migrations at start; the deployment applies them",
+                config::ENV_MIGRATE_ON_START
+            );
+            None
+        }
+    };
 
     let mut state = AppState::new(config.dev_auth, readiness.clone(), database.clone());
     let wrapper = match (&config.kms, &config.aws_kms) {
@@ -240,7 +257,9 @@ async fn main() -> ExitCode {
         let _ = tokio::signal::ctrl_c().await;
     })
     .await;
-    migrations.abort();
+    if let Some(m) = migrations {
+        m.abort();
+    }
     probe.abort();
     if let Some(job) = checkpoints {
         job.abort();

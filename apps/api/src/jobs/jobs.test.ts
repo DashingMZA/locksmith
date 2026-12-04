@@ -1,3 +1,4 @@
+import pg from "pg";
 import { GenericContainer, Wait, type StartedTestContainer } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HEARTBEAT_CRON, HEARTBEAT_QUEUE, JobsService, createBoss } from "./jobs.service.js";
@@ -31,6 +32,23 @@ describe("jobs (pg-boss on Postgres)", () => {
     await boss.stop({ graceful: true });
     const hb = schedules.find((s) => s.name === HEARTBEAT_QUEUE);
     expect(hb?.cron).toBe(HEARTBEAT_CRON);
+  });
+
+  it("does no migration work at start when migrate is off", async () => {
+    // The schema is already installed (beforeAll): a boss with migrate off starts on it.
+    const ready = createBoss(url, { migrate: false });
+    await ready.start();
+    await ready.stop({ graceful: true });
+
+    // On a database nothing migrated, start refuses instead of creating the schema.
+    const admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    await admin.query("CREATE DATABASE unmigrated");
+    await admin.end();
+    const fresh = createBoss(url.replace(/\/postgres$/, "/unmigrated"), { migrate: false });
+    fresh.on("error", () => {});
+    await expect(fresh.start()).rejects.toThrow(/not installed/);
+    await fresh.stop({ graceful: false }).catch(() => {});
   });
 
   it("processes an enqueued heartbeat job", async () => {

@@ -15,8 +15,15 @@
 //
 // Every database connection uses TLS with the RDS CA bundle shipped in the image (sslmode=verify-full).
 //
-// Before the servers start, the database roles get their real passwords (as SCRAM verifiers, so no plaintext
-// password reaches the server's logs), so migration 0001 never creates them with the local dev-only passwords.
+// The same image runs in one of two modes (CONSOLE_MODE):
+//   serve    (default) the servers above. They start with LOCKSMITH_MIGRATE_ON_START=0: nothing at start migrates,
+//            takes a migration lock or changes a role, so a cold start that wakes a paused Aurora only reads.
+//            This mode never reads or holds the master password.
+//   migrate  a separate function the deploy invokes once before it moves the serving function to a new image. Each
+//            invocation (the Lambda Web Adapter posts it to /events) sets the database roles' real passwords (as
+//            SCRAM verifiers, so no plaintext password reaches the server's logs, and migration 0001 never creates
+//            them with the local dev-only passwords), applies the control plane's migrations (locksmith-migrate)
+//            and pg-boss's (its own CLI), and answers {"ok":true} or {"ok":false,"step":...}.
 
 import { spawn } from "node:child_process";
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
@@ -265,7 +272,8 @@ export function childEnvs(p, env = process.env) {
       ...kms("LOCKSMITH_AWS_KMS_KEY_ARN"),
       LOCKSMITH_BIND: `127.0.0.1:${ports.rust}`,
       DATABASE_URL: appUrl,
-      DATABASE_OWNER_URL: dbUrl(masterUser(env), p["db-master-password"], env),
+      // The deploy migrates (migrate mode); this server neither migrates nor gets an owner URL.
+      LOCKSMITH_MIGRATE_ON_START: "0",
       LOCKSMITH_AGENT_SIGNING_KEY: p["agent-signing-key"],
       LOCKSMITH_GATEWAY_SERVICE_TOKEN: p["gateway-service-token"],
     },
@@ -276,6 +284,8 @@ export function childEnvs(p, env = process.env) {
       PORT: String(ports.nest),
       DATABASE_URL: appUrl,
       JOBS_DATABASE_URL: dbUrl("locksmith_owner", p["db-owner-password"], env),
+      // pg-boss only checks its schema version at start; the deploy migrated it.
+      LOCKSMITH_MIGRATE_ON_START: "0",
       LOCKSMITH_CORE_URL: `http://127.0.0.1:${ports.core}`,
       LOCKSMITH_CORE_SERVICE_TOKEN: p["core-service-token"],
       LOCKSMITH_GATEWAY_SERVICE_TOKEN: p["gateway-service-token"],
@@ -303,8 +313,66 @@ export function childEnvs(p, env = process.env) {
   };
 }
 
+/** Parameters the serving mode needs. It never reads the master password. */
+/** Parameters the migrate mode needs. */
+export const REQUIRED_MIGRATE = ["db-master-password", "db-owner-password", "db-app-password"];
+
+/** The environment of each migration step: only the URL it migrates through. */
+export function migrateEnvs(p, env = process.env) {
+  const base = { PATH: env.PATH, HOME: "/tmp", RUST_LOG: env.RUST_LOG ?? "info" };
+  return {
+    // The control plane's migrations run as the master login, which may SET ROLE to the owner (roleStatements).
+    rust: {
+      ...base,
+      SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt",
+      DATABASE_OWNER_URL: dbUrl(masterUser(env), p["db-master-password"], env),
+    },
+    // pg-boss's schema belongs to the owner role, which the API's job queue connects as (JOBS_DATABASE_URL).
+    jobs: {
+      ...base,
+      PGBOSS_DATABASE_URL: dbUrl("locksmith_owner", p["db-owner-password"], env),
+      PGBOSS_SCHEMA: "pgboss",
+    },
+  };
+}
+
+/** Run one command to completion; resolves with its exit code. Its output goes to the function's log. */
+const run = (cmd, args, env, cwd) =>
+  new Promise((resolve) => {
+    const child = spawn(cmd, args, { env, cwd, stdio: ["ignore", "inherit", "inherit"] });
+    child.on("error", () => resolve(-1));
+    child.on("exit", (code) => resolve(code ?? -1));
+  });
+
+/**
+ * One deploy-time migration: roles, then the control plane's schema, then pg-boss's. Stops at the first step that
+ * fails. Returns what the invocation answers; no value or connection detail is in it.
+ */
+export async function migrateOnce(params, { root, prepare = prepareRoles, exec = run, env = process.env } = {}) {
+  const missing = REQUIRED_MIGRATE.filter((k) => !params[k]);
+  if (missing.length) return { ok: false, step: "parameters", error: `missing: ${missing.join(", ")}` };
+  const envs = migrateEnvs(params, env);
+  try {
+    await prepare(
+      dbUrl(masterUser(env), params["db-master-password"], env),
+      params["db-owner-password"],
+      params["db-app-password"],
+    );
+  } catch {
+    return { ok: false, step: "roles", error: "could not prepare the database roles" };
+  }
+  const steps = [
+    ["schema", "/usr/local/bin/locksmith-migrate", [], envs.rust],
+    ["jobs", "node", [`${root}node_modules/pg-boss/dist/cli.js`, "migrate"], envs.jobs],
+  ];
+  for (const [step, cmd, args, stepEnv] of steps) {
+    const code = await exec(cmd, args, stepEnv, root);
+    if (code !== 0) return { ok: false, step, error: `exit code ${code}` };
+  }
+  return { ok: true, steps: ["roles", ...steps.map(([step]) => step)] };
+}
+
 export const REQUIRED = [
-  "db-master-password",
   "db-owner-password",
   "db-app-password",
   "core-service-token",
@@ -338,16 +406,18 @@ async function main() {
   const prefix = process.env.CONSOLE_PARAM_PREFIX;
   if (!prefix) throw new Error("CONSOLE_PARAM_PREFIX is not set");
 
+  const mode = process.env.CONSOLE_MODE ?? "serve";
+  if (mode === "migrate") return serveMigrations(prefix, region, root);
+  if (mode !== "serve") throw new Error("CONSOLE_MODE must be serve or migrate");
+
   const params = await readParameters(prefix, region);
   const missing = REQUIRED.filter((k) => !params[k]);
   if (missing.length) throw new Error(`missing parameters under ${prefix}: ${missing.join(", ")}`);
+  // The serving mode has no use for the master password: drop it before anything else sees the map.
+  delete params["db-master-password"];
   console.log(JSON.stringify({ msg: "parameters read", count: Object.keys(params).length }));
 
-  // Aurora may be paused: this waits for it to resume (about 15 s), once per cold start.
-  const master = dbUrl(masterUser(), params["db-master-password"]);
-  await prepareRoles(master, params["db-owner-password"], params["db-app-password"]);
-  console.log(JSON.stringify({ msg: "database roles ready" }));
-
+  // No database work here: the first request that needs Postgres wakes it, and nothing migrates.
   const envs = childEnvs(params);
   start("core", "/usr/local/bin/locksmith-core", [], envs.core, root);
   start("rust", "/usr/local/bin/locksmith-api", [], envs.rust, root);
@@ -372,6 +442,35 @@ async function main() {
       res.end(JSON.stringify({ title: "upstream unavailable", status: 502 }));
     });
     req.pipe(upstream);
+  });
+  server.listen(ports.router, "127.0.0.1");
+}
+
+/** Migrate mode: answer the adapter's readiness check, and run one migration per invocation (never two at once). */
+function serveMigrations(prefix, region, root) {
+  let busy = false;
+  const server = http.createServer(async (req, res) => {
+    if (req.url === "/_lambda/ready") return res.writeHead(200).end();
+    if (req.method !== "POST") return res.writeHead(405).end();
+    req.resume();
+    const reply = (status, body) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (busy) return reply(409, { ok: false, step: "busy", error: "a migration is already running" });
+    busy = true;
+    try {
+      // Read per invocation, so a rotation (scripts/console-params.sh --rotate) is picked up by the next run.
+      const params = await readParameters(prefix, region);
+      console.log(JSON.stringify({ msg: "migration started" }));
+      const result = await migrateOnce(params, { root });
+      console.log(JSON.stringify({ msg: "migration finished", ...result }));
+      reply(result.ok ? 200 : 500, result);
+    } catch {
+      reply(500, { ok: false, step: "parameters", error: "could not read the parameters" });
+    } finally {
+      busy = false;
+    }
   });
   server.listen(ports.router, "127.0.0.1");
 }
