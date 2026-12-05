@@ -555,6 +555,8 @@ export interface Member {
   joined?: number;
   /** An invite that has not been accepted yet. */
   invited?: boolean;
+  /** Set while an owner or admin blocks every agent of this person; `until` null lasts until unblocked. */
+  agentsBlock?: { until: string | null } | null;
 }
 export const members: Member[] = [
   { name: "Tomer Levy", email: "tomer@acme.example", role: "Owner", team: "Platform", seen: NOW - 2 * m },

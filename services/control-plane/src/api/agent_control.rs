@@ -607,3 +607,167 @@ pub async fn unblock(
         until: None,
     }))
 }
+
+/// The agents a person connected in the bound workspace: every agent whose person (who connected
+/// it, or who approved its first OAuth code) is `$1`. Service agents are not anyone's.
+macro_rules! person_agents {
+    () => {
+        "SELECT a.id FROM agents a \
+         LEFT JOIN agent_profiles p ON p.org_id = a.org_id AND p.agent_id = a.id \
+         WHERE coalesce(p.connected_by, (SELECT o.created_by FROM agent_oauth_codes o \
+           WHERE o.agent_id = a.id ORDER BY o.created_at LIMIT 1)) = $1"
+    };
+}
+
+/// `404` unless `member` belongs to the workspace, `403` unless the caller may manage them: an
+/// owner or admin (or the dev header), and an admin never acts on an owner.
+async fn require_manages_member(
+    c: &mut sql::PgConnection,
+    org: &OrgBinding,
+    member: Uuid,
+) -> Result<(), ApiError> {
+    agent_rights::require_manager(org)?;
+    let theirs: Option<String> =
+        sql::query_scalar("SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2")
+            .bind(org.org_id)
+            .bind(member)
+            .fetch_optional(&mut *c)
+            .await?;
+    let theirs = theirs
+        .as_deref()
+        .and_then(crate::auth::OrgRole::parse)
+        .ok_or_else(ApiError::not_found)?;
+    // The dev header and the owner of a personal workspace have no role here and manage it all.
+    if org.role.is_some() && !super::members::may_manage(org.role, theirs, None) {
+        return Err(ApiError::forbidden());
+    }
+    Ok(())
+}
+
+/// Blocks a person's agents: every agent they connected now, and any they try to connect while the
+/// block lasts. Connecting the client again, from this machine or another, cannot get around it:
+/// the Connect page refuses to make a new agent for them. Their live sessions end within 10
+/// seconds; their agents keep their sign-in and work again when the block ends. The person keeps
+/// their console access. Only owners and admins block, and an admin never blocks an owner.
+/// Blocking again replaces the end of the block. Service agents the person registered are not
+/// theirs and are not blocked (block each one on its own).
+#[utoipa::path(
+    put,
+    path = "/v1/orgs/current/members/{user_id}/agent-block",
+    operation_id = "block_member_agents",
+    tag = "members",
+    summary = "Block a person's agents, now and when they reconnect",
+    params(("user_id" = Uuid, Path, description = "The member's user id")),
+    request_body = NewAgentBlock,
+    responses(
+        (status = 200, description = "OK", body = AgentBlock),
+        WriteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn block_member(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(member): ApiPath<Uuid>,
+    ApiJson(input): ApiJson<NewAgentBlock>,
+) -> Result<Json<AgentBlock>, ApiError> {
+    let end = input.end(OffsetDateTime::now_utc())?;
+    let (at, interval) = match end {
+        BlockEnd::At(at) => (Some(at), None),
+        BlockEnd::In(interval) => (None, Some(interval)),
+        BlockEnd::Never => (None, None),
+    };
+    let until = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                require_manages_member(c, &org, member).await?;
+                let row = sql::query(
+                    "UPDATE memberships SET agents_blocked_until = CASE \
+                       WHEN $3::timestamptz IS NOT NULL THEN $3 \
+                       WHEN $4::text IS NOT NULL THEN now() + $4::interval \
+                       ELSE 'infinity'::timestamptz END, agents_blocked_by = $5 \
+                     WHERE org_id = $1 AND user_id = $2 \
+                     RETURNING CASE WHEN isfinite(agents_blocked_until) \
+                       THEN agents_blocked_until END AS until",
+                )
+                .bind(org.org_id)
+                .bind(member)
+                .bind(at)
+                .bind(interval)
+                .bind(org.user)
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+                let until = row
+                    .try_get::<Option<OffsetDateTime>, _>("until")?
+                    .map(|t| t.to_offset(time::UtcOffset::UTC));
+                sql::query(concat!(
+                    "UPDATE agent_sessions SET revoked_at = now() WHERE agent_id IN (",
+                    person_agents!(),
+                    ") AND revoked_at IS NULL AND started_at > now() - make_interval(secs => $2)"
+                ))
+                .bind(member)
+                .bind(TOKEN_SECONDS as f64)
+                .execute(&mut *c)
+                .await?;
+                let event = audit::member_agents_blocked(org.actor(), org.org_id, member, true);
+                audit::append(c, org.org_id, &event).await?;
+                Ok::<_, ApiError>(until)
+            })
+        })
+        .await?;
+    Ok(Json(AgentBlock {
+        blocked: true,
+        until,
+    }))
+}
+
+/// Ends a block on a person's agents now. A person whose agents are not blocked records nothing.
+/// A block set on one of their agents on its own stays.
+#[utoipa::path(
+    delete,
+    path = "/v1/orgs/current/members/{user_id}/agent-block",
+    operation_id = "unblock_member_agents",
+    tag = "members",
+    summary = "Unblock a person's agents",
+    params(("user_id" = Uuid, Path, description = "The member's user id")),
+    responses(
+        (status = 200, description = "OK", body = AgentBlock),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn unblock_member(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(member): ApiPath<Uuid>,
+) -> Result<Json<AgentBlock>, ApiError> {
+    state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                require_manages_member(c, &org, member).await?;
+                let changed = sql::query(
+                    "UPDATE memberships SET agents_blocked_until = NULL, agents_blocked_by = NULL \
+                     WHERE org_id = $1 AND user_id = $2 AND agents_blocked_until > now()",
+                )
+                .bind(org.org_id)
+                .bind(member)
+                .execute(&mut *c)
+                .await?
+                .rows_affected();
+                if changed > 0 {
+                    let event =
+                        audit::member_agents_blocked(org.actor(), org.org_id, member, false);
+                    audit::append(c, org.org_id, &event).await?;
+                }
+                Ok::<_, ApiError>(())
+            })
+        })
+        .await?;
+    Ok(Json(AgentBlock {
+        blocked: false,
+        until: None,
+    }))
+}

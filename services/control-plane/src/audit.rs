@@ -201,6 +201,22 @@ pub fn agent_blocked(actor: Actor, agent_id: Uuid, blocked: bool) -> Event {
     admin(kind, actor, Target::Agent(agent_id), Attrs::new())
 }
 
+/// `member.agents_blocked` or `member.agents_unblocked`: the org, with the person whose agents
+/// they are.
+pub fn member_agents_blocked(actor: Actor, org_id: Uuid, member: Uuid, blocked: bool) -> Event {
+    let kind = if blocked {
+        kind::MEMBER_AGENTS_BLOCKED
+    } else {
+        kind::MEMBER_AGENTS_UNBLOCKED
+    };
+    admin(
+        kind,
+        actor,
+        Target::Org(org_id),
+        Attrs::new().id(attr::MEMBER_ID, member),
+    )
+}
+
 /// `secret.version_created`: who saved which version of a secret. Ids and the version number
 /// only, never the material.
 pub fn secret_version_created(actor: Actor, secret_id: Uuid, version: u32) -> Event {

@@ -166,6 +166,11 @@ pub mod kind {
     pub const AGENT_BLOCKED: Code = Code::new("agent.blocked");
     /// A blocked agent was unblocked before its block ended.
     pub const AGENT_UNBLOCKED: Code = Code::new("agent.unblocked");
+    /// An owner or admin blocked a person's agents: the gateway refuses every agent the person connected, and the
+    /// Connect page makes no new one for them, until the block ends. Targets the org and records `member_id`.
+    pub const MEMBER_AGENTS_BLOCKED: Code = Code::new("member.agents_blocked");
+    /// A person's agents were unblocked before the block ended: `member_id`.
+    pub const MEMBER_AGENTS_UNBLOCKED: Code = Code::new("member.agents_unblocked");
     /// A person saved a secret's value from the console: a new version sealed in their browser (T7). Targets the
     /// secret and records the version number; never the value or its ciphertext.
     pub const SECRET_VERSION_CREATED: Code = Code::new("secret.version_created");
@@ -261,6 +266,8 @@ pub mod kind {
         AGENTS_RESUMED,
         AGENT_BLOCKED,
         AGENT_UNBLOCKED,
+        MEMBER_AGENTS_BLOCKED,
+        MEMBER_AGENTS_UNBLOCKED,
         SECRET_VERSION_CREATED,
         AGENT_REFUSED,
         NOTIFICATION_RULES_CHANGED,

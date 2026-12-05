@@ -89,6 +89,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(agent_control::revoke))
         .routes(routes!(agent_control::pause, agent_control::set_pause))
         .routes(routes!(agent_control::block, agent_control::unblock))
+        .routes(routes!(
+            agent_control::block_member,
+            agent_control::unblock_member
+        ))
         .routes(routes!(gateway_bindings::list, gateway_bindings::create))
         .routes(routes!(gateway_bindings::replace, gateway_bindings::delete))
         .routes(routes!(gateway_bindings::document))

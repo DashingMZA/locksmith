@@ -253,7 +253,7 @@
             "type": "boolean"
           },
           "blocked_agents": {
-            "description": "Agents blocked from the console right now (`agents.blocked_until` in the future); the\ngateway refuses every token of theirs.",
+            "description": "Agents blocked from the console right now: blocked on their own (`agents.blocked_until`\nin the future), or connected by a person whose agents are blocked\n(`memberships.agents_blocked_until`). The gateway refuses every token of theirs.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -2075,6 +2075,18 @@
       "Member": {
         "description": "One member of the bound org. `email` is null for an identity whose issuer gave none.",
         "properties": {
+          "agents_blocked": {
+            "description": "Whether an owner or admin blocked this person's agents: every agent they connected is\nrefused, and they cannot connect a new one, until `agents_blocked_until`.",
+            "type": "boolean"
+          },
+          "agents_blocked_until": {
+            "description": "When the block on their agents ends; `null` when it lasts until someone unblocks them, and\nwhen they are not blocked.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -2097,7 +2109,9 @@
           "user_id",
           "email",
           "role",
-          "created_at"
+          "created_at",
+          "agents_blocked",
+          "agents_blocked_until"
         ],
         "type": "object"
       },
@@ -3717,6 +3731,18 @@
             "items": {
               "description": "One member of the bound org. `email` is null for an identity whose issuer gave none.",
               "properties": {
+                "agents_blocked": {
+                  "description": "Whether an owner or admin blocked this person's agents: every agent they connected is\nrefused, and they cannot connect a new one, until `agents_blocked_until`.",
+                  "type": "boolean"
+                },
+                "agents_blocked_until": {
+                  "description": "When the block on their agents ends; `null` when it lasts until someone unblocks them, and\nwhen they are not blocked.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -3739,7 +3765,9 @@
                 "user_id",
                 "email",
                 "role",
-                "created_at"
+                "created_at",
+                "agents_blocked",
+                "agents_blocked_until"
               ],
               "type": "object"
             },
@@ -10898,6 +10926,16 @@
             },
             "description": "Missing or invalid org binding"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An owner or admin blocked the person's agents"
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -12353,6 +12391,190 @@
           }
         ],
         "summary": "Change a member's role",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/v1/orgs/current/members/{user_id}/agent-block": {
+      "delete": {
+        "operationId": "unblock_member_agents",
+        "parameters": [
+          {
+            "description": "The member's user id",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentBlock"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Unblock a person's agents",
+        "tags": [
+          "members"
+        ]
+      },
+      "put": {
+        "operationId": "block_member_agents",
+        "parameters": [
+          {
+            "description": "The member's user id",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAgentBlock"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentBlock"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Block a person's agents, now and when they reconnect",
         "tags": [
           "members"
         ]

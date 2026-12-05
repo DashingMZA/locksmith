@@ -45,6 +45,14 @@ pub struct Member {
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
+    /// Whether an owner or admin blocked this person's agents: every agent they connected is
+    /// refused, and they cannot connect a new one, until `agents_blocked_until`.
+    pub agents_blocked: bool,
+    /// When the block on their agents ends; `null` when it lasts until someone unblocks them, and
+    /// when they are not blocked.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime, required = true)]
+    pub agents_blocked_until: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -107,6 +115,16 @@ pub struct AcceptedInvite {
     pub role: OrgRole,
 }
 
+/// A member's columns, read from `memberships m` joined to `users u`.
+macro_rules! member_cols {
+    () => {
+        "SELECT m.user_id, u.email, m.role, m.created_at, \
+         coalesce(m.agents_blocked_until > now(), false) AS agents_blocked, \
+         CASE WHEN m.agents_blocked_until > now() AND isfinite(m.agents_blocked_until) \
+           THEN m.agents_blocked_until END AS agents_blocked_until "
+    };
+}
+
 macro_rules! invite_cols {
     () => {
         "id, email, role, invited_by, created_at, expires_at, accepted_at, revoked_at"
@@ -141,6 +159,8 @@ fn member_from_row(r: &sql::PgRow) -> sql::Result<Member> {
         email: r.try_get("email")?,
         role: role_col(r, "role")?,
         created_at: utc(r, "created_at")?,
+        agents_blocked: r.try_get("agents_blocked")?,
+        agents_blocked_until: utc_opt(r, "agents_blocked_until")?,
     })
 }
 
@@ -271,12 +291,13 @@ pub async fn list(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                let rows = sql::query(
-                    "SELECT m.user_id, u.email, m.role, m.created_at \
+                let rows = sql::query(concat!(
+                    member_cols!(),
+                    "\
                      FROM memberships m JOIN users u ON u.id = m.user_id \
                      WHERE m.org_id = $1 AND ($2::uuid IS NULL OR m.user_id > $2) \
-                     ORDER BY m.user_id LIMIT $3",
-                )
+                     ORDER BY m.user_id LIMIT $3"
+                ))
                 .bind(org_id)
                 .bind(page.after)
                 .bind(page.fetch())
@@ -342,11 +363,12 @@ pub async fn set_role(
                     let event = audit::member_role_changed(me, org_id, target, role_text(next)?);
                     audit::append(c, org_id, &event).await?;
                 }
-                let row = sql::query(
-                    "SELECT m.user_id, u.email, m.role, m.created_at \
+                let row = sql::query(concat!(
+                    member_cols!(),
+                    "\
                      FROM memberships m JOIN users u ON u.id = m.user_id \
-                     WHERE m.org_id = $1 AND m.user_id = $2",
-                )
+                     WHERE m.org_id = $1 AND m.user_id = $2"
+                ))
                 .bind(org_id)
                 .bind(target)
                 .fetch_optional(c)

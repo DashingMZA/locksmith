@@ -43,6 +43,8 @@ const KIND_LABEL: Record<string, string> = {
   "member.invited": "Member invited",
   "member.role_changed": "Member role changed",
   "member.removed": "Member removed",
+  "member.agents_blocked": "Member's agents blocked",
+  "member.agents_unblocked": "Member's agents unblocked",
   "member.left": "Member left",
   "invite.accepted": "Invite accepted",
   "invite.revoked": "Invite cancelled",

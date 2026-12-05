@@ -4,9 +4,30 @@ import type { BindingSummary, Invite, InviteCreated, McpClient, McpToolSetting, 
 
 /** `GET /v1/orgs/current/members`: one member of each role. */
 export const members: Member[] = [
-  { user_id: "u1", email: "owner@acme.test", role: "owner", created_at: "2026-11-01T09:00:00.000Z" },
-  { user_id: "u2", email: "admin@acme.test", role: "admin", created_at: "2026-11-02T09:00:00.000Z" },
-  { user_id: "u3", email: "member@acme.test", role: "member", created_at: "2026-11-03T09:00:00.000Z" },
+  {
+    user_id: "u1",
+    email: "owner@acme.test",
+    role: "owner",
+    created_at: "2026-11-01T09:00:00.000Z",
+    agents_blocked: false,
+    agents_blocked_until: null,
+  },
+  {
+    user_id: "u2",
+    email: "admin@acme.test",
+    role: "admin",
+    created_at: "2026-11-02T09:00:00.000Z",
+    agents_blocked: false,
+    agents_blocked_until: null,
+  },
+  {
+    user_id: "u3",
+    email: "member@acme.test",
+    role: "member",
+    created_at: "2026-11-03T09:00:00.000Z",
+    agents_blocked: false,
+    agents_blocked_until: null,
+  },
 ];
 
 /** A pending invite, as listed: no token. */

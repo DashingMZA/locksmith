@@ -1242,6 +1242,24 @@ export interface paths {
         patch: operations["set_member_role"];
         trace?: never;
     };
+    "/v1/orgs/current/members/{user_id}/agent-block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Block a person's agents, now and when they reconnect */
+        put: operations["block_member_agents"];
+        post?: never;
+        /** Unblock a person's agents */
+        delete: operations["unblock_member_agents"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orgs/current/project-roles": {
         parameters: {
             query?: never;
@@ -1732,8 +1750,9 @@ export interface components {
             /** @description Every agent of the org is refused while this is set. */
             agents_paused: boolean;
             /**
-             * @description Agents blocked from the console right now (`agents.blocked_until` in the future); the
-             *     gateway refuses every token of theirs.
+             * @description Agents blocked from the console right now: blocked on their own (`agents.blocked_until`
+             *     in the future), or connected by a person whose agents are blocked
+             *     (`memberships.agents_blocked_until`). The gateway refuses every token of theirs.
              */
             blocked_agents: string[];
             /** @description Token ids whose sessions were revoked within the last hour; the gateway refuses them. */
@@ -2401,6 +2420,17 @@ export interface components {
         McpUpstreamReason: "hide" | "deny" | "hold" | "unknown_tool" | "policy_unavailable" | "catalogue_unavailable" | "denied" | "denied_address" | "upstream_unreachable" | "secret_unavailable" | "secret_unusable" | "upstream_error" | "upstream_unsupported" | "upstream_timeout" | "redaction_failed" | "internal";
         /** @description One member of the bound org. `email` is null for an identity whose issuer gave none. */
         Member: {
+            /**
+             * @description Whether an owner or admin blocked this person's agents: every agent they connected is
+             *     refused, and they cannot connect a new one, until `agents_blocked_until`.
+             */
+            agents_blocked: boolean;
+            /**
+             * Format: date-time
+             * @description When the block on their agents ends; `null` when it lasts until someone unblocks them, and
+             *     when they are not blocked.
+             */
+            agents_blocked_until: string | null;
             /** Format: date-time */
             created_at: string;
             email: string | null;
@@ -3033,6 +3063,17 @@ export interface components {
         /** @description One page of a list. `next` is absent on the last page. */
         Paged_Member: {
             items: {
+                /**
+                 * @description Whether an owner or admin blocked this person's agents: every agent they connected is
+                 *     refused, and they cannot connect a new one, until `agents_blocked_until`.
+                 */
+                agents_blocked: boolean;
+                /**
+                 * Format: date-time
+                 * @description When the block on their agents ends; `null` when it lasts until someone unblocks them, and
+                 *     when they are not blocked.
+                 */
+                agents_blocked_until: string | null;
                 /** Format: date-time */
                 created_at: string;
                 email: string | null;
@@ -7831,6 +7872,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description An owner or admin blocked the person's agents */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not configured, or a secret the person may not use */
             404: {
                 headers: {
@@ -8971,6 +9021,146 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    block_member_agents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The member's user id */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAgentBlock"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBlock"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unblock_member_agents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The member's user id */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBlock"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

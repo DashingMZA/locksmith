@@ -74,12 +74,17 @@ export function AgentBlockButton({
   block,
   onBlock,
   size = "sm",
+  person = false,
 }: {
   name: string;
   block: Block;
   onBlock: (e: BlockEnd) => void;
   size?: "sm" | "default";
+  /** Block every agent of the person `name`, and any they connect while it lasts, instead of one agent. */
+  person?: boolean;
 }) {
+  const what = person ? `${name}'s agents` : name;
+  const action = person ? "Block agents" : "Block agent";
   // A preset or "until unblocked" waiting for its confirmation, with its words.
   const [asking, setAsking] = useState<{ ms: number | null; words: string } | null>(null);
   const [custom, setCustom] = useState(false);
@@ -94,7 +99,7 @@ export function AgentBlockButton({
     : Number.isNaN(at.getTime()) || at.getTime() <= Date.now()
       ? "Pick a time in the future."
       : at > late
-        ? "At most a year away. For longer, block it until you unblock it."
+        ? `At most a year away. For longer, block ${person ? "them" : "it"} until you unblock ${person ? "them" : "it"}.`
         : "";
   const openCustom = () => {
     setDay(ymd(tomorrow));
@@ -107,12 +112,12 @@ export function AgentBlockButton({
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size={size} type="button" className="text-(--destructive-text)">
             <Ban />
-            Block agent
+            {action}
             <ChevronDown className="opacity-70" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-56">
-          <DropdownMenuLabel>Block {name}</DropdownMenuLabel>
+          <DropdownMenuLabel>Block {what}</DropdownMenuLabel>
           {PRESETS.map(([label, ms, words]) => (
             <DropdownMenuItem key={label} onSelect={() => setAsking({ ms, words })}>
               {label}
@@ -120,7 +125,9 @@ export function AgentBlockButton({
           ))}
           <DropdownMenuItem onSelect={openCustom}>Until a date and time…</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setAsking({ ms: null, words: "until someone unblocks it" })}>
+          <DropdownMenuItem
+            onSelect={() => setAsking({ ms: null, words: `until someone unblocks ${person ? "them" : "it"}` })}
+          >
             Until I unblock it
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -135,23 +142,37 @@ export function AgentBlockButton({
             asking.ms === null ? { duration: "indefinite" } : { until: new Date(Date.now() + asking.ms).toISOString() },
           );
         }}
-        title={`Block ${name} ${asking?.words ?? ""}?`}
-        confirmLabel="Block agent"
+        title={`Block ${what} ${asking?.words ?? ""}?`}
+        confirmLabel={action}
       >
-        Within 10 seconds its live sessions end and the gateway refuses every call it makes. It stays connected and
-        signed in: each call answers that it is blocked, and it works again{" "}
-        {asking?.ms === null
-          ? "as soon as someone unblocks it"
-          : "on its own when the block ends, or when you unblock it"}
-        .
+        {person ? (
+          <>
+            Within 10 seconds every agent {name} connected is refused, and connecting an app again makes no new agent
+            for them while the block lasts. Their agents stay signed in and work again{" "}
+            {asking?.ms === null
+              ? "as soon as an owner or admin unblocks them"
+              : "on their own when the block ends, or when an owner or admin unblocks them"}
+            . {name} keeps their console access.
+          </>
+        ) : (
+          <>
+            Within 10 seconds its live sessions end and the gateway refuses every call it makes. It stays connected and
+            signed in: each call answers that it is blocked, and it works again{" "}
+            {asking?.ms === null
+              ? "as soon as someone unblocks it"
+              : "on its own when the block ends, or when you unblock it"}
+            .
+          </>
+        )}
       </ConfirmDialog>
       <Dialog open={custom} onOpenChange={setCustom}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
-            <DialogTitle>Block {name} until…</DialogTitle>
+            <DialogTitle>Block {what} until…</DialogTitle>
             <DialogDescription>
-              Its live sessions end and every call it makes is refused until then. It stays connected and signed in, and
-              works again on its own at that time.
+              {person
+                ? "Every agent they connected is refused, and they cannot connect a new one, until then. Their agents work again on their own at that time."
+                : "Its live sessions end and every call it makes is refused until then. It stays connected and signed in, and works again on its own at that time."}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -185,7 +206,7 @@ export function AgentBlockButton({
                 Cancel
               </Button>
               <Button variant="destructive" type="submit" disabled={!!problem}>
-                Block agent
+                {action}
               </Button>
             </DialogFooter>
           </form>

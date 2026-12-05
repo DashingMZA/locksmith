@@ -29,6 +29,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use url::Url;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -384,6 +385,7 @@ fn redirect_back(mut back: Url, code: &SecretString, state: Option<&str>, issuer
             headers(("Cache-Control" = String, description = "`no-store`"))),
         (status = 400, description = "Invalid request", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Missing or invalid org binding", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "An owner or admin blocked the person's agents", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Not configured, or a secret the person may not use", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Service unavailable", body = Problem, content_type = "application/problem+json"),
     ),
@@ -409,6 +411,13 @@ pub async fn authorize(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                // A person whose agents are blocked gets no new agent: connecting again must not
+                // get around the block.
+                if let Some(me) = org.user
+                    && let Some(until) = crate::agent_rights::person_agents_blocked(c, me).await?
+                {
+                    return Err(agents_blocked(until));
+                }
                 let usable = crate::policy::usable_secrets(c, &access).await?;
                 let follows_person = a.secret_ids.is_none();
                 let ids = match a.secret_ids {
@@ -501,6 +510,18 @@ pub async fn authorize(
         granted,
     };
     Ok(no_store(Json(result).into_response()))
+}
+
+/// The Connect page's refusal while an owner or admin has blocked the person's agents.
+fn agents_blocked(until: Option<OffsetDateTime>) -> ApiError {
+    let detail = match until.and_then(|t| t.format(&Rfc3339).ok()) {
+        Some(at) => format!(
+            "an owner or admin of this workspace blocked your agents until {at}; you can connect a client again after that"
+        ),
+        None => "an owner or admin of this workspace blocked your agents until they unblock them"
+            .to_owned(),
+    };
+    ApiError::new(Kind::Forbidden, detail)
 }
 
 /// The token request, sent as a form (RFC 6749) or as JSON (the gateway's proxy).

@@ -256,8 +256,9 @@ pub struct AgentAccess {
     pub agents_paused: bool,
     /// Token ids whose sessions were revoked within the last hour; the gateway refuses them.
     pub revoked_jtis: Vec<Uuid>,
-    /// Agents blocked from the console right now (`agents.blocked_until` in the future); the
-    /// gateway refuses every token of theirs.
+    /// Agents blocked from the console right now: blocked on their own (`agents.blocked_until`
+    /// in the future), or connected by a person whose agents are blocked
+    /// (`memberships.agents_blocked_until`). The gateway refuses every token of theirs.
     pub blocked_agents: Vec<Uuid>,
 }
 
@@ -303,9 +304,18 @@ pub async fn access(
                 .bind(org_id)
                 .fetch_all(&mut *c)
                 .await?;
+                // Blocked on their own, or the agents of a person whose agents are blocked (a
+                // reconnected client is a new agent, and the person's block covers it too).
                 let blocked_agents: Vec<Uuid> = sql::query_scalar(
-                    "SELECT id FROM agents \
-                     WHERE org_id = $1 AND blocked_until > now() ORDER BY id",
+                    "SELECT a.id FROM agents a \
+                     LEFT JOIN agent_profiles p ON p.org_id = a.org_id AND p.agent_id = a.id \
+                     WHERE a.org_id = $1 AND (a.blocked_until > now() OR EXISTS ( \
+                       SELECT 1 FROM memberships m \
+                       WHERE m.org_id = a.org_id AND m.agents_blocked_until > now() \
+                         AND m.user_id = coalesce(p.connected_by, \
+                           (SELECT o.created_by FROM agent_oauth_codes o \
+                            WHERE o.agent_id = a.id ORDER BY o.created_at LIMIT 1)))) \
+                     ORDER BY a.id",
                 )
                 .bind(org_id)
                 .fetch_all(c)
