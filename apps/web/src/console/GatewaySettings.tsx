@@ -26,7 +26,7 @@ export function GatewaySettings({ db }: { db: GatewaySettingsDb }) {
   const people = db.agents.filter((a) => isPerson(a.name)).length;
   const services = db.agents.length - people;
   const blocked = db.agents.filter((a) => blockOf(a)).length;
-  // Grants given to service agents: a person's agent mostly uses its person's access instead.
+  // Grants given to service agents: a user's agent mostly uses its user's access instead.
   const grants = db.secrets.reduce((n, s) => n + s.grants.filter((g) => !isPerson(g.agent)).length, 0);
   return (
     <section className="settings">
@@ -38,7 +38,7 @@ export function GatewaySettings({ db }: { db: GatewaySettingsDb }) {
       <Card variant="panel" className="panel block" role="region" aria-labelledby="gw-access">
         <h2 id="gw-access">Who can use what</h2>
         <SettingRow
-          title="A person's agent"
+          title="A user's agent"
           about="Claude Code, Cursor and other tools a person connects use what that person may use, through their projects and role. A viewer's agent sees secret names only."
         >
           <Button asChild variant="outline" size="sm">

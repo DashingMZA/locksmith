@@ -46,6 +46,7 @@ import { WorkspaceIcon } from "./WorkspaceIcon";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
 import { Sessions, personOf } from "./Sessions";
+import { AGENT_TYPE, AgentName, agentTitle } from "./agentName";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
@@ -2783,7 +2784,7 @@ function AgentProfileFacts({ p }: { p: AgentProfile }) {
     [
       "Type",
       p.type === "person"
-        ? `A person's agent: it acts with ${p.person?.email ?? "their"} access`
+        ? `A user's agent: it acts with ${p.person?.email ?? "their"} access`
         : "Service agent: it has only the grants given to it",
     ],
     [
@@ -3029,10 +3030,9 @@ const viaOf = (name: string) => {
   return v ? `via ${v}` : null;
 };
 
-/** An agent's second line: whose it is, its client and version, and the plugin it came through. */
+/** An agent's second line: its client and version, and the plugin it came through (the user's email is in its name). */
 const lineOf = (a: Agent) =>
-  [a.profile?.person?.email, a.machine, viaOf(a.name), a.profile ? null : a.description].filter(Boolean).join(" · ") ||
-  a.description;
+  [a.machine, viaOf(a.name), a.profile ? null : a.description].filter(Boolean).join(" · ") || a.description;
 
 function Agents({ db }: { db: Db }) {
   // `#/access/agents/<name>` (from the Grants page) opens that agent's side panel.
@@ -3078,7 +3078,7 @@ function Agents({ db }: { db: Db }) {
   const shown = db.agents.filter((a) => {
     const pick = (k: string, v: string) => !filters[k]?.length || filters[k]!.includes(v);
     if (!pick("person", personOf(a))) return false;
-    if (!pick("type", a.profile?.type === "person" ? "Person's agent" : "Service")) return false;
+    if (!pick("type", a.profile?.type === "person" ? AGENT_TYPE.person : "Service")) return false;
     if (!pick("client", a.profile?.product || "Unknown")) return false;
     if (!pick("status", statusOf(a))) return false;
     if (!q) return true;
@@ -3155,7 +3155,7 @@ function Agents({ db }: { db: Db }) {
         onChange={setFilters}
         filters={[
           { key: "person", label: "Person", options: options(personOf) },
-          { key: "type", label: "Agent", options: ["Person's agent", "Service"] },
+          { key: "type", label: "Agent", options: [AGENT_TYPE.person, "Service"] },
           { key: "client", label: "Client", options: options((a) => a.profile?.product || "Unknown") },
           { key: "status", label: "Status", options: ["Live", "Blocked", "Idle"] },
         ]}
@@ -3198,13 +3198,15 @@ function Agents({ db }: { db: Db }) {
                     />
                     <span className="grid min-w-0 gap-0.5">
                       <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate text-[14px] leading-5 font-semibold text-foreground" title={a.name}>
-                          {agentLabel(a.name).name}
-                        </span>
+                        <AgentName
+                          name={a.name}
+                          agent={a}
+                          className="text-[14px] leading-5 font-semibold text-foreground"
+                        />
                         {isLiveAgent(a.name) && <LiveDot label="Has a live session" className="shrink-0" />}
                         {a.profile && (
                           <Badge variant="secondary" className="shrink-0">
-                            {a.profile.type === "person" ? "Person's agent" : "Service"}
+                            {a.profile.type === "person" ? AGENT_TYPE.person : "Service"}
                           </Badge>
                         )}
                         {b && (
@@ -3241,12 +3243,10 @@ function Agents({ db }: { db: Db }) {
                   />
                   <div className="grid min-w-0 gap-0.5">
                     <SheetTitle className="flex items-center gap-2">
-                      <span className="truncate" title={a.name}>
-                        {agentLabel(a.name).name}
-                      </span>
+                      <AgentName name={a.name} agent={a} />
                       {isLiveAgent(a.name) && <LiveDot label="Has a live session" className="shrink-0" />}
                       {a.profile && (
-                        <Badge variant="secondary">{a.profile.type === "person" ? "Person's agent" : "Service"}</Badge>
+                        <Badge variant="secondary">{a.profile.type === "person" ? AGENT_TYPE.person : "Service"}</Badge>
                       )}
                       {blockOf(a) && <Badge variant="destructive">Blocked</Badge>}
                     </SheetTitle>
@@ -3278,7 +3278,7 @@ function Agents({ db }: { db: Db }) {
               <AgentGrants db={db} agent={a.name} />
               <SheetFooter className="mt-auto flex-row flex-wrap items-center gap-2 border-t border-border">
                 <AgentBlockButton
-                  name={agentLabel(a.name).name}
+                  name={agentTitle(a.name, a)}
                   block={blockOf(a)}
                   onBlock={(d) => db.block(a.name, d)}
                 />

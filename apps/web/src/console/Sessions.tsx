@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Search } from "lucide-react";
+import { ArrowRight, Search } from "lucide-react";
 import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
 import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
@@ -13,7 +13,8 @@ import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { SessionCard } from "@locksmith-hq/ui/session-card";
 import { AgentLogo, agentLabel, agentLogoFor } from "@locksmith-hq/ui/agent-logo";
 import { Badge } from "@locksmith-hq/ui/badge";
-import { AgentBlockButton, BlockedNotice, blockOf, type BlockEnd } from "./AgentBlock";
+import { blockOf } from "./AgentBlock";
+import { AGENT_TYPE, AgentName, agentTitle } from "./agentName";
 import type { Agent, Session } from "./data";
 import * as seed from "./data";
 import { Head, Icon, SectionHead, ago, plural } from "./kit";
@@ -41,8 +42,6 @@ export interface SessionsDb {
   agents: Agent[];
   paused: boolean;
   revoke: (ids: string[]) => void;
-  block: (agent: string, d: BlockEnd) => void;
-  unblock: (agent: string) => void;
   pause: () => void;
   resume: () => void;
 }
@@ -59,7 +58,10 @@ interface Row {
   uses: string;
 }
 
-const TYPE_LABEL = { person: "Person's agent", service: "Service" } as const;
+const TYPE_LABEL = AGENT_TYPE;
+
+/** The Agents page with this agent's panel open: block, unblock and everything else about it are there. */
+const agentHref = (name: string) => `#/access/agents/${encodeURIComponent(name)}`;
 
 /** Whose agent it is, for the Person filter: the person's email, or "Service" for one nobody signed in as. */
 export function personOf(a: Agent | undefined): string {
@@ -121,7 +123,7 @@ export function Sessions({ db }: { db: SessionsDb }) {
       <SessionCard
         logo={r.logo}
         agentType={r.type}
-        name={<span title={r.s.agent}>{agentLabel(r.s.agent).name}</span>}
+        name={<AgentName name={r.s.agent} agent={r.agent} />}
         badge={[r.product, r.agent?.profile?.mcp?.version].filter(Boolean).join(" ")}
         detail={r.uses}
         tags={r.s.kind ? [r.s.kind] : r.s.secrets.slice(0, 3)}
@@ -143,7 +145,7 @@ export function Sessions({ db }: { db: SessionsDb }) {
     <section className="max-w-[1180px]">
       <Head
         title="Sessions"
-        sub="Every agent session on one screen: who it is, what it runs in and what it uses. A session is a 15-minute token. Ending one stops that token; to keep an agent out, block it."
+        sub="Every agent session on one screen: who it is, what it runs in and what it uses. A session is a 15-minute token. Revoking one stops that token; to keep an agent out, block it on its agent page."
       >
         <Button
           variant="ghost"
@@ -152,7 +154,7 @@ export function Sessions({ db }: { db: SessionsDb }) {
           disabled={!live.length}
           onClick={() => setAsking("revoke")}
         >
-          End all sessions
+          Revoke all
         </Button>
         {db.paused ? (
           <Button type="button" onClick={db.resume}>
@@ -176,8 +178,8 @@ export function Sessions({ db }: { db: SessionsDb }) {
         open={asking === "revoke"}
         onClose={() => setAsking(null)}
         onConfirm={() => db.revoke(live.map((r) => r.s.id))}
-        title={`End ${plural(live.length, "live session")}?`}
-        confirmLabel="End all sessions"
+        title={`Revoke ${plural(live.length, "live session")}?`}
+        confirmLabel="Revoke all"
       >
         Each agent loses its current token within 10 seconds. Agents keep their sign-in and grants, so one that calls
         again opens a new session. To keep one out, block the agent; to stop all of them, pause agents.
@@ -258,31 +260,14 @@ export function Sessions({ db }: { db: SessionsDb }) {
               </>
             )}
           </div>
-          {selected && (
-            <Detail
-              r={selected}
-              onEnd={() => db.revoke([selected.s.id])}
-              onBlock={(d) => db.block(selected.s.agent, d)}
-              onUnblock={() => db.unblock(selected.s.agent)}
-            />
-          )}
+          {selected && <Detail r={selected} onRevoke={() => db.revoke([selected.s.id])} />}
         </div>
       )}
     </section>
   );
 }
 
-function Detail({
-  r,
-  onEnd,
-  onBlock,
-  onUnblock,
-}: {
-  r: Row;
-  onEnd: () => void;
-  onBlock: (d: BlockEnd) => void;
-  onUnblock: () => void;
-}) {
+function Detail({ r, onRevoke }: { r: Row; onRevoke: () => void }) {
   const p = r.agent?.profile;
   const block = blockOf(r.agent);
   const s = r.s;
@@ -295,7 +280,7 @@ function Detail({
     r.type === "person"
       ? p?.person?.email
         ? `${p.person.email}'s agent`
-        : "A person's agent"
+        : "A user's agent"
       : p?.credential === "workload_identity"
         ? "Service, signs in with a workload identity"
         : "Service, signs in with an enrollment secret",
@@ -333,12 +318,20 @@ function Detail({
       <div className="mb-4 flex items-start gap-3">
         <AgentLogo logo={r.logo} type={r.type} size={40} />
         <div className="min-w-0 flex-1">
-          <h2 className="m-0 flex items-center gap-2 text-lg font-semibold">
-            <span className="truncate" title={s.agent}>
-              {agentLabel(s.agent).name}
-            </span>
+          <h2 className="m-0 flex min-w-0 items-center gap-2 text-lg font-semibold">
+            <a
+              href={agentHref(s.agent)}
+              className="min-w-0 truncate text-foreground no-underline hover:underline"
+              title={`Open ${agentTitle(s.agent, r.agent)}`}
+            >
+              <AgentName name={s.agent} agent={r.agent} />
+            </a>
             {r.live && <LiveDot label="Live" className="shrink-0" />}
-            {block && <Badge variant="destructive">Blocked</Badge>}
+            {block && (
+              <Badge variant="destructive" className="shrink-0">
+                Blocked
+              </Badge>
+            )}
           </h2>
           <p className="m-0 text-[13px] text-muted-foreground">
             {[r.product, TYPE_LABEL[r.type], agentLabel(s.agent).via && `via ${agentLabel(s.agent).via}`]
@@ -351,32 +344,30 @@ function Detail({
             <Button
               variant="outline"
               size="sm"
+              className="text-(--destructive-text)"
               type="button"
-              title="Stops this token within 10 seconds. The agent keeps its sign-in and can open a new session."
-              onClick={onEnd}
+              title="Stops this session's token within 10 seconds. The agent keeps its sign-in."
+              onClick={onRevoke}
             >
-              End session
+              Revoke session
             </Button>
           )}
-          {r.agent && <AgentBlockButton name={agentLabel(s.agent).name} block={block} onBlock={onBlock} />}
+          {r.agent && (
+            <Button variant="outline" size="sm" asChild>
+              <a href={agentHref(s.agent)}>
+                Open agent
+                <ArrowRight />
+              </a>
+            </Button>
+          )}
         </div>
       </div>
-      {block && (
-        <div className="mb-4">
-          <BlockedNotice block={block} onUnblock={onUnblock} />
-        </div>
-      )}
       <Facts items={items} />
       {!seed.live.on || p ? null : (
         <p className="m-0 mt-3 text-xs text-muted-foreground">
           Nothing more is known about this agent yet. Its client and address appear after its next sign-in.
         </p>
       )}
-      <p className="m-0 mt-4 text-[13px]">
-        <a className="font-semibold text-(--brand-text) underline underline-offset-[3px]" href="#/access/agents">
-          All about {agentLabel(s.agent).name}
-        </a>
-      </p>
     </Card>
   );
 }
