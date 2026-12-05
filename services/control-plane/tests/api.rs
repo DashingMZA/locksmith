@@ -245,7 +245,8 @@ async fn ids_are_time_ordered_and_names_unique_per_parent() {
     assert_eq!(e1.status, StatusCode::CREATED);
     let dup = api.post(&env(&a_loc), org, json!({"name": "dev"})).await;
     assert_problem(&dup, StatusCode::CONFLICT, "conflict");
-    assert_eq!(api.count("environments").await, 1);
+    // Each project starts with the three default environments; `dev` is the seventh.
+    assert_eq!(api.count("environments").await, 7);
     // The same name under another project is fine.
     let other = api.post(&env(&b_loc), org, json!({"name": "dev"})).await;
     assert_eq!(other.status, StatusCode::CREATED);
@@ -412,7 +413,8 @@ async fn invalid_input_is_a_problem_and_value_is_never_stored() {
         .await;
     assert_problem(&r, StatusCode::BAD_REQUEST, "validation");
     assert_eq!(api.count("projects").await, 1);
-    assert_eq!(api.count("environments").await, 1);
+    // The project's three default environments and the one made above.
+    assert_eq!(api.count("environments").await, 4);
     assert_eq!(api.count("secrets").await, 1);
 
     // Empty or blank name.

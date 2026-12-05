@@ -12,6 +12,7 @@ mod agent_sessions;
 pub(crate) mod agents;
 pub(crate) mod audit;
 mod bindings;
+pub(crate) mod default_environments;
 pub(crate) mod environments;
 pub(crate) mod extract;
 mod internal;
@@ -58,6 +59,11 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(members::revoke))
         .routes(routes!(members::accept))
         .routes(routes!(orgs::get_one, orgs::rename, orgs::delete))
+        .routes(routes!(
+            default_environments::get,
+            default_environments::put
+        ))
+        .routes(routes!(projects::roles))
         .routes(routes!(projects::create, projects::list))
         .routes(routes!(
             projects::get_one,

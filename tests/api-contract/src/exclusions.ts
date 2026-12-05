@@ -6,8 +6,8 @@ const RUST_ORG =
   "Served by Rust only since AR-7 (list, rename, delete): no second server to compare; covered by services/control-plane tests/orgs.rs";
 const NEST_ONLY_SEAL =
   "Nest-only (T7): the Rust service has no such route to compare; covered by apps/api sealed.test.ts";
-const NEST_ONLY_DEFAULTS =
-  "Nest-only: the Rust service has no default-environments route to compare; covered by apps/api projects.test.ts";
+const RUST_DEFAULTS =
+  "Served by Rust only since AR-7 (default environments): no second server to compare; covered by services/control-plane tests/projects.rs";
 const NEST_ONLY_SESSIONS =
   "Nest-only (T8): the Rust service has no sessions or pause route to compare; covered by apps/api sessions.test.ts";
 const NEST_ONLY_NOTIFY =
@@ -16,8 +16,8 @@ const RUST_ICON =
   "Served by Rust only since AR-7 (workspace icon): no second server to compare; covered by services/control-plane tests/orgs.rs";
 const NEST_ONLY_AGENT_PROFILES =
   "Nest-only (agent profiles and blocks): the Rust service has no such route to compare; covered by apps/api oauth.test.ts and sessions.test.ts";
-const NEST_ONLY_PROJECT_ROLES =
-  "Nest-only (project roles seam): the Rust service has no such route to compare; covered by apps/api projects.test.ts";
+const RUST_PROJECT_ROLES =
+  "Served by Rust only since AR-7 (project roles seam): no second server to compare; covered by services/control-plane tests/projects.rs";
 const NEST_ONLY_BINDINGS =
   "Nest-only (GW-1, GW-2): the Rust service has no gateway-bindings route to compare; covered by apps/api gateway-bindings.test.ts";
 const NEST_ONLY_OAUTH =
@@ -37,7 +37,7 @@ export const EXCLUDED: Record<string, string> = {
   "DELETE /v1/gateway-bindings/{binding_id}": NEST_ONLY_BINDINGS,
   "GET /internal/v1/gateway/org-bindings": NEST_ONLY_BINDINGS,
   "POST /internal/v1/gateway/org-bindings/pin": NEST_ONLY_BINDINGS,
-  "GET /v1/orgs/current/project-roles": NEST_ONLY_PROJECT_ROLES,
+  "GET /v1/orgs/current/project-roles": RUST_PROJECT_ROLES,
   "GET /v1/orgs/current/icon": RUST_ICON,
   "PUT /v1/orgs/current/icon": RUST_ICON,
   "POST /internal/v1/audit/agent-refusals":
@@ -55,8 +55,8 @@ export const EXCLUDED: Record<string, string> = {
   "POST /v1/agent-sessions/revoke-all": NEST_ONLY_SESSIONS,
   "GET /v1/orgs/current/agent-pause": NEST_ONLY_SESSIONS,
   "PUT /v1/orgs/current/agent-pause": NEST_ONLY_SESSIONS,
-  "GET /v1/orgs/current/default-environments": NEST_ONLY_DEFAULTS,
-  "PUT /v1/orgs/current/default-environments": NEST_ONLY_DEFAULTS,
+  "GET /v1/orgs/current/default-environments": RUST_DEFAULTS,
+  "PUT /v1/orgs/current/default-environments": RUST_DEFAULTS,
   "GET /v1/orgs": RUST_ORG,
   "GET /v1/agent-profiles": NEST_ONLY_AGENT_PROFILES,
   "PUT /v1/agents/{agent_id}/block": NEST_ONLY_AGENT_PROFILES,

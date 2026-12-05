@@ -18,6 +18,7 @@ pub mod mcp_store;
 pub mod mcp_tools;
 pub mod migrate;
 pub mod problem;
+pub mod project_access;
 pub mod users;
 
 // Moved to `ls-service` (shared with the gateway); re-exported so paths stay the same.

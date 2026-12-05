@@ -24,6 +24,7 @@ use crate::auth::OrgBinding;
 use crate::db::sql::{self, PgConnection, Row};
 use crate::kms::DekWrapper;
 use crate::problem::{ApiError, Kind};
+use crate::project_access::ProjectRole;
 
 /// Metadata of one stored version. Never carries the value or any key material.
 #[derive(Debug, Serialize, ToSchema)]
@@ -195,10 +196,14 @@ pub async fn create(
         ));
     };
     let org_id = org.org_id;
+    let access = state.access(org);
     let version = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access
+                    .require(c, project_id, ProjectRole::Developer)
+                    .await?;
                 require_secret(c, project_id, environment_id, secret_id, true).await?;
                 let next: i32 = sql::query_scalar(
                     "SELECT COALESCE(max(version), 0) + 1 FROM secret_versions \
@@ -260,10 +265,12 @@ pub async fn list(
     org: OrgBinding,
     ApiPath((project_id, environment_id, secret_id)): ApiPath<(Uuid, Uuid, Uuid)>,
 ) -> Result<Json<SecretVersionList>, ApiError> {
+    let access = state.access(org);
     let items = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Viewer).await?;
                 require_secret(c, project_id, environment_id, secret_id, false).await?;
                 let rows = sql::query(
                     "SELECT version, key_id, created_at \

@@ -38,8 +38,6 @@ export type EnvironmentPatch = z.infer<typeof EnvironmentPatch>;
 /** One environment a new project starts with. */
 export const DefaultEnvironment = z.object({ name: z.string(), production: z.boolean() });
 export type DefaultEnvironment = z.infer<typeof DefaultEnvironment>;
-/** The workspace's list of environments for new projects, in the order they are created. */
-export const DefaultEnvironments = z.object({ items: z.array(DefaultEnvironment) });
 export const NewDefaultEnvironments = z.strictObject({
   items: z.array(z.strictObject({ name: z.string(), production: z.boolean().optional() })),
 });
@@ -60,6 +58,5 @@ export type ProjectRoles = z.infer<typeof ProjectRoles>;
 export const Paged = <T extends z.ZodType>(item: T) =>
   z.object({ items: z.array(item), next: z.string().nullable().optional() });
 
-export const ProjectParams = z.object({ project_id: z.string() });
 export const EnvironmentParams = z.object({ project_id: z.string(), environment_id: z.string() });
 export const PageQuerySchema = z.object({ limit: z.number().int().min(0).optional(), cursor: z.string().optional() });

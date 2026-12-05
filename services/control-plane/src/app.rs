@@ -20,15 +20,16 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::agent_token::AgentTokenSigner;
-use crate::auth::ServiceToken;
 use crate::auth::abuse::{AbuseGuard, AbuseLimits};
 use crate::auth::external::ExternalVerifier;
 use crate::auth::human::HumanAuth;
+use crate::auth::{OrgBinding, ServiceToken};
 use crate::db::Database;
 use crate::issuer_admin::IssuerAdmin;
 use crate::kms::DekWrapper;
 use crate::mcp_endpoint::{self, McpEndpoint};
 use crate::problem::ApiError;
+use crate::project_access::{Access, OpenAccess, ProjectAccessSource};
 use crate::readiness::Readiness;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -101,6 +102,7 @@ pub struct AppState {
     mcp: Option<Arc<McpEndpoint>>,
     issuer_admin: Option<Arc<IssuerAdmin>>,
     web_origins: Vec<HeaderValue>,
+    project_access: Arc<dyn ProjectAccessSource>,
 }
 
 impl AppState {
@@ -119,6 +121,7 @@ impl AppState {
             mcp: None,
             issuer_admin: None,
             web_origins: Vec::new(),
+            project_access: Arc::new(OpenAccess),
         }
     }
 
@@ -224,6 +227,18 @@ impl AppState {
 
     pub fn dev_auth(&self) -> bool {
         self.dev_auth
+    }
+
+    /// Take project roles from `source` (a paid build's groups and project roles). Without one,
+    /// every member is an admin of every project.
+    pub fn with_project_access(mut self, source: Arc<dyn ProjectAccessSource>) -> Self {
+        self.project_access = source;
+        self
+    }
+
+    /// The project access seam, bound to this request's caller.
+    pub fn access(&self, org: OrgBinding) -> Access {
+        Access::new(Arc::clone(&self.project_access), org)
     }
 
     /// The database, reachable only through tenant transactions ([`Database::with_org`]).

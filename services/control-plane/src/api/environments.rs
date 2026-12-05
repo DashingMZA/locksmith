@@ -1,4 +1,6 @@
 //! Environments under a project: create, get, list, patch, delete.
+//!
+//! Reading needs the project role `viewer`, changing an environment needs `admin`.
 
 use axum::Json;
 use axum::extract::State;
@@ -19,6 +21,7 @@ use crate::app::AppState;
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
 use crate::problem::ApiError;
+use crate::project_access::ProjectRole;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Environment {
@@ -106,10 +109,12 @@ pub async fn create(
 ) -> Result<Response, ApiError> {
     validate_name(&input.name)?;
     validate_description(&input.description)?;
+    let access = state.access(org);
     let env = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Admin).await?;
                 exists_or_404(
                     c,
                     sql::query_scalar("SELECT 1 FROM projects WHERE id = $1").bind(project_id),
@@ -155,10 +160,12 @@ pub async fn get_one(
     org: OrgBinding,
     ApiPath((project_id, environment_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Json<Environment>, ApiError> {
+    let access = state.access(org);
     let row = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Viewer).await?;
                 let row = sql::query(concat!(
                     "SELECT project_id, production, ",
                     common_cols!(),
@@ -195,10 +202,12 @@ pub async fn list(
     ApiQuery(params): ApiQuery<PageParams>,
 ) -> Result<Json<Paged<Environment>>, ApiError> {
     let page: Page = params.resolve()?;
+    let access = state.access(org);
     let rows = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Viewer).await?;
                 exists_or_404(
                     c,
                     sql::query_scalar("SELECT 1 FROM projects WHERE id = $1").bind(project_id),
@@ -243,10 +252,12 @@ pub async fn patch(
     ApiJson(input): ApiJson<EnvironmentPatch>,
 ) -> Result<Json<Environment>, ApiError> {
     input.validate()?;
+    let access = state.access(org);
     let row = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Admin).await?;
                 let row = sql::query(concat!(
                     "UPDATE environments SET name = COALESCE($3, name), \
                      description = COALESCE($4, description), production = COALESCE($5, production), \
@@ -286,10 +297,12 @@ pub async fn delete(
     org: OrgBinding,
     ApiPath((project_id, environment_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
+    let access = state.access(org);
     let status = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Admin).await?;
                 let n = sql::query("DELETE FROM environments WHERE id = $1 AND project_id = $2")
                     .bind(environment_id)
                     .bind(project_id)

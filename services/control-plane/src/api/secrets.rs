@@ -21,6 +21,7 @@ use crate::app::AppState;
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
 use crate::problem::ApiError;
+use crate::project_access::ProjectRole;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Secret {
@@ -90,10 +91,14 @@ pub async fn create(
 ) -> Result<Response, ApiError> {
     validate_name(&input.name)?;
     validate_description(&input.description)?;
+    let access = state.access(org);
     let secret = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access
+                    .require(c, project_id, ProjectRole::Developer)
+                    .await?;
                 exists_or_404(
                     c,
                     sql::query_scalar(
@@ -147,10 +152,12 @@ pub async fn get_one(
     org: OrgBinding,
     ApiPath((project_id, environment_id, secret_id)): ApiPath<(Uuid, Uuid, Uuid)>,
 ) -> Result<Json<Secret>, ApiError> {
+    let access = state.access(org);
     let row = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Viewer).await?;
                 let row = sql::query(concat!(
                     "SELECT project_id, environment_id, ",
                     version_count_col!(),
@@ -189,10 +196,12 @@ pub async fn list(
     ApiQuery(params): ApiQuery<PageParams>,
 ) -> Result<Json<Paged<Secret>>, ApiError> {
     let page: Page = params.resolve()?;
+    let access = state.access(org);
     let rows = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Viewer).await?;
                 exists_or_404(
                     c,
                     sql::query_scalar(
@@ -243,10 +252,14 @@ pub async fn patch(
     ApiJson(input): ApiJson<Patch>,
 ) -> Result<Json<Secret>, ApiError> {
     input.validate()?;
+    let access = state.access(org);
     let row = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access
+                    .require(c, project_id, ProjectRole::Developer)
+                    .await?;
                 let row = sql::query(concat!(
                     "UPDATE secrets SET name = COALESCE($4, name), \
                      description = COALESCE($5, description), updated_at = now() \
@@ -287,10 +300,12 @@ pub async fn delete(
     org: OrgBinding,
     ApiPath((project_id, environment_id, secret_id)): ApiPath<(Uuid, Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
+    let access = state.access(org);
     let status = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Admin).await?;
                 let n = sql::query(
                     "DELETE FROM secrets WHERE id = $1 AND project_id = $2 AND environment_id = $3",
                 )
