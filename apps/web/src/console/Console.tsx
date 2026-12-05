@@ -922,7 +922,7 @@ export function Console() {
                 ) : tab === "grants" ? (
                   <Grants key={route[2] ?? ""} db={db} />
                 ) : tab === "settings" ? (
-                  <GatewaySettings db={db} />
+                  <GatewaySettings db={db} owner={viewer.role === "Owner"} />
                 ) : (
                   <Soon id="access" tab={tab} sub={route[2]} say={say} />
                 )

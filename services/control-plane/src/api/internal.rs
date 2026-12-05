@@ -202,6 +202,8 @@ pub async fn agent_grants(
     org: ServiceOrgBinding,
     ApiPath(agent_id): ApiPath<Uuid>,
 ) -> Result<Json<AgentGrantSet>, ApiError> {
+    let source = state.project_access();
+    let org_id = org.org_id;
     let items = state
         .db()
         .with_org(org.org_id, move |c| {
@@ -211,6 +213,9 @@ pub async fn agent_grants(
                     sql::query_scalar("SELECT 1 FROM agents WHERE id = $1").bind(agent_id),
                 )
                 .await?;
+                // A person's agent gets what its person may use now (GP-2): role changes, new
+                // secrets and policy changes reach the gateway within its grant cache.
+                crate::policy::sync_agent(c, source, org_id, agent_id).await?;
                 let rows = sql::query(concat!(
                     "SELECT ",
                     grant_cols!(),

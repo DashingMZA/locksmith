@@ -25,6 +25,7 @@ mod members;
 mod notifications;
 mod oauth;
 mod orgs;
+pub(crate) mod policies;
 pub(crate) mod projects;
 mod responses;
 mod sealed;
@@ -120,6 +121,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(agents::get_one, agents::delete))
         .routes(routes!(agents::rotate_enrollment))
         .routes(routes!(agents::create_grant, agents::list_grants))
+        .routes(routes!(policies::list))
+        .routes(routes!(policies::set))
+        .routes(routes!(policies::list_access, policies::give))
+        .routes(routes!(policies::remove))
         .routes(routes!(agents::delete_grant))
         .routes(routes!(agents::mint_token))
         .routes(routes!(agents::jwks))

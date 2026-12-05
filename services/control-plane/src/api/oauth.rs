@@ -45,7 +45,6 @@ use crate::enrollment::{EnrollmentInput, EnrollmentSecret};
 use crate::oauth_clients::{self as clients, OAuthClient};
 use crate::plans::{self, Counted};
 use crate::problem::{ApiError, Kind, Problem};
-use crate::project_access::{Access, ProjectRole};
 
 const MAX_STATE: usize = 1024;
 const MAX_SECRET_IDS: usize = 200;
@@ -324,36 +323,6 @@ fn approval(input: AuthorizeRequest) -> Result<Approval, ApiError> {
     })
 }
 
-/// The secrets the signed-in person may use themselves: enabled secrets of the projects where
-/// their role reads values (`developer` or `admin`; a `viewer` sees names only). The agent
-/// never gets more than its person.
-async fn usable_secrets(c: &mut PgConnection, access: &Access) -> Result<Vec<Uuid>, ApiError> {
-    let scope = access.scope(c).await?;
-    let uses = |role: ProjectRole| role >= ProjectRole::Developer;
-    if scope.everywhere.is_some_and(uses) {
-        return Ok(
-            sql::query_scalar("SELECT id FROM secrets WHERE disabled_at IS NULL")
-                .fetch_all(c)
-                .await?,
-        );
-    }
-    let projects: Vec<Uuid> = scope
-        .projects
-        .iter()
-        .filter(|(_, role)| uses(**role))
-        .map(|(project, _)| *project)
-        .collect();
-    if projects.is_empty() {
-        return Ok(Vec::new());
-    }
-    Ok(sql::query_scalar(
-        "SELECT id FROM secrets WHERE disabled_at IS NULL AND project_id = ANY($1)",
-    )
-    .bind(projects)
-    .fetch_all(c)
-    .await?)
-}
-
 /// The client's name, or "<name> 2", "<name> 3"... when an agent of the workspace already has
 /// it (names are unique).
 async fn free_name(c: &mut PgConnection, base: &str) -> Result<String, ApiError> {
@@ -440,7 +409,8 @@ pub async fn authorize(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                let usable = usable_secrets(c, &access).await?;
+                let usable = crate::policy::usable_secrets(c, &access).await?;
+                let follows_person = a.secret_ids.is_none();
                 let ids = match a.secret_ids {
                     None => usable,
                     Some(ids) if ids.iter().all(|id| usable.contains(id)) => ids,
@@ -487,8 +457,8 @@ pub async fn authorize(
                      (org_id, agent_id, connected_by, connected_at, connect_ip, \
                       connect_user_agent, connect_location, connect_timezone, oauth_client_name, \
                       oauth_client_uri, oauth_software_id, oauth_software_version, \
-                      oauth_redirect_uri) \
-                     VALUES ($1, $2, $3, now(), $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                      oauth_redirect_uri, follows_person) \
+                     VALUES ($1, $2, $3, now(), $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
                 )
                 .bind(org_id)
                 .bind(agent_id)
@@ -502,6 +472,7 @@ pub async fn authorize(
                 .bind(a.client.software_id)
                 .bind(a.client.software_version)
                 .bind(&a.redirect_uri)
+                .bind(follows_person)
                 .execute(&mut *c)
                 .await?;
                 sql::query(

@@ -1,0 +1,376 @@
+//! Default policies inside grants (GP-1 to GP-7): production is protected for members and their
+//! agents, production access is given by owners and project admins, a person's agent follows its
+//! person live, and service grants expire after six months.
+
+mod common;
+
+use axum::http::StatusCode;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use common::people::World;
+use ls_control_plane::agent_token::AgentTokenSigner;
+use ls_control_plane::app::{AgentOAuth, AppState};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const CONSOLE: &str = "https://console.example.test";
+const REDIRECT: &str = "http://localhost:53682/callback";
+
+fn configure(s: AppState) -> AppState {
+    let signer = AgentTokenSigner::from_seed(Zeroizing::new([0x5b; 32])).unwrap();
+    s.with_agent_signer(signer)
+        .with_agent_oauth(AgentOAuth::new(CONSOLE, None))
+}
+
+/// A team workspace olga owns with bob as a member, and one project with its default
+/// environments (development, staging, production), each holding one secret.
+struct Team {
+    w: World,
+    org: Uuid,
+    bob: Uuid,
+    project: Uuid,
+    dev_env: Uuid,
+    prod_env: Uuid,
+    dev_key: Uuid,
+    prod_key: Uuid,
+}
+
+fn id(v: &Value) -> Uuid {
+    v["id"].as_str().unwrap().parse().unwrap()
+}
+
+impl Team {
+    async fn new() -> Self {
+        let w = World::start_with(configure).await;
+        w.person("olga").await;
+        let bob = w.person("bob").await.id;
+        let r = w
+            .as_("olga")
+            .post("/v1/orgs", json!({ "name": "policies" }))
+            .await
+            .expect(StatusCode::CREATED);
+        let org = id(&r.body);
+        w.plant(org, bob, "member").await;
+        let project = id(&w
+            .as_("olga")
+            .org(org)
+            .post("/v1/projects", json!({ "name": "payments" }))
+            .await
+            .expect(StatusCode::CREATED)
+            .body);
+        let envs = w
+            .as_("olga")
+            .org(org)
+            .get(&format!("/v1/projects/{project}/environments"))
+            .await
+            .expect(StatusCode::OK)
+            .body;
+        let envs = envs["items"].as_array().unwrap();
+        let env = |production: bool, name: &str| -> Uuid {
+            id(envs
+                .iter()
+                .find(|e| e["production"] == production && e["name"] == name)
+                .unwrap())
+        };
+        let dev_env = env(false, "development");
+        let prod_env = env(true, "production");
+        let mut t = Self {
+            w,
+            org,
+            bob,
+            project,
+            dev_env,
+            prod_env,
+            dev_key: Uuid::nil(),
+            prod_key: Uuid::nil(),
+        };
+        t.dev_key = t
+            .secret("olga", dev_env, "DEV_KEY")
+            .await
+            .expect(StatusCode::CREATED)
+            .body["id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        t.prod_key = t
+            .secret("olga", prod_env, "PROD_KEY")
+            .await
+            .expect(StatusCode::CREATED)
+            .body["id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        t
+    }
+
+    async fn secret(&self, who: &str, env: Uuid, name: &str) -> common::people::Reply {
+        self.w
+            .as_(who)
+            .org(self.org)
+            .post(
+                &format!("/v1/projects/{}/environments/{env}/secrets", self.project),
+                json!({ "name": name }),
+            )
+            .await
+    }
+
+    async fn give(&self, who: &str, user: Uuid) -> common::people::Reply {
+        self.w
+            .as_(who)
+            .org(self.org)
+            .post(
+                &format!("/v1/projects/{}/production-access", self.project),
+                json!({ "user_id": user, "reason": "on call" }),
+            )
+            .await
+    }
+
+    async fn set_policy(&self, who: &str, key: &str, enabled: bool) -> common::people::Reply {
+        self.w
+            .as_(who)
+            .org(self.org)
+            .put(
+                &format!("/v1/policies/{key}"),
+                json!({ "enabled": enabled }),
+            )
+            .await
+    }
+
+    /// Connect an MCP client as `who` (sign in + Allow) and return its agent.
+    async fn connect(&self, who: &str) -> Uuid {
+        let r = self
+            .w
+            .anonymous()
+            .post(
+                "/v1/oauth/register",
+                json!({ "client_name": "Claude Code", "redirect_uris": [REDIRECT] }),
+            )
+            .await
+            .expect(StatusCode::CREATED);
+        let client_id = r.body["client_id"].as_str().unwrap().to_owned();
+        let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let r = self
+            .w
+            .as_(who)
+            .org(self.org)
+            .post(
+                "/v1/oauth/authorize",
+                json!({
+                    "client_id": client_id, "redirect_uri": REDIRECT,
+                    "code_challenge": challenge, "code_challenge_method": "S256",
+                }),
+            )
+            .await
+            .expect(StatusCode::OK);
+        id(&r.body["agent"])
+    }
+
+    /// The secrets an agent holds grants for, read through the API (which brings a person's
+    /// agent up to date first).
+    async fn grants(&self, agent: Uuid) -> Vec<Uuid> {
+        let r = self
+            .w
+            .as_("olga")
+            .org(self.org)
+            .get(&format!("/v1/agents/{agent}/grants"))
+            .await
+            .expect(StatusCode::OK);
+        let mut ids: Vec<Uuid> = r.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["secret_id"].as_str().unwrap().parse().unwrap())
+            .collect();
+        ids.sort();
+        ids
+    }
+}
+
+fn sorted(mut ids: Vec<Uuid>) -> Vec<Uuid> {
+    ids.sort();
+    ids
+}
+
+#[tokio::test]
+async fn members_do_not_write_production_until_given_access_and_only_managers_give_it() {
+    let t = Team::new().await;
+    // Development is open to a member; production is refused with the policy's reason.
+    t.secret("bob", t.dev_env, "BOB_DEV")
+        .await
+        .expect(StatusCode::CREATED);
+    let r = t
+        .secret("bob", t.prod_env, "BOB_PROD")
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    assert_eq!(r.body["type"], "urn:locksmith:problem:policy-denied");
+    assert!(
+        r.body["detail"]
+            .as_str()
+            .unwrap()
+            .contains("production access")
+    );
+
+    // A member cannot give production access, nor turn the policy off.
+    t.give("bob", t.bob).await.expect(StatusCode::FORBIDDEN);
+    t.set_policy("bob", "protect_production", false)
+        .await
+        .expect(StatusCode::FORBIDDEN);
+
+    // The owner gives it; bob then writes production.
+    let given = t.give("olga", t.bob).await.expect(StatusCode::CREATED);
+    assert_eq!(given.body["user_id"], t.bob.to_string());
+    t.secret("bob", t.prod_env, "BOB_PROD")
+        .await
+        .expect(StatusCode::CREATED);
+    let list =
+        t.w.as_("bob")
+            .org(t.org)
+            .get(&format!("/v1/projects/{}/production-access", t.project))
+            .await
+            .expect(StatusCode::OK);
+    assert_eq!(list.body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(list.body["can_manage"], false);
+
+    // Removed: refused again.
+    let access = id(&given.body);
+    t.w.as_("olga")
+        .org(t.org)
+        .delete(&format!(
+            "/v1/projects/{}/production-access/{access}",
+            t.project
+        ))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    t.secret("bob", t.prod_env, "BOB_PROD_2")
+        .await
+        .expect(StatusCode::FORBIDDEN);
+
+    // The owner turns the policy off for the workspace: production is open to members.
+    let p = t
+        .set_policy("olga", "protect_production", false)
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(p.body["enabled"], false);
+    t.secret("bob", t.prod_env, "BOB_PROD_2")
+        .await
+        .expect(StatusCode::CREATED);
+    let all =
+        t.w.as_("bob")
+            .org(t.org)
+            .get("/v1/policies")
+            .await
+            .expect(StatusCode::OK);
+    let items = all.body["items"].as_array().unwrap();
+    assert_eq!(items[0]["policy"], "protect_production");
+    assert_eq!(items[0]["enabled"], false);
+    assert_eq!(items[1]["policy"], "service_grants_expire");
+    assert_eq!(items[1]["enabled"], true);
+
+    let kinds: Vec<String> = t.w.ledger(t.org).await.into_iter().map(|e| e.0).collect();
+    for k in [
+        "production_access.given",
+        "production_access.removed",
+        "policy.changed",
+    ] {
+        assert!(kinds.iter().any(|x| x == k), "{k} in {kinds:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_persons_agent_follows_that_persons_access_live() {
+    let t = Team::new().await;
+    let agent = t.connect("bob").await;
+    // A member's agent: development, not production.
+    assert_eq!(t.grants(agent).await, [t.dev_key]);
+
+    // Production access given to bob reaches his agent; a new secret does too.
+    let given = t.give("olga", t.bob).await.expect(StatusCode::CREATED);
+    let new_key = id(&t
+        .secret("olga", t.dev_env, "NEW_KEY")
+        .await
+        .expect(StatusCode::CREATED)
+        .body);
+    assert_eq!(
+        t.grants(agent).await,
+        sorted(vec![t.dev_key, t.prod_key, new_key])
+    );
+
+    // Removing it takes production away from the agent again.
+    t.w.as_("olga")
+        .org(t.org)
+        .delete(&format!(
+            "/v1/projects/{}/production-access/{}",
+            t.project,
+            id(&given.body)
+        ))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    assert_eq!(t.grants(agent).await, sorted(vec![t.dev_key, new_key]));
+
+    // The owner's own agent has production: owners are exempt.
+    let olga_agent = t.connect("olga").await;
+    assert_eq!(
+        t.grants(olga_agent).await,
+        sorted(vec![t.dev_key, t.prod_key, new_key])
+    );
+
+    // Bob leaves the workspace: his agent keeps nothing.
+    t.w.exec(
+        "DELETE FROM memberships WHERE org_id = $1 AND user_id = $2",
+        &[t.org, t.bob],
+    )
+    .await;
+    assert!(t.grants(agent).await.is_empty());
+
+    let actors: Vec<String> = t.w.ledger(t.org).await.into_iter().map(|e| e.1).collect();
+    assert!(actors.iter().any(|a| a == "service:policy"), "{actors:?}");
+}
+
+#[tokio::test]
+async fn service_grants_need_the_givers_reach_and_expire_after_six_months() {
+    let t = Team::new().await;
+    let agent = id(&t
+        .w
+        .as_("olga")
+        .org(t.org)
+        .post("/v1/agents", json!({ "name": "deploy-bot" }))
+        .await
+        .expect(StatusCode::CREATED)
+        .body["agent"]);
+    let grant = |who: &'static str, secret: Uuid| {
+        let t = &t;
+        async move {
+            t.w.as_(who)
+                .org(t.org)
+                .post(
+                    &format!("/v1/agents/{agent}/grants"),
+                    json!({ "secret_id": secret }),
+                )
+                .await
+        }
+    };
+    // A member gives development but not production (only managers give production).
+    let r = grant("bob", t.dev_key).await.expect(StatusCode::CREATED);
+    let expires = OffsetDateTime::parse(r.body["expires_at"].as_str().unwrap(), &Rfc3339).unwrap();
+    let days = (expires - OffsetDateTime::now_utc()).whole_days();
+    assert!((180..=185).contains(&days), "{days} days");
+    let r = grant("bob", t.prod_key).await.expect(StatusCode::FORBIDDEN);
+    assert_eq!(r.body["type"], "urn:locksmith:problem:policy-denied");
+
+    // The owner gives production. With the expiry policy off, a grant naming none has none.
+    t.set_policy("olga", "service_grants_expire", false)
+        .await
+        .expect(StatusCode::OK);
+    let r = grant("olga", t.prod_key).await.expect(StatusCode::CREATED);
+    assert!(r.body["expires_at"].is_null());
+
+    // A service agent keeps its explicit grants: the policy sync leaves it alone.
+    assert_eq!(t.grants(agent).await, sorted(vec![t.dev_key, t.prod_key]));
+}

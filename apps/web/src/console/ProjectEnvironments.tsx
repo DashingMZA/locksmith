@@ -6,12 +6,14 @@ import { Badge } from "@locksmith-hq/ui/badge";
 import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
 import { Input } from "@locksmith-hq/ui/input";
-import { useState } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@locksmith-hq/ui/select";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import * as seed from "./data";
 import { write } from "./live";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { Head, warn } from "./kit";
+import { inTime } from "./time";
 
 const without = (xs: string[], x: string) => xs.filter((v) => v !== x);
 
@@ -78,7 +80,7 @@ export function ProjectEnvironments({ p }: { p: seed.Project }) {
         <h2>Environments</h2>
         <p className="muted">
           Each environment holds its own set of secrets. Tag the ones that are production: they are marked everywhere,
-          and access to them can be made to need a second person.
+          and members and their agents reach them only with production access.
         </p>
         <ul className="plain my-4 flex flex-col gap-2.5 [&>li]:flex [&>li]:items-center [&>li]:gap-2.5">
           {p.envs.map((e) => {
@@ -110,8 +112,8 @@ export function ProjectEnvironments({ p }: { p: seed.Project }) {
         {untag && (
           <Alert>
             <AlertDescription>
-              Take the production tag off {untag}? It stops being marked as production, and the second-person rule for
-              production no longer covers it.
+              Take the production tag off {untag}? It stops being marked as production, and members and their agents can
+              then use and change its secrets without production access.
               <Button size="sm" type="button" style={{ marginLeft: "auto" }} onClick={() => tag(untag, false)}>
                 Remove tag
               </Button>
@@ -160,6 +162,103 @@ export function ProjectEnvironments({ p }: { p: seed.Project }) {
           </Button>
         </div>
       </Card>
+      {p.prod.length > 0 && <ProductionAccess p={p} />}
     </section>
+  );
+}
+
+/**
+ * Who may use and change this project's production secrets beyond its managers (GP-1, GP-2). Workspace owners and
+ * admins and the project's admins always can, and only they give or remove access. A person's access applies to all
+ * of their agents.
+ */
+function ProductionAccess({ p }: { p: seed.Project }) {
+  const protecting = seed.policies.items.find((x) => x.policy === "protect_production")?.enabled ?? true;
+  const [list, setList] = useState<{ canManage: boolean; items: seed.ProductionGrant[] } | null>(null);
+  const [pick, setPick] = useState("");
+  useEffect(() => {
+    if (!seed.live.on) return;
+    write(
+      (r) => r.productionAccess(p.id),
+      (l) => l && setList(l),
+      () => setList({ canManage: false, items: [] }),
+    );
+  }, [p.id]);
+  const holders = new Set(list?.items.map((a) => a.who) ?? []);
+  // Members only: owners and admins already reach production.
+  const candidates = seed.members.filter((m) => m.role === "Member" && m.email && !holders.has(m.email));
+  const give = () =>
+    pick &&
+    write(
+      (r) => r.giveProductionAccess(p.id, pick),
+      (l) => {
+        if (l) setList(l);
+        toast.success(`${pick} has production access on ${p.id}`);
+        setPick("");
+      },
+      warn,
+    );
+  const remove = (a: seed.ProductionGrant) =>
+    write(
+      (r) => r.removeProductionAccess(p.id, a.id),
+      (l) => {
+        if (l) setList(l);
+        toast.success(`Removed ${a.who}'s production access`);
+      },
+      warn,
+    );
+  return (
+    <Card variant="panel" className="panel form mt-5" role="region" aria-labelledby="prod-access">
+      <h2 id="prod-access">Production access</h2>
+      <p className="muted">
+        {protecting
+          ? `Workspace owners and admins and ${p.id}'s admins use and change production secrets. Anyone else needs production access, and it applies to all of their agents.`
+          : "Protect production is off for this workspace (Agent Gateway settings): everyone who can use this project's secrets reaches production too."}
+      </p>
+      {!seed.live.on ? (
+        <p className="muted">Connect a workspace to give production access.</p>
+      ) : !list ? null : (
+        <>
+          {list.items.length === 0 ? (
+            <p className="muted">Nobody beyond the managers.</p>
+          ) : (
+            <ul className="plain my-4 flex flex-col gap-2.5 [&>li]:flex [&>li]:items-center [&>li]:gap-2.5">
+              {list.items.map((a) => (
+                <li key={a.id}>
+                  <span>{a.group ? `Group ${a.who}` : a.who}</span>
+                  {a.expires && <Badge variant="outline">ends {inTime(a.expires)}</Badge>}
+                  <span className="ml-auto" />
+                  {list.canManage && (
+                    <RowActions
+                      name={a.who}
+                      actions={[{ label: "Remove production access", danger: true, run: () => remove(a) }]}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {list.canManage && candidates.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={pick} onValueChange={setPick}>
+                <SelectTrigger aria-label="Member" className="w-64">
+                  <SelectValue placeholder="Choose a member" />
+                </SelectTrigger>
+                <SelectContent>
+                  {candidates.map((m) => (
+                    <SelectItem key={m.email} value={m.email}>
+                      {m.email}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button variant="outline" size="sm" type="button" disabled={!pick} onClick={give}>
+                Give production access
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
   );
 }

@@ -202,7 +202,7 @@ pub async fn create(
         .with_org(org, move |c| {
             Box::pin(async move {
                 access
-                    .require(c, project_id, ProjectRole::Developer)
+                    .require_in(c, project_id, environment_id, ProjectRole::Developer)
                     .await?;
                 require_secret(c, project_id, environment_id, secret_id, true).await?;
                 let next: i32 = sql::query_scalar(

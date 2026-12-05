@@ -25,6 +25,8 @@ pub enum Kind {
     PlanFeature,
     /// The workspace's plan includes no more of what is being created.
     PlanLimit,
+    /// A workspace policy refuses it (GP-1): the detail names the policy and who can allow it.
+    PolicyDenied,
     NotFound,
     Conflict,
     PayloadTooLarge,
@@ -43,7 +45,8 @@ impl Kind {
             Kind::EmailVerificationRequired
             | Kind::Forbidden
             | Kind::PlanFeature
-            | Kind::PlanLimit => StatusCode::FORBIDDEN,
+            | Kind::PlanLimit
+            | Kind::PolicyDenied => StatusCode::FORBIDDEN,
             Kind::NotFound => StatusCode::NOT_FOUND,
             Kind::Conflict => StatusCode::CONFLICT,
             Kind::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -64,6 +67,7 @@ impl Kind {
             Kind::Forbidden => "forbidden",
             Kind::PlanFeature => "plan-feature",
             Kind::PlanLimit => "plan-limit",
+            Kind::PolicyDenied => "policy-denied",
             Kind::NotFound => "not-found",
             Kind::Conflict => "conflict",
             Kind::PayloadTooLarge => "payload-too-large",
@@ -83,6 +87,7 @@ impl Kind {
             Kind::Forbidden => "Forbidden",
             Kind::PlanFeature => "Not included in this plan",
             Kind::PlanLimit => "Plan limit reached",
+            Kind::PolicyDenied => "Refused by a workspace policy",
             Kind::NotFound => "Resource not found",
             Kind::Conflict => "Conflict",
             Kind::PayloadTooLarge => "Request body too large",

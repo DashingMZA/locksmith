@@ -8,6 +8,30 @@ export const live = { on: false };
 /** Whether every agent of the workspace is paused (T8): read from the API when connected; sample data starts unpaused. */
 export const agentPause = { on: false };
 
+/** A built-in policy the workspace enforces (owner decisions GP-1 to GP-7). Every policy ships on. */
+export interface PolicyState {
+  policy: "protect_production" | "service_grants_expire";
+  enabled: boolean;
+}
+/** The workspace's policies: read from the API when connected; sample data shows the defaults. */
+export const policies: { items: PolicyState[] } = {
+  items: [
+    { policy: "protect_production", enabled: true },
+    { policy: "service_grants_expire", enabled: true },
+  ],
+};
+
+/** Production access on one project beyond its managers, as the Environments page lists it. */
+export interface ProductionGrant {
+  id: string;
+  /** The member's email, or the group's id (groups are Team). */
+  who: string;
+  group: boolean;
+  /** Unix seconds, or null until removed. */
+  expires: number | null;
+  reason: string;
+}
+
 const m = 60,
   h = 3600,
   d = 86400;

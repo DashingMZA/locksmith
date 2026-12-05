@@ -23,6 +23,7 @@ pub mod migrate;
 pub mod notify;
 pub mod oauth_clients;
 pub mod plans;
+pub mod policy;
 pub mod problem;
 pub mod project_access;
 pub mod seal_keys;
