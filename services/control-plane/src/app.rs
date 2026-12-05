@@ -54,7 +54,7 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
     tags(
         (name = "health", description = "Liveness and readiness"),
         (name = "auth", description = "Sign-in and sign-out markers for the audit ledger; human bearer token only"),
-        (name = "orgs"), (name = "plans", description = "What the bound workspace's plan includes. A plan never gates reading, writing, unlocking or exporting a secret"), (name = "policies", description = "Built-in policies the workspace enforces (on by default) and production access on projects"), (name = "projects"), (name = "environments"), (name = "secrets"),
+        (name = "orgs"), (name = "plans", description = "What the bound workspace's plan includes. A plan never gates reading, writing, unlocking or exporting a secret"), (name = "policies", description = "Built-in policies the workspace enforces (on by default) and production access on projects"), (name = "grants", description = "Keys and environments given to people and groups, and restricted secrets (PK-1 to PK-7)"), (name = "projects"), (name = "environments"), (name = "secrets"),
         (name = "notifications", description = "The caller's inbox, and the org's notification rules and channels (owners and admins)"),
         (name = "agents", description = "Agent identities, their relay grants, agent tokens and the token-signing JWKS"),
         (name = "workload-identities", description = "Workload identity trust policies and the exchange of an external OIDC token for an agent token"),

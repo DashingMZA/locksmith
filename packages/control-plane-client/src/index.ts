@@ -66,6 +66,9 @@ export type PolicyKey = components["schemas"]["PolicyKey"];
 export type ProductionAccess = components["schemas"]["ProductionAccess"];
 export type ProductionAccessList = components["schemas"]["ProductionAccessList"];
 export type NewProductionAccess = components["schemas"]["NewProductionAccess"];
+export type AccessGrant = components["schemas"]["AccessGrant"];
+export type NewAccessGrant = components["schemas"]["NewAccessGrant"];
+export type AccessGrantPatch = components["schemas"]["AccessGrantPatch"];
 /** The bound workspace's plan, its paid features, its limits (null is unlimited) and what it uses (T12). */
 export type Entitlements = Json<paths["/v1/entitlements"]["get"]["responses"][200]>;
 export type DefaultEnvironment = Json<
@@ -286,6 +289,17 @@ export interface Client {
   /** Give a member production access on a project (workspace owners and admins, project admins). */
   giveProductionAccess(projectId: string, body: NewProductionAccess): Promise<ProductionAccess>;
   removeProductionAccess(projectId: string, accessId: string): Promise<void>;
+  /** Keys and environments given to people and groups: on projects the caller manages, and the caller's own. */
+  listAccessGrants(filter?: { project_id?: string; user_id?: string; secret_id?: string }): Promise<AccessGrant[]>;
+  /** Give a member one key or a whole environment (workspace owners and admins, project admins). */
+  giveAccessGrant(body: NewAccessGrant): Promise<AccessGrant>;
+  /** Renew a grant (`expires_at`, `null` for until removed) or change whether it writes. */
+  changeAccessGrant(grantId: string, body: AccessGrantPatch): Promise<AccessGrant>;
+  removeAccessGrant(grantId: string): Promise<void>;
+  /** Restrict a secret, or open it to its project again (workspace owners and admins, project admins). */
+  setSecretRestricted(projectId: string, envId: string, secretId: string, restricted: boolean): Promise<void>;
+  /** Restrict every secret of an environment, or open them again. */
+  setEnvironmentRestricted(projectId: string, envId: string, restricted: boolean): Promise<void>;
   /** Replaces that list (owners and admins). */
   setDefaultEnvironments(items: { name: string; production?: boolean }[]): Promise<DefaultEnvironment[]>;
   /**
@@ -501,6 +515,28 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
           params: { path: { project_id, access_id } },
         }),
       ),
+    listAccessGrants: async (filter) =>
+      (await run(c.GET("/v1/access-grants", { params: { query: filter ?? {} } }))).items,
+    giveAccessGrant: (body) => run(c.POST("/v1/access-grants", { body })),
+    changeAccessGrant: (grant_id, body) =>
+      run(c.PATCH("/v1/access-grants/{grant_id}", { params: { path: { grant_id } }, body })),
+    removeAccessGrant: (grant_id) => run(c.DELETE("/v1/access-grants/{grant_id}", { params: { path: { grant_id } } })),
+    setSecretRestricted: async (project_id, environment_id, secret_id, restricted) => {
+      await run(
+        c.PUT("/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/restricted", {
+          params: { path: { project_id, environment_id, secret_id } },
+          body: { restricted },
+        }),
+      );
+    },
+    setEnvironmentRestricted: async (project_id, environment_id, restricted) => {
+      await run(
+        c.PUT("/v1/projects/{project_id}/environments/{environment_id}/restricted", {
+          params: { path: { project_id, environment_id } },
+          body: { restricted },
+        }),
+      );
+    },
     setDefaultEnvironments: async (items) =>
       (await run(c.PUT("/v1/orgs/current/default-environments", { body: { items } }))).items,
     listSecrets: (project_id, environment_id) =>

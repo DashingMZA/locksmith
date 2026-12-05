@@ -383,6 +383,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/access-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Keys and environments given to people and groups (expired ones included)
+         * @description Lists the grants on projects the caller manages, and the grants to the caller or to one of their groups.
+         */
+        get: operations["list_access_grants"];
+        put?: never;
+        /**
+         * Give a member one key or a whole environment (workspace owners and admins, project admins)
+         * @description Adds to the member's project role: a member outside the project sees only what was given. Every agent the member connected follows it within the gateway's 10-second grant cache. Giving it again replaces what it allows, its end and reason.
+         */
+        post: operations["give_access_grant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access-grants/{grant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a grant (those who manage its project, its giver, or the member it was given to)
+         * @description The member's agents lose what it gave within the gateway's 10-second grant cache.
+         */
+        delete: operations["remove_access_grant"];
+        options?: never;
+        head?: never;
+        /** Renew a grant or change what it allows (workspace owners and admins, project admins) */
+        patch: operations["change_access_grant"];
+        trace?: never;
+    };
     "/v1/agent-profiles": {
         parameters: {
             query?: never;
@@ -1348,6 +1393,23 @@ export interface paths {
         patch: operations["update_environment"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/environments/{environment_id}/restricted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Restrict every secret of an environment, or open them again (workspace owners and admins, project admins) */
+        put: operations["set_environment_restricted"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/environments/{environment_id}/seal-key": {
         parameters: {
             query?: never;
@@ -1400,6 +1462,26 @@ export interface paths {
         head?: never;
         /** Update secret metadata */
         patch: operations["update_secret"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/restricted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Restrict a secret, or open it to the project again (workspace owners and admins, project admins)
+         * @description A restricted secret is reached only by those who manage the project and those granted it; the project still sees its name.
+         */
+        put: operations["set_secret_restricted"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions": {
@@ -1556,6 +1638,59 @@ export interface components {
             /** Format: uuid */
             org_id: string;
             role: components["schemas"]["OrgRole"];
+        };
+        /** @description One key, or every secret of one environment, given to one member or one group. */
+        AccessGrant: {
+            /** @description Not expired. */
+            active: boolean;
+            /** @description Whether the caller may renew or change it (they manage its project). */
+            can_manage: boolean;
+            /** @description Also writes new versions; otherwise they see it and their agents use it. */
+            can_write: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            created_by?: string | null;
+            /** Format: uuid */
+            environment_id: string;
+            /**
+             * Format: date-time
+             * @description When it ends by itself; unset until removed.
+             */
+            expires_at?: string | null;
+            /**
+             * Format: uuid
+             * @description The group it was given to (Team; unset for a member).
+             */
+            group_id?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            reason: string;
+            /**
+             * Format: uuid
+             * @description The one key; unset for the whole environment (new secrets included).
+             */
+            secret_id?: string | null;
+            /**
+             * Format: uuid
+             * @description The member it was given to (unset for a group).
+             */
+            user_id?: string | null;
+        };
+        AccessGrantList: {
+            items: components["schemas"]["AccessGrant"][];
+        };
+        /** @description `PATCH` body: renew (a new end, or `null` for until removed) and/or change what it allows. */
+        AccessGrantPatch: {
+            can_write?: boolean | null;
+            /**
+             * Format: date-time
+             * @description A new end (RFC 3339, in the future), or `null` to keep it until removed. Omit to leave
+             *     it as it is.
+             */
+            expires_at?: string | null;
         };
         /** @description One unexpired grant, as the gateway needs it. Ids, a name and a mode: never a value. */
         ActiveGrant: {
@@ -2040,6 +2175,11 @@ export interface components {
             production: boolean;
             /** Format: uuid */
             project_id: string;
+            /**
+             * @description Restricted: only the workspace's owners and admins, the project's admins and those
+             *     granted it reach its secrets (PK-3).
+             */
+            restricted: boolean;
             /** Format: date-time */
             updated_at: string;
         };
@@ -2266,6 +2406,31 @@ export interface components {
             email: string | null;
             role: components["schemas"]["OrgRole"];
             /** Format: uuid */
+            user_id: string;
+        };
+        NewAccessGrant: {
+            /** @description Also write new versions (default: see it and let their agents use it). */
+            can_write?: boolean;
+            /** Format: uuid */
+            environment_id: string;
+            /**
+             * Format: date-time
+             * @description Optional end (RFC 3339, in the future). Omit to keep it until removed.
+             */
+            expires_at?: string | null;
+            /** Format: uuid */
+            project_id: string;
+            /** @description Why, for the record (at most 256 characters). */
+            reason?: string;
+            /**
+             * Format: uuid
+             * @description One key of the environment; omit for every secret of it, new ones included.
+             */
+            secret_id?: string | null;
+            /**
+             * Format: uuid
+             * @description The member to give it to (a member of the workspace).
+             */
             user_id: string;
         };
         NewAgent: {
@@ -2811,6 +2976,11 @@ export interface components {
                 production: boolean;
                 /** Format: uuid */
                 project_id: string;
+                /**
+                 * @description Restricted: only the workspace's owners and admins, the project's admins and those
+                 *     granted it reach its secrets (PK-3).
+                 */
+                restricted: boolean;
                 /** Format: date-time */
                 updated_at: string;
             }[];
@@ -2912,6 +3082,11 @@ export interface components {
                 name: string;
                 /** Format: uuid */
                 project_id: string;
+                /**
+                 * @description Only the workspace's owners and admins, the project's admins and those granted it reach
+                 *     it (PK-3). Its environment can be restricted as a whole too.
+                 */
+                restricted: boolean;
                 /** Format: date-time */
                 updated_at: string;
                 /**
@@ -3256,6 +3431,9 @@ export interface components {
             /** @description The caller's `User-Agent`, as sent; stored without control characters, at most 512. */
             user_agent?: string | null;
         };
+        Restriction: {
+            restricted: boolean;
+        };
         /** @description One agent whose MCP access was revoked. */
         RevokedAgentClient: {
             /** Format: uuid */
@@ -3310,6 +3488,11 @@ export interface components {
             name: string;
             /** Format: uuid */
             project_id: string;
+            /**
+             * @description Only the workspace's owners and admins, the project's admins and those granted it reach
+             *     it (PK-3). Its environment can be restricted as a whole too.
+             */
+            restricted: boolean;
             /** Format: date-time */
             updated_at: string;
             /**
@@ -4696,6 +4879,296 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_access_grants: {
+        parameters: {
+            query?: {
+                /** @description Only grants in this project. */
+                project_id?: string;
+                /** @description Only grants to this member (not through a group). */
+                user_id?: string;
+                /** @description Only grants on this secret, or on its whole environment. */
+                secret_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGrantList"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    give_access_grant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAccessGrant"];
+            };
+        };
+        responses: {
+            /** @description Given */
+            201: {
+                headers: {
+                    /** @description URL of the new resource */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGrant"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remove_access_grant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Grant id */
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_access_grant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Grant id */
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessGrantPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGrant"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -9630,6 +10103,89 @@ export interface operations {
             };
         };
     };
+    set_environment_restricted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project id */
+                project_id: string;
+                /** @description Environment id */
+                environment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Restriction"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Restriction"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_seal_key: {
         parameters: {
             query?: never;
@@ -10011,6 +10567,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Secret"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_secret_restricted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project id */
+                project_id: string;
+                /** @description Environment id */
+                environment_id: string;
+                /** @description Secret id */
+                secret_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Restriction"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Restriction"];
                 };
             };
             /** @description Invalid request */

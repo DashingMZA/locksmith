@@ -6,6 +6,7 @@
 import { detectService } from "@locksmith/service-catalog";
 import {
   buildWorkloadIdentity,
+  type AccessGrant,
   type AgentGrant,
   type AgentSession,
   type AuditEvent,
@@ -533,6 +534,41 @@ export const remote = {
     await api!.removeProductionAccess(id("project", project), accessId);
     return remote.productionAccess(project);
   },
+  /** Gives a member one key (`secretId`) or every secret of the environment (`null`), PK-1. */
+  async giveAccess(
+    email: string,
+    project: string,
+    env: string,
+    secretId: string | null,
+    canWrite: boolean,
+    expires: number | null,
+  ): Promise<seed.PersonGrant> {
+    const g = await api!.giveAccessGrant({
+      user_id: id("member", email),
+      project_id: id("project", project),
+      environment_id: id("env", `${project}/${env}`),
+      secret_id: secretId,
+      can_write: canWrite,
+      expires_at: iso(expires),
+    });
+    return toPersonGrant(g);
+  },
+  /** Renews a person's grant from now, or changes whether it writes. */
+  async changeAccess(grantId: string, change: { expires?: number | null; canWrite?: boolean }) {
+    return toPersonGrant(
+      await api!.changeAccessGrant(grantId, {
+        ...("expires" in change ? { expires_at: iso(change.expires ?? null) } : {}),
+        ...(change.canWrite !== undefined ? { can_write: change.canWrite } : {}),
+      }),
+    );
+  },
+  async removeAccess(grantId: string) {
+    await api!.removeAccessGrant(grantId);
+  },
+  /** Restricts a secret to those who manage its project and those granted it, or opens it again (PK-3). */
+  async restrict(secretId: string, project: string, env: string, restricted: boolean) {
+    await api!.setSecretRestricted(id("project", project), id("env", `${project}/${env}`), secretId, restricted);
+  },
   /** Pauses or resumes every agent of the workspace. */
   async pauseAgents(paused: boolean) {
     seed.agentPause.on = await api!.setAgentPause(paused);
@@ -563,6 +599,27 @@ export const remote = {
     throw new Error(`${what} is not connected to the control plane yet.`);
   },
 };
+
+/** A project's or an environment's name from its id, as the console names them. */
+const nameOf = (map: Map<string, string>, value: string) => [...map].find(([, v]) => v === value)?.[0];
+
+/** A grant to a person or a group as the Grants page keeps it. */
+function toPersonGrant(a: AccessGrant): seed.PersonGrant {
+  const project = nameOf(ids.project, a.project_id) ?? a.project_id;
+  const env = (nameOf(ids.env, a.environment_id) ?? `${project}/${a.environment_id}`).split("/").slice(1).join("/");
+  return {
+    id: a.id,
+    who: a.user_id ? refName(`user:${a.user_id}`) : (a.group_id ?? ""),
+    group: !a.user_id,
+    project,
+    env,
+    secret: a.secret_id ?? null,
+    canWrite: a.can_write,
+    expires: a.expires_at ? secs(a.expires_at) : null,
+    given: secs(a.created_at),
+    canManage: a.can_manage,
+  };
+}
 
 /** A notification as the console's stores keep it. The words come from the API, the same as the email's. */
 function toNotice(n: Notification) {
@@ -745,6 +802,7 @@ export async function load(
           version: s.version_count,
           updated: secs(s.updated_at),
           lastUsed: null, // the API does not report it
+          restricted: s.restricted || e.restricted,
           grants: grants
             .filter((g) => g.secret_id === s.id)
             .map((g) => ({
@@ -828,6 +886,15 @@ export async function load(
       ? (await api.listInvites()).filter((i) => !i.accepted_at && !i.revoked_at && Date.parse(i.expires_at) > now)
       : [];
   for (const m of members) if (m.email) ids.member.set(m.email, m.user_id);
+  // Grants to people are not needed to open the console either (and need the members' emails): an API without them shows none.
+  put(
+    seed.personGrants,
+    (
+      await Promise.resolve()
+        .then(() => api.listAccessGrants())
+        .catch(() => [])
+    ).map(toPersonGrant),
+  );
   for (const i of invites) ids.invite.set(i.email, i.id);
   const pending = invites.map((i) => ({
     name: i.email.split("@")[0]!,
@@ -871,7 +938,13 @@ export async function load(
         (a, b) => (!a ? b : !b ? a : rank[a] >= rank[b] ? a : b),
         undefined,
       );
-      if (best) seed.projectMembers[p.name] = { [viewer.email]: cap(best) as seed.ProjectRole };
+      // Without a role, a grant to the viewer (or to a group of theirs) in the project still opens it (PK-2): they
+      // see the granted secrets only, so they open it as a viewer.
+      const granted = seed.personGrants.some(
+        (g) => g.project === p.name && (g.who === viewer.email || (g.group && !g.canManage)),
+      );
+      const role = best ?? (granted ? "viewer" : undefined);
+      if (role) seed.projectMembers[p.name] = { [viewer.email]: cap(role) as seed.ProjectRole };
     });
   }
 

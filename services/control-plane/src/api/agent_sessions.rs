@@ -130,7 +130,7 @@ pub async fn report(
                         .as_deref()
                         .and_then(|u| agent_profile::clean(u, agent_profile::USER_AGENT_MAX));
                     // Opened the first time, moved on afterwards (one row per token, kind and
-                    // slug, 0045). Inserted only for an agent of this org (row-level security
+                    // slug, 0046). Inserted only for an agent of this org (row-level security
                     // scopes the select), so a deleted agent's session is skipped, not an error.
                     sql::query(
                         "INSERT INTO agent_sessions \

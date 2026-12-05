@@ -223,8 +223,13 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
     ),
     (
         45,
+        "access grants",
+        include_str!("../migrations/0045_access_grants.sql"),
+    ),
+    (
+        46,
         "session events",
-        include_str!("../migrations/0045_session_events.sql"),
+        include_str!("../migrations/0046_session_events.sql"),
     ),
 ];
 

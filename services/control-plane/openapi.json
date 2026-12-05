@@ -32,6 +32,127 @@
         ],
         "type": "object"
       },
+      "AccessGrant": {
+        "description": "One key, or every secret of one environment, given to one member or one group.",
+        "properties": {
+          "active": {
+            "description": "Not expired.",
+            "type": "boolean"
+          },
+          "can_manage": {
+            "description": "Whether the caller may renew or change it (they manage its project).",
+            "type": "boolean"
+          },
+          "can_write": {
+            "description": "Also writes new versions; otherwise they see it and their agents use it.",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When it ends by itself; unset until removed.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group_id": {
+            "description": "The group it was given to (Team; unset for a member).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "secret_id": {
+            "description": "The one key; unset for the whole environment (new secrets included).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "description": "The member it was given to (unset for a group).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "environment_id",
+          "can_write",
+          "active",
+          "reason",
+          "created_at",
+          "can_manage"
+        ],
+        "type": "object"
+      },
+      "AccessGrantList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccessGrant"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AccessGrantPatch": {
+        "additionalProperties": false,
+        "description": "`PATCH` body: renew (a new end, or `null` for until removed) and/or change what it allows.",
+        "properties": {
+          "can_write": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "description": "A new end (RFC 3339, in the future), or `null` to keep it until removed. Omit to leave\nit as it is.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ActiveGrant": {
         "description": "One unexpired grant, as the gateway needs it. Ids, a name and a mode: never a value.",
         "properties": {
@@ -1358,6 +1479,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "restricted": {
+            "description": "Restricted: only the workspace's owners and admins, the project's admins and those\ngranted it reach its secrets (PK-3).",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -1369,6 +1494,7 @@
           "name",
           "description",
           "production",
+          "restricted",
           "created_at",
           "updated_at"
         ],
@@ -1972,6 +2098,54 @@
           "email",
           "role",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "NewAccessGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "can_write": {
+            "description": "Also write new versions (default: see it and let their agents use it).",
+            "type": "boolean"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "Optional end (RFC 3339, in the future). Omit to keep it until removed.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, for the record (at most 256 characters).",
+            "type": "string"
+          },
+          "secret_id": {
+            "description": "One key of the environment; omit for every secret of it, new ones included.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "description": "The member to give it to (a member of the workspace).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "project_id",
+          "environment_id"
         ],
         "type": "object"
       },
@@ -3363,6 +3537,10 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "restricted": {
+                  "description": "Restricted: only the workspace's owners and admins, the project's admins and those\ngranted it reach its secrets (PK-3).",
+                  "type": "boolean"
+                },
                 "updated_at": {
                   "format": "date-time",
                   "type": "string"
@@ -3374,6 +3552,7 @@
                 "name",
                 "description",
                 "production",
+                "restricted",
                 "created_at",
                 "updated_at"
               ],
@@ -3699,6 +3878,10 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "restricted": {
+                  "description": "Only the workspace's owners and admins, the project's admins and those granted it reach\nit (PK-3). Its environment can be restricted as a whole too.",
+                  "type": "boolean"
+                },
                 "updated_at": {
                   "format": "date-time",
                   "type": "string"
@@ -3717,6 +3900,7 @@
                 "name",
                 "description",
                 "version_count",
+                "restricted",
                 "created_at",
                 "updated_at"
               ],
@@ -4764,6 +4948,18 @@
         ],
         "type": "object"
       },
+      "Restriction": {
+        "additionalProperties": false,
+        "properties": {
+          "restricted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restricted"
+        ],
+        "type": "object"
+      },
       "RevokedAgentClient": {
         "description": "One agent whose MCP access was revoked.",
         "properties": {
@@ -4890,6 +5086,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "restricted": {
+            "description": "Only the workspace's owners and admins, the project's admins and those granted it reach\nit (PK-3). Its environment can be restricted as a whole too.",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -4908,6 +5108,7 @@
           "name",
           "description",
           "version_count",
+          "restricted",
           "created_at",
           "updated_at"
         ],
@@ -6889,6 +7090,396 @@
         "summary": "Readiness probe",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/v1/access-grants": {
+      "get": {
+        "description": "Lists the grants on projects the caller manages, and the grants to the caller or to one of their groups.",
+        "operationId": "list_access_grants",
+        "parameters": [
+          {
+            "description": "Only grants in this project.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only grants to this member (not through a group).",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only grants on this secret, or on its whole environment.",
+            "in": "query",
+            "name": "secret_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessGrantList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Keys and environments given to people and groups (expired ones included)",
+        "tags": [
+          "grants"
+        ]
+      },
+      "post": {
+        "description": "Adds to the member's project role: a member outside the project sees only what was given. Every agent the member connected follows it within the gateway's 10-second grant cache. Giving it again replaces what it allows, its end and reason.",
+        "operationId": "give_access_grant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAccessGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessGrant"
+                }
+              }
+            },
+            "description": "Given",
+            "headers": {
+              "Location": {
+                "description": "URL of the new resource",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Give a member one key or a whole environment (workspace owners and admins, project admins)",
+        "tags": [
+          "grants"
+        ]
+      }
+    },
+    "/v1/access-grants/{grant_id}": {
+      "delete": {
+        "description": "The member's agents lose what it gave within the gateway's 10-second grant cache.",
+        "operationId": "remove_access_grant",
+        "parameters": [
+          {
+            "description": "Grant id",
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Remove a grant (those who manage its project, its giver, or the member it was given to)",
+        "tags": [
+          "grants"
+        ]
+      },
+      "patch": {
+        "operationId": "change_access_grant",
+        "parameters": [
+          {
+            "description": "Grant id",
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessGrantPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessGrant"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Renew a grant or change what it allows (workspace owners and admins, project admins)",
+        "tags": [
+          "grants"
         ]
       }
     },
@@ -13236,6 +13827,124 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/environments/{environment_id}/restricted": {
+      "put": {
+        "operationId": "set_environment_restricted",
+        "parameters": [
+          {
+            "description": "Project id",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment id",
+            "in": "path",
+            "name": "environment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Restriction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restriction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Restrict every secret of an environment, or open them again (workspace owners and admins, project admins)",
+        "tags": [
+          "grants"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/environments/{environment_id}/seal-key": {
       "get": {
         "operationId": "get_seal_key",
@@ -13886,6 +14595,135 @@
         "summary": "Update secret metadata",
         "tags": [
           "secrets"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/restricted": {
+      "put": {
+        "description": "A restricted secret is reached only by those who manage the project and those granted it; the project still sees its name.",
+        "operationId": "set_secret_restricted",
+        "parameters": [
+          {
+            "description": "Project id",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Environment id",
+            "in": "path",
+            "name": "environment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Secret id",
+            "in": "path",
+            "name": "secret_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Restriction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restriction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Restrict a secret, or open it to the project again (workspace owners and admins, project admins)",
+        "tags": [
+          "grants"
         ]
       }
     },
@@ -15051,6 +15889,10 @@
     {
       "description": "Built-in policies the workspace enforces (on by default) and production access on projects",
       "name": "policies"
+    },
+    {
+      "description": "Keys and environments given to people and groups, and restricted secrets (PK-1 to PK-7)",
+      "name": "grants"
     },
     {
       "name": "projects"

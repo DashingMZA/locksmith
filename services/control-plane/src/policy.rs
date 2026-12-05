@@ -29,7 +29,9 @@ use crate::audit;
 use crate::auth::OrgRole;
 use crate::db::sql;
 use crate::problem::{ApiError, Kind};
-use crate::project_access::{Access, Caller, ProjectAccessSource, ProjectRole, ProjectScope};
+use crate::project_access::{
+    Access, Caller, ProjectAccessSource, ProjectRole, ProjectScope, Reach,
+};
 
 /// Who the ledger names for a grant the policies added or removed.
 pub const POLICY_ACTOR: Actor = Actor::Service(Code::new("policy"));
@@ -173,42 +175,212 @@ pub async fn is_production(
     Ok(production.unwrap_or(false))
 }
 
-/// The enabled secrets a caller may use themselves: those of the projects where their role reads
-/// values (`developer` or `admin`; a viewer sees names only), less production secrets they do
-/// not reach. A person's agent never gets more than this.
-pub async fn usable_secrets(c: &mut PgConnection, access: &Access) -> Result<Vec<Uuid>, ApiError> {
-    let scope = access.scope(c).await?;
-    let caller = access.caller();
-    let rows: Vec<(Uuid, Uuid, bool)> = sql::query_as(
-        "SELECT s.id, s.project_id, e.production FROM secrets s \
+/// The refusal for using or writing a restricted secret (`403 policy-denied`, PK-3).
+pub fn restricted() -> ApiError {
+    ApiError::new(
+        Kind::PolicyDenied,
+        "This secret is restricted. The workspace owner or the project's admin can give you \
+         access to it on the Grants page.",
+    )
+}
+
+/// The refusal for giving a person or a group a key, or an agent a restricted key, without
+/// managing the project (PK-6).
+pub fn grant_managers_only() -> ApiError {
+    ApiError::new(
+        Kind::PolicyDenied,
+        "Only the workspace owner or the project's admin gives this access.",
+    )
+}
+
+/// What the access rules need to know about one secret.
+#[derive(Debug, Clone, Copy)]
+pub struct SecretFacts {
+    pub project_id: Uuid,
+    pub environment_id: Uuid,
+    pub secret_id: Uuid,
+    /// The secret or its environment is restricted (PK-3).
+    pub restricted: bool,
+    /// Its environment is tagged production.
+    pub production: bool,
+}
+
+/// The facts of a secret of the project and environment, `None` when there is no such secret.
+pub async fn secret_facts(
+    c: &mut PgConnection,
+    project_id: Uuid,
+    environment_id: Uuid,
+    secret_id: Uuid,
+) -> Result<Option<SecretFacts>, ApiError> {
+    let row: Option<(bool, bool)> = sql::query_as(
+        "SELECT s.restricted OR e.restricted, e.production FROM secrets s \
          JOIN environments e ON e.org_id = s.org_id AND e.id = s.environment_id \
+         WHERE s.id = $1 AND s.project_id = $2 AND s.environment_id = $3",
+    )
+    .bind(secret_id)
+    .bind(project_id)
+    .bind(environment_id)
+    .fetch_optional(c)
+    .await?;
+    Ok(row.map(|(restricted, production)| SecretFacts {
+        project_id,
+        environment_id,
+        secret_id,
+        restricted,
+        production,
+    }))
+}
+
+/// Whether the caller sees the secret's name: any role on its project, or a grant on it.
+pub fn may_see(reach: &Reach, f: &SecretFacts) -> bool {
+    reach.scope.role_on(f.project_id).is_some()
+        || reach
+            .granted(f.project_id, f.environment_id, f.secret_id)
+            .is_some()
+}
+
+/// Whether the caller (and so every agent that follows them) may use the secret: they hold a
+/// grant on it; or their role reads values (`developer` and up), they manage the project or the
+/// secret is not restricted, and they reach production when it is in production. `production`
+/// caches [`reaches_production`] per project.
+pub async fn may_use(
+    c: &mut PgConnection,
+    caller: &Caller,
+    reach: &Reach,
+    f: &SecretFacts,
+    production: &mut BTreeMap<Uuid, bool>,
+) -> Result<bool, ApiError> {
+    if reach
+        .granted(f.project_id, f.environment_id, f.secret_id)
+        .is_some()
+    {
+        return Ok(true);
+    }
+    if !reach
+        .scope
+        .role_on(f.project_id)
+        .is_some_and(|role| role >= ProjectRole::Developer)
+    {
+        return Ok(false);
+    }
+    if f.restricted && !manages_production(caller, &reach.scope, f.project_id) {
+        return Ok(false);
+    }
+    if !f.production {
+        return Ok(true);
+    }
+    if let Some(r) = production.get(&f.project_id) {
+        return Ok(*r);
+    }
+    let r = reaches_production(c, caller, &reach.scope, f.project_id).await?;
+    production.insert(f.project_id, r);
+    Ok(r)
+}
+
+/// Whether the caller may write the secret (a new version, its name), else the refusal: `404`
+/// when they do not see it; `403` when their role is below `developer` and no grant writes it;
+/// `403 policy-denied` when it is restricted or in production and they do not reach it. A grant
+/// with `can_write` always may.
+pub async fn check_write(
+    c: &mut PgConnection,
+    caller: &Caller,
+    reach: &Reach,
+    f: &SecretFacts,
+) -> Result<(), ApiError> {
+    if !may_see(reach, f) {
+        return Err(ApiError::not_found());
+    }
+    if reach.granted(f.project_id, f.environment_id, f.secret_id) == Some(true) {
+        return Ok(());
+    }
+    if !reach
+        .scope
+        .role_on(f.project_id)
+        .is_some_and(|role| role >= ProjectRole::Developer)
+    {
+        return Err(ApiError::forbidden());
+    }
+    if f.restricted && !manages_production(caller, &reach.scope, f.project_id) {
+        return Err(restricted());
+    }
+    if f.production && !reaches_production(c, caller, &reach.scope, f.project_id).await? {
+        return Err(production_protected());
+    }
+    Ok(())
+}
+
+/// Whether the caller may write in the environment (add a secret), else the refusal, by the
+/// rules of [`check_write`] at environment level: a grant on the whole environment that writes
+/// counts; with `any_secret`, so does a grant that writes one secret of it (fetching the
+/// environment's seal key to seal that secret's value).
+pub async fn check_environment_write(
+    c: &mut PgConnection,
+    caller: &Caller,
+    reach: &Reach,
+    project_id: Uuid,
+    environment_id: Uuid,
+    any_secret: bool,
+) -> Result<(), ApiError> {
+    let env: Option<(bool, bool)> = sql::query_as(
+        "SELECT restricted, production FROM environments WHERE id = $1 AND project_id = $2",
+    )
+    .bind(environment_id)
+    .bind(project_id)
+    .fetch_optional(&mut *c)
+    .await?;
+    let role = reach.scope.role_on(project_id);
+    let granted = if any_secret {
+        reach.granted_in(project_id, environment_id)
+    } else {
+        reach.granted_environment(project_id, environment_id)
+    };
+    let Some((restricted_env, production)) = env else {
+        return Err(ApiError::not_found());
+    };
+    if role.is_none() && reach.granted_in(project_id, environment_id).is_none() {
+        return Err(ApiError::not_found());
+    }
+    if granted == Some(true) {
+        return Ok(());
+    }
+    if !role.is_some_and(|r| r >= ProjectRole::Developer) {
+        return Err(ApiError::forbidden());
+    }
+    if restricted_env && !manages_production(caller, &reach.scope, project_id) {
+        return Err(restricted());
+    }
+    if production && !reaches_production(c, caller, &reach.scope, project_id).await? {
+        return Err(production_protected());
+    }
+    Ok(())
+}
+
+/// The enabled secrets a caller may use themselves ([`may_use`]): by role (`developer` or
+/// `admin`; a viewer sees names only) less restricted secrets and production they do not reach,
+/// plus every secret granted to them or their groups. A person's agent never gets more than this.
+pub async fn usable_secrets(c: &mut PgConnection, access: &Access) -> Result<Vec<Uuid>, ApiError> {
+    let reach = access.reach(c).await?;
+    let caller = access.caller();
+    let rows: Vec<(Uuid, Uuid, Uuid, bool, bool)> = sql::query_as(
+        "SELECT s.id, s.project_id, s.environment_id, s.restricted OR e.restricted, e.production \
+         FROM secrets s JOIN environments e ON e.org_id = s.org_id AND e.id = s.environment_id \
          WHERE s.disabled_at IS NULL ORDER BY s.id",
     )
     .fetch_all(&mut *c)
     .await?;
     let mut production: BTreeMap<Uuid, bool> = BTreeMap::new();
     let mut usable = Vec::with_capacity(rows.len());
-    for (secret_id, project_id, in_production) in rows {
-        if !scope
-            .role_on(project_id)
-            .is_some_and(|role| role >= ProjectRole::Developer)
-        {
-            continue;
+    for (secret_id, project_id, environment_id, restricted, in_production) in rows {
+        let f = SecretFacts {
+            project_id,
+            environment_id,
+            secret_id,
+            restricted,
+            production: in_production,
+        };
+        if may_use(c, &caller, &reach, &f, &mut production).await? {
+            usable.push(secret_id);
         }
-        if in_production {
-            let reaches = match production.get(&project_id) {
-                Some(r) => *r,
-                None => {
-                    let r = reaches_production(c, &caller, &scope, project_id).await?;
-                    production.insert(project_id, r);
-                    r
-                }
-            };
-            if !reaches {
-                continue;
-            }
-        }
-        usable.push(secret_id);
     }
     Ok(usable)
 }

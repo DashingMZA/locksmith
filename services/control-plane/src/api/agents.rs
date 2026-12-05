@@ -42,7 +42,6 @@ use crate::enrollment::{EnrollmentInput, EnrollmentSecret};
 use crate::plans::{self, Counted};
 use crate::policy::{self, PolicyKey};
 use crate::problem::{ApiError, Kind};
-use crate::project_access::ProjectRole;
 
 /// A registered agent. Never carries its enrollment secret or the secret's hash.
 #[derive(Debug, Serialize, ToSchema)]
@@ -588,24 +587,43 @@ pub async fn create_grant(
                     .await?
                     .ok_or_else(ApiError::not_found)?;
                 agent_rights::may_grant_to(&org, &people)?;
-                let (project_id, production): (Uuid, bool) = sql::query_as(
-                    "SELECT s.project_id, e.production FROM secrets s \
-                     JOIN environments e ON e.org_id = s.org_id AND e.id = s.environment_id \
-                     WHERE s.id = $1",
-                )
-                .bind(input.secret_id)
-                .fetch_optional(&mut *c)
-                .await?
-                .ok_or_else(ApiError::not_found)?;
-                // You can only give what you may use yourself; production only by the workspace
-                // owner or the project's admin (GP-2).
-                let scope = access.scope(c).await?;
-                scope.require(project_id, ProjectRole::Developer)?;
+                let (project_id, environment_id, restricted, production): (Uuid, Uuid, bool, bool) =
+                    sql::query_as(
+                        "SELECT s.project_id, s.environment_id, s.restricted OR e.restricted, \
+                         e.production FROM secrets s \
+                         JOIN environments e ON e.org_id = s.org_id AND e.id = s.environment_id \
+                         WHERE s.id = $1",
+                    )
+                    .bind(input.secret_id)
+                    .fetch_optional(&mut *c)
+                    .await?
+                    .ok_or_else(ApiError::not_found)?;
+                // You can only give what you may use yourself; production and restricted secrets
+                // only by the workspace owner or the project's admin (GP-2, PK-3).
+                let reach = access.reach(c).await?;
+                let caller = access.caller();
+                let facts = policy::SecretFacts {
+                    project_id,
+                    environment_id,
+                    secret_id: input.secret_id,
+                    restricted,
+                    production,
+                };
+                if !policy::may_see(&reach, &facts) {
+                    return Err(ApiError::not_found());
+                }
+                let manages = policy::manages_production(&caller, &reach.scope, project_id);
+                if restricted && !manages {
+                    return Err(policy::grant_managers_only());
+                }
                 if production
                     && policy::enabled(c, PolicyKey::ProtectProduction).await?
-                    && !policy::manages_production(&access.caller(), &scope, project_id)
+                    && !manages
                 {
                     return Err(policy::production_managers_only());
+                }
+                if !policy::may_use(c, &caller, &reach, &facts, &mut Default::default()).await? {
+                    return Err(ApiError::forbidden());
                 }
                 // A service agent's grant that names no expiry ends after six months (GP-7).
                 let default_expiry = input.expires_at.is_none()

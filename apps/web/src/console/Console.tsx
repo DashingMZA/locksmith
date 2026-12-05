@@ -2356,6 +2356,21 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   );
   const patch = (sid: string, f: (s: Secret) => Secret) =>
     db.setSecrets((ss) => ss.map((s) => (s.id === sid ? f(s) : s)));
+  // Restricting a secret (PK-3) is for those who manage the project; the API refuses anyone else and says why.
+  const canRestrict = acl.isAdmin || role === "Admin";
+  const restrict = (s: Secret) =>
+    write(
+      (r) => r.restrict(s.id, s.project, s.env, !s.restricted),
+      () => {
+        patch(s.id, (x) => ({ ...x, restricted: !s.restricted }));
+        toast.success(s.restricted ? `${s.name} is open to the project again` : `Restricted ${s.name}`, {
+          description: s.restricted
+            ? "The project's developers and their agents use it again."
+            : "Only workspace owners and admins, project admins and people given it on the Grants page reach it.",
+        });
+      },
+      warn,
+    );
   // The row leaves the table as soon as the API confirms; the dialog's button spins until then and stays open on a failure.
   const remove = (s: Secret) =>
     send((r) => r.deleteSecret(s.project, s.env, s.id)).then(
@@ -2557,6 +2572,11 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                         <Icon name="arrow" />
                         {s.name}
                       </Button>
+                      {s.restricted && (
+                        <Badge variant="outline" className="ml-2" title="Only those given it reach it">
+                          Restricted
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="mono">v{s.version}</TableCell>
                     <TableCell>{ago(s.updated)}</TableCell>
@@ -2568,12 +2588,14 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                         name={s.name}
                         actions={[
                           { label: open === s.id ? "Hide details" : "Details", run: () => show(s.id) },
-                          ...(canEdit
+                          ...(canEdit ? [{ label: "New version", run: () => show(s.id, "rotate") }] : []),
+                          ...(canRestrict
                             ? [
-                                { label: "New version", run: () => show(s.id, "rotate") },
-                                { label: "Delete", run: () => setDeleting(s), danger: true },
+                                { label: s.restricted ? "Open to the project" : "Restrict", run: () => restrict(s) },
+                                { label: "Give access", run: () => (location.hash = "#/access/grants/~people") },
                               ]
                             : []),
+                          ...(canEdit ? [{ label: "Delete", run: () => setDeleting(s), danger: true }] : []),
                         ]}
                       />
                     </TableCell>

@@ -32,6 +32,9 @@ pub struct Secret {
     pub description: String,
     /// Number of stored versions (`POST .../versions` adds one).
     pub version_count: u32,
+    /// Only the workspace's owners and admins, the project's admins and those granted it reach
+    /// it (PK-3). Its environment can be restricted as a whole too.
+    pub restricted: bool,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
@@ -48,11 +51,13 @@ pub struct NewSecret {
     pub description: String,
 }
 
-/// Versions of the row's secret (RLS limits it to the bound org). Ends with a comma.
+/// Versions of the row's secret (RLS limits it to the bound org), and its restricted flag. Ends
+/// with a comma.
 macro_rules! version_count_col {
     () => {
         "(SELECT count(*) FROM secret_versions v \
-          WHERE v.org_id = secrets.org_id AND v.secret_id = secrets.id) AS version_count, "
+          WHERE v.org_id = secrets.org_id AND v.secret_id = secrets.id) AS version_count, \
+          secrets.restricted, "
     };
 }
 
@@ -64,6 +69,7 @@ fn from_row(r: &sql::PgRow) -> sql::Result<Secret> {
         name: r.try_get("name")?,
         description: r.try_get("description")?,
         version_count: u32::try_from(r.try_get::<i64, _>("version_count")?).unwrap_or(u32::MAX),
+        restricted: r.try_get("restricted")?,
         created_at: utc(r, "created_at")?,
         updated_at: utc(r, "updated_at")?,
     })
@@ -97,17 +103,8 @@ pub async fn create(
         .with_org(org, move |c| {
             Box::pin(async move {
                 access
-                    .require_in(c, project_id, environment_id, ProjectRole::Developer)
+                    .require_environment_write(c, project_id, environment_id, false)
                     .await?;
-                exists_or_404(
-                    c,
-                    sql::query_scalar(
-                        "SELECT 1 FROM environments WHERE id = $1 AND project_id = $2",
-                    )
-                    .bind(environment_id)
-                    .bind(project_id),
-                )
-                .await?;
                 let row = sql::query(concat!(
                     "INSERT INTO secrets (org_id, project_id, environment_id, name, description) \
                      VALUES ($1, $2, $3, $4, $5) RETURNING project_id, environment_id, ",
@@ -157,7 +154,15 @@ pub async fn get_one(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                access.require(c, project_id, ProjectRole::Viewer).await?;
+                let reach = access.require_open(c, project_id).await?;
+                // Through grants only, just the granted secrets exist (PK-2).
+                if reach.granted_only(project_id)
+                    && reach
+                        .granted(project_id, environment_id, secret_id)
+                        .is_none()
+                {
+                    return Err(ApiError::not_found());
+                }
                 let row = sql::query(concat!(
                     "SELECT project_id, environment_id, ",
                     version_count_col!(),
@@ -201,7 +206,32 @@ pub async fn list(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                access.require(c, project_id, ProjectRole::Viewer).await?;
+                let reach = access.require_open(c, project_id).await?;
+                // Through grants only, just the granted secrets are listed (PK-2).
+                let only: Option<Vec<Uuid>> = if reach.granted_only(project_id) {
+                    match reach.granted_in(project_id, environment_id) {
+                        None => return Err(ApiError::not_found()),
+                        Some(_)
+                            if reach
+                                .granted_environment(project_id, environment_id)
+                                .is_some() =>
+                        {
+                            None
+                        }
+                        Some(_) => Some(
+                            reach
+                                .grants
+                                .iter()
+                                .filter(|g| {
+                                    g.project_id == project_id && g.environment_id == environment_id
+                                })
+                                .filter_map(|g| g.secret_id)
+                                .collect(),
+                        ),
+                    }
+                } else {
+                    None
+                };
                 exists_or_404(
                     c,
                     sql::query_scalar(
@@ -216,12 +246,14 @@ pub async fn list(
                     version_count_col!(),
                     common_cols!(),
                     " FROM secrets WHERE project_id = $1 AND environment_id = $2 \
-                     AND ($3::uuid IS NULL OR id > $3) ORDER BY id LIMIT $4"
+                     AND ($3::uuid IS NULL OR id > $3) \
+                     AND ($5::uuid[] IS NULL OR id = ANY($5)) ORDER BY id LIMIT $4"
                 ))
                 .bind(project_id)
                 .bind(environment_id)
                 .bind(page.after)
                 .bind(page.fetch())
+                .bind(only)
                 .fetch_all(c)
                 .await?;
                 all(&rows, from_row)
@@ -258,7 +290,7 @@ pub async fn patch(
         .with_org(org, move |c| {
             Box::pin(async move {
                 access
-                    .require_in(c, project_id, environment_id, ProjectRole::Developer)
+                    .require_secret_write(c, project_id, environment_id, secret_id)
                     .await?;
                 let row = sql::query(concat!(
                     "UPDATE secrets SET name = COALESCE($4, name), \
