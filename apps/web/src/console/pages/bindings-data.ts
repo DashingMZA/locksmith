@@ -30,9 +30,10 @@ const KINDS: [kind: BindingKind, label: string, about: string][] = [
 export const kindLabel = (k: BindingKind) => KINDS.find(([x]) => x === k)?.[1] ?? k;
 
 /**
- * How the gateway signs in for an `http` or `mcp` binding. The gateway sends one header built from a template today, so
- * `bearer`, `header` and `custom` are three ways to fill in that header. `basic`, `query` and `oauth` need a binding
- * that combines secrets, edits the URL or fetches a token (design SB-1, SB-5, waiting for the owner), so they are listed but not offered yet.
+ * How the gateway signs in. `bearer`, `header` and `custom` fill in one header from a template (spec `header` and
+ * `template`); `basic`, `query` and `oauth` are the SB-1/SB-5 auth types (spec `auth`), which combine the key with a
+ * username or client id kept as a typed value or as another secret, exactly as people saved them. MCP upstreams take
+ * the header types only.
  */
 export type AuthType = "bearer" | "header" | "custom" | "basic" | "query" | "oauth";
 
@@ -40,10 +41,16 @@ export const AUTH: { id: AuthType; label: string; about: string; ready: boolean 
   { id: "bearer", label: "Bearer token", about: "Authorization: Bearer <key>. Most APIs use this.", ready: true },
   { id: "header", label: "API key header", about: "The key on its own in a header you name.", ready: true },
   { id: "custom", label: "Custom header", about: "Any header and value, like Token <key>.", ready: true },
-  { id: "basic", label: "Basic auth", about: "A username with a password or token.", ready: false },
-  { id: "query", label: "Key in the URL", about: "A query parameter on every call.", ready: false },
-  { id: "oauth", label: "OAuth client", about: "A client id and secret get a token.", ready: false },
+  { id: "basic", label: "Basic auth", about: "A username with a password or token.", ready: true },
+  { id: "query", label: "Key in the URL", about: "A query parameter on every call.", ready: true },
+  { id: "oauth", label: "OAuth client", about: "A client id and secret get a token.", ready: true },
 ];
+
+/** Auth types that put the key in one header: the only ones an MCP upstream takes. */
+export const HEADER_AUTH: readonly AuthType[] = ["bearer", "header", "custom"];
+
+/** Where a username or client id comes from: typed in, another secret, or (username) the key's own `user:` part. */
+type PartFrom = "value" | "secret" | "split";
 
 /** Which auth type a header and template describe. */
 export function authOf(header: string, template: string): AuthType {
@@ -82,6 +89,18 @@ export interface Fields {
   region: string;
   vend: boolean;
   decision: "allow" | "hide" | "deny" | "hold";
+  /** Basic auth: the username. */
+  userFrom: PartFrom;
+  username: string;
+  userSecretId: string;
+  /** Key in the URL: the parameter. */
+  param: string;
+  /** OAuth client credentials. The key is the client secret. */
+  clientFrom: Exclude<PartFrom, "split">;
+  clientId: string;
+  clientSecretId: string;
+  tokenUrl: string;
+  scope: string;
 }
 
 export const blankFields = (secretId = ""): Fields => ({
@@ -100,7 +119,19 @@ export const blankFields = (secretId = ""): Fields => ({
   region: "us-east-1",
   vend: false,
   decision: "hide",
+  userFrom: "value",
+  username: "",
+  userSecretId: "",
+  param: "api_key",
+  clientFrom: "value",
+  clientId: "",
+  clientSecretId: "",
+  tokenUrl: "https://",
+  scope: "",
 });
+
+type SlotSpec = { value?: string; secret_id?: string; field?: string };
+const slotOf = (v: unknown): SlotSpec => (v && typeof v === "object" ? (v as SlotSpec) : {});
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -108,14 +139,40 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 export function fieldsOf(b: Binding): Fields {
   const s = b.spec;
   const f = { ...blankFields(str(s["secret_id"])), kind: b.kind, name: b.name };
-  if (b.kind === "http")
+  if (b.kind === "http") {
+    const base = { ...f, origin: str(s["origin"]) };
+    const auth = str(s["auth"]);
+    if (auth === "basic") {
+      const u = slotOf(s["username"]);
+      const split = u.secret_id === f.secretId && u.field === "user" && str(s["field"]) === "pass";
+      return {
+        ...base,
+        auth: "basic",
+        userFrom: split ? "split" : u.secret_id ? "secret" : "value",
+        username: str(u.value),
+        userSecretId: split ? "" : str(u.secret_id),
+      };
+    }
+    if (auth === "query") return { ...base, auth: "query", param: str(s["param"]) };
+    if (auth === "oauth_client") {
+      const c = slotOf(s["client_id"]);
+      return {
+        ...base,
+        auth: "oauth",
+        clientFrom: c.secret_id ? "secret" : "value",
+        clientId: str(c.value),
+        clientSecretId: str(c.secret_id),
+        tokenUrl: str(s["token_url"]),
+        scope: str(s["scope"]),
+      };
+    }
     return {
-      ...f,
-      origin: str(s["origin"]),
+      ...base,
       header: str(s["header"]),
       template: str(s["template"]),
       auth: authOf(str(s["header"]), str(s["template"])),
     };
+  }
   if (b.kind === "mcp") {
     const d = str(s["default"]);
     return {
@@ -140,8 +197,29 @@ export function specOf(f: Fields, keep: Record<string, unknown> = {}): Record<st
   const carry = (...k: string[]) => Object.fromEntries(k.filter((x) => x in keep).map((x) => [x, keep[x]]));
   const t = (v: string) => v.trim();
   switch (f.kind) {
-    case "http":
-      return { secret_id, origin: t(f.origin).replace(/\/$/, ""), header: t(f.header), template: f.template };
+    case "http": {
+      const origin = t(f.origin).replace(/\/$/, "");
+      if (f.auth === "basic")
+        return f.userFrom === "split"
+          ? { secret_id, origin, auth: "basic", field: "pass", username: { secret_id, field: "user" } }
+          : {
+              secret_id,
+              origin,
+              auth: "basic",
+              username: f.userFrom === "secret" ? { secret_id: f.userSecretId } : { value: t(f.username) },
+            };
+      if (f.auth === "query") return { secret_id, origin, auth: "query", param: t(f.param) };
+      if (f.auth === "oauth")
+        return {
+          secret_id,
+          origin,
+          auth: "oauth_client",
+          client_id: f.clientFrom === "secret" ? { secret_id: f.clientSecretId } : { value: t(f.clientId) },
+          token_url: t(f.tokenUrl),
+          ...(t(f.scope) ? { scope: t(f.scope) } : {}),
+        };
+      return { secret_id, origin, header: t(f.header), template: f.template };
+    }
     case "mcp":
       return {
         ...carry("version", "tools"),
@@ -172,7 +250,21 @@ export function specOf(f: Fields, keep: Record<string, unknown> = {}): Record<st
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
-export type FieldName = "name" | "secret" | "origin" | "header" | "template" | "host" | "repos" | "role" | "region";
+export type FieldName =
+  | "name"
+  | "secret"
+  | "origin"
+  | "header"
+  | "template"
+  | "host"
+  | "repos"
+  | "role"
+  | "region"
+  | "username"
+  | "param"
+  | "client"
+  | "tokenUrl"
+  | "scope";
 
 /** Every problem a person can fix before saving, by field. The API checks everything again. */
 export function problems(f: Fields): Partial<Record<FieldName, string>> {
@@ -189,9 +281,32 @@ export function problems(f: Fields): Partial<Record<FieldName, string>> {
     if (url && url.protocol !== "https:") p.origin = "The gateway only sends a secret over https.";
     else if (url && f.kind === "http" && url.pathname !== "/")
       p.origin = "Just the host, with no path: https://host or https://host:port.";
-    if (!AUTH.find((a) => a.id === f.auth)?.ready) p.header = "This way of signing in is coming soon.";
-    else if (!/^[A-Za-z0-9-]+$/.test(f.header.trim())) p.header = "Letters, digits and hyphens only.";
-    if (f.template.split("{secret}").length !== 2) p.template = "Write {secret} exactly once where the key goes.";
+    if (f.kind === "mcp" && !HEADER_AUTH.includes(f.auth))
+      p.header = "An MCP server takes the key in a header: pick Bearer, API key header or Custom header.";
+    else if (HEADER_AUTH.includes(f.auth)) {
+      if (!/^[A-Za-z0-9-]+$/.test(f.header.trim())) p.header = "Letters, digits and hyphens only.";
+      if (f.template.split("{secret}").length !== 2) p.template = "Write {secret} exactly once where the key goes.";
+    } else if (f.auth === "basic") {
+      if (f.userFrom === "value" && !f.username.trim())
+        p.username = "Type the username, or pick the secret that holds it.";
+      if (f.userFrom === "secret" && !f.userSecretId) p.username = "Pick the secret that holds the username.";
+      if (f.userFrom === "secret" && f.userSecretId === f.secretId)
+        p.username = "Pick another secret, or choose that the key holds user:password.";
+    } else if (f.auth === "query") {
+      if (!/^[A-Za-z0-9_.-]{1,64}$/.test(f.param.trim())) p.param = "Letters, digits, _, - and . only, like api_key.";
+    } else if (f.auth === "oauth") {
+      if (f.clientFrom === "value" && !f.clientId.trim())
+        p.client = "Type the client id, or pick the secret that holds it.";
+      if (f.clientFrom === "secret" && !f.clientSecretId) p.client = "Pick the secret that holds the client id.";
+      let token: URL | null = null;
+      try {
+        token = new URL(f.tokenUrl.trim());
+      } catch {
+        p.tokenUrl = "The token endpoint, like https://auth.example.com/oauth/token.";
+      }
+      if (token && (token.protocol !== "https:" || token.search || token.hash))
+        p.tokenUrl = "An https address with no query, like https://auth.example.com/oauth/token.";
+    }
   }
   if (f.kind === "git") {
     if (!/^[a-z0-9.-]+$/i.test(f.host.trim())) p.host = "A host name only, like github.com.";
@@ -217,6 +332,11 @@ const LABEL: Record<FieldName, string> = {
   repos: "Repositories",
   role: "Role",
   region: "Region",
+  username: "Username",
+  param: "Parameter",
+  client: "Client id",
+  tokenUrl: "Token URL",
+  scope: "Scope",
 };
 
 /** The first problem a person can fix before saving, or null. */
@@ -292,6 +412,43 @@ export function guessFor(secretName: string, hosts: { host: string; names: strin
   return null;
 }
 
+/** Every secret a binding names: the key first, then a username or client id kept as a secret (SB-2). */
+export function secretsOf(b: Pick<Binding, "spec">): string[] {
+  const ids = [str(b.spec["secret_id"])];
+  for (const k of ["username", "client_id"]) {
+    const id = str(slotOf(b.spec[k]).secret_id);
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids.filter(Boolean);
+}
+
+const USER_WORDS = ["USER", "USERNAME", "EMAIL", "LOGIN"];
+const KEY_WORDS = ["PASSWORD", "PASS", "TOKEN", "API_TOKEN", "API_KEY", "KEY", "SECRET"];
+
+/**
+ * The sibling secret that completes `name`, by name only, in the same project and environment: `JIRA_TOKEN` finds
+ * `JIRA_USER` (or _USERNAME, _EMAIL, _LOGIN); `<P>_CLIENT_SECRET` finds `<P>_CLIENT_ID`. Null when there is none.
+ */
+export function pairFor<T extends { id: string; name: string; project: string; env: string }>(
+  key: T,
+  all: readonly T[],
+): { kind: "basic" | "oauth"; other: T } | null {
+  const near = all.filter((s) => s.id !== key.id && s.project === key.project && s.env === key.env);
+  const up = key.name.toUpperCase();
+  const client = up.match(/^(.*)_CLIENT_SECRET$/);
+  if (client) {
+    const other = near.find((s) => s.name.toUpperCase() === `${client[1]}_CLIENT_ID`);
+    return other ? { kind: "oauth", other } : null;
+  }
+  // `JIRA_API_TOKEN` tries the prefixes JIRA_API and JIRA.
+  for (const word of KEY_WORDS.filter((w) => up.endsWith(`_${w}`))) {
+    const prefix = up.slice(0, -(word.length + 1));
+    const other = near.find((s) => USER_WORDS.some((u) => s.name.toUpperCase() === `${prefix}_${u}`));
+    if (other) return { kind: "basic", other };
+  }
+  return null;
+}
+
 /** Where a binding lets the secret go, in a few words. */
 export function targetOf(b: Binding): string {
   const s = b.spec;
@@ -338,6 +495,9 @@ export function usageFrom(
 /** How a binding uses the secret, in a few words. */
 export function usageOf(b: Binding): string {
   const s = b.spec;
+  if (b.kind === "http" && str(s["auth"]) === "basic") return "Basic auth";
+  if (b.kind === "http" && str(s["auth"]) === "query") return `?${str(s["param"])}= in the URL`;
+  if (b.kind === "http" && str(s["auth"]) === "oauth_client") return "OAuth client, Bearer token";
   if (b.kind === "http" || b.kind === "mcp") return `${str(s["header"])}: ${str(s["template"])}`;
   if (b.kind === "git") {
     const services = Array.isArray(s["services"]) ? s["services"] : [];

@@ -7,6 +7,8 @@ import {
   guessFor,
   hostOf,
   nameFromHost,
+  pairFor,
+  secretsOf,
   problem,
   problems,
   sourceLabel,
@@ -125,10 +127,98 @@ describe("binding source", () => {
     }
   });
 
-  it("refuses an auth type the gateway does not offer yet", () => {
+  it("an MCP upstream takes the key in a header only", () => {
     const f = { ...blankFields(S), name: "jira", origin: "https://acme.atlassian.net" };
     expect(problems(f)).toEqual({});
-    expect(problems({ ...f, auth: "basic" }).header).toMatch(/coming soon/);
+    expect(problems({ ...f, kind: "mcp", url: "https://mcp.example.com/mcp", auth: "basic" }).header).toMatch(
+      /MCP server/,
+    );
+  });
+
+  it("builds and reads back Basic, query and OAuth client specs (SB-1, SB-5)", () => {
+    const U = "0190a3b4-2222-7222-8333-444455556666";
+    const f = { ...blankFields(S), name: "jira", origin: "https://acme.atlassian.net/" };
+    const cases = [
+      {
+        f: { ...f, auth: "basic" as const, userFrom: "secret" as const, userSecretId: U },
+        spec: { secret_id: S, origin: "https://acme.atlassian.net", auth: "basic", username: { secret_id: U } },
+      },
+      {
+        f: { ...f, auth: "basic" as const, userFrom: "value" as const, username: " bot@acme.com " },
+        spec: {
+          secret_id: S,
+          origin: "https://acme.atlassian.net",
+          auth: "basic",
+          username: { value: "bot@acme.com" },
+        },
+      },
+      {
+        f: { ...f, auth: "basic" as const, userFrom: "split" as const },
+        spec: {
+          secret_id: S,
+          origin: "https://acme.atlassian.net",
+          auth: "basic",
+          field: "pass",
+          username: { secret_id: S, field: "user" },
+        },
+      },
+      {
+        f: { ...f, auth: "query" as const, param: "key" },
+        spec: { secret_id: S, origin: "https://acme.atlassian.net", auth: "query", param: "key" },
+      },
+      {
+        f: {
+          ...f,
+          auth: "oauth" as const,
+          clientId: "abc",
+          tokenUrl: "https://auth.example.com/oauth/token",
+          scope: "read",
+        },
+        spec: {
+          secret_id: S,
+          origin: "https://acme.atlassian.net",
+          auth: "oauth_client",
+          client_id: { value: "abc" },
+          token_url: "https://auth.example.com/oauth/token",
+          scope: "read",
+        },
+      },
+    ];
+    for (const c of cases) {
+      expect(problems(c.f)).toEqual({});
+      expect(specOf(c.f)).toEqual(c.spec);
+      const back = fieldsOf({ id: "b", kind: "http", name: "jira", spec: c.spec });
+      expect(specOf(back)).toEqual(c.spec);
+    }
+    expect(secretsOf({ spec: cases[0]!.spec })).toEqual([S, U]);
+    expect(secretsOf({ spec: cases[2]!.spec })).toEqual([S]);
+    expect(usageOf({ id: "b", kind: "http", name: "j", spec: cases[3]!.spec })).toBe("?key= in the URL");
+  });
+
+  it("asks for what each auth type needs", () => {
+    const f = { ...blankFields(S), name: "jira", origin: "https://acme.atlassian.net" };
+    expect(problems({ ...f, auth: "basic" }).username).toMatch(/username/);
+    expect(problems({ ...f, auth: "basic", userFrom: "secret", userSecretId: S }).username).toMatch(/another/);
+    expect(problems({ ...f, auth: "query", param: "a b" }).param).toBeTruthy();
+    expect(
+      problems({ ...f, auth: "oauth", clientId: "c", tokenUrl: "http://auth.example.com/t" }).tokenUrl,
+    ).toBeTruthy();
+    expect(problems({ ...f, auth: "oauth", tokenUrl: "https://auth.example.com/t" }).client).toBeTruthy();
+  });
+
+  it("pairs secrets saved apart, by name, in the same environment", () => {
+    const sec = (id: string, name: string, env = "production") => ({ id, name, project: "acme", env });
+    const all = [
+      sec("1", "JIRA_API_TOKEN"),
+      sec("2", "JIRA_USER"),
+      sec("3", "JIRA_USER", "staging"),
+      sec("4", "AUTH0_CLIENT_SECRET"),
+      sec("5", "AUTH0_CLIENT_ID"),
+      sec("6", "OPENAI_API_KEY"),
+    ];
+    expect(pairFor(all[0]!, all)).toEqual({ kind: "basic", other: all[1] });
+    expect(pairFor(all[3]!, all)).toEqual({ kind: "oauth", other: all[4] });
+    expect(pairFor(all[5]!, all)).toBeNull();
   });
 
   it("fills in a new binding from a secret's name or the host it was used with, never its value", () => {

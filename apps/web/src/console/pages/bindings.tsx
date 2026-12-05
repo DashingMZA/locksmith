@@ -43,7 +43,10 @@ import {
   guessFor,
   kindLabel,
   nameFromHost,
+  pairFor,
   problems,
+  HEADER_AUTH,
+  secretsOf,
   sourceLabel,
   specOf,
   targetOf,
@@ -97,6 +100,86 @@ function KindRow({ kind }: { kind: BindingKind }) {
         </span>
       </span>
     </Item>
+  );
+}
+
+/** A username or client id: typed in, from another secret, or (username) from the key itself. */
+function PartField<T extends string>({
+  id,
+  label: name,
+  from,
+  froms,
+  onFrom,
+  value,
+  onValue,
+  placeholder,
+  secretId,
+  onSecret,
+  secrets,
+  error,
+  hint,
+}: {
+  id: string;
+  label: string;
+  from: T;
+  froms: [T, string][];
+  onFrom: (v: T) => void;
+  value: string;
+  onValue: (v: string) => void;
+  placeholder: string;
+  secretId: string;
+  onSecret: (id: string) => void;
+  secrets: Secret[];
+  error?: string;
+  hint?: string;
+}) {
+  return (
+    <Field data-invalid={!!error || undefined}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <FieldLabel htmlFor={id} id={`${id}-label`}>
+          {name}
+        </FieldLabel>
+        <ToggleGroup
+          type="single"
+          size="sm"
+          value={from}
+          onValueChange={(v) => {
+            if (!v) return;
+            onFrom(v as T);
+            if (v === "secret" && !secretId && secrets[0]) onSecret(secrets[0].id);
+          }}
+          aria-label={`${name} comes from`}
+        >
+          {froms.map(([v, l]) => (
+            <ToggleGroupItem key={v} value={v}>
+              {l}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
+      {from === "value" && (
+        <Input
+          id={id}
+          className="mono"
+          value={value}
+          placeholder={placeholder}
+          spellCheck={false}
+          autoComplete="off"
+          aria-invalid={!!error || undefined}
+          onChange={(e) => onValue(e.target.value)}
+        />
+      )}
+      {from === "secret" && (
+        <Dropdown id={id} aria-label={name} value={secretId || undefined} onChange={onSecret}>
+          {secrets.map((x) => (
+            <Option key={x.id} value={x.id}>
+              {`${x.name} · ${x.project}/${x.env}`}
+            </Option>
+          ))}
+        </Dropdown>
+      )}
+      {error ? <FieldError>{error}</FieldError> : hint && <FieldDescription>{hint}</FieldDescription>}
+    </Field>
   );
 }
 
@@ -180,14 +263,45 @@ function Cards<T extends string>({
 }
 
 /** What the gateway will do with these fields, in a few sentences and the header the upstream receives. */
-function Summary({ f, secret }: { f: Fields; secret: string }) {
+function Summary({ f, secret, nameOf }: { f: Fields; secret: string; nameOf: (id: string) => string }) {
   const shown = f.template.replace("{secret}", `‹${secret}›`);
   const lines: string[] = [];
   let request: string | null = null;
   if (f.kind === "http") {
     const o = f.origin.replace(/\/$/, "") || "https://…";
-    request = `GET ${o}/…\n${f.header || "Header"}: ${shown}`;
-    lines.push(`Agents with a grant on ${secret} can call ${o} through the gateway.`);
+    const user =
+      f.userFrom === "split"
+        ? `‹user part of ${secret}›`
+        : f.userFrom === "secret"
+          ? `‹${nameOf(f.userSecretId)}›`
+          : f.username.trim() || "username";
+    const key = f.userFrom === "split" ? `‹password part of ${secret}›` : `‹${secret}›`;
+    const client = f.clientFrom === "secret" ? `‹${nameOf(f.clientSecretId)}›` : f.clientId.trim() || "client id";
+    let tokenHost = "the token endpoint";
+    try {
+      tokenHost = new URL(f.tokenUrl).host || tokenHost;
+    } catch {
+      // keep the words
+    }
+    request =
+      f.auth === "basic"
+        ? `GET ${o}/…\nAuthorization: Basic base64(${user}:${key})`
+        : f.auth === "query"
+          ? `GET ${o}/…?${f.param.trim() || "param"}=‹${secret}›`
+          : f.auth === "oauth"
+            ? `POST ${f.tokenUrl.trim() || "https://…/token"}\nAuthorization: Basic base64(${client}:‹${secret}›)\n\nGET ${o}/…\nAuthorization: Bearer ‹token from ${tokenHost}›`
+            : `GET ${o}/…\n${f.header || "Header"}: ${shown}`;
+    const others = [
+      f.auth === "basic" && f.userFrom === "secret" && f.userSecretId ? nameOf(f.userSecretId) : null,
+      f.auth === "oauth" && f.clientFrom === "secret" && f.clientSecretId ? nameOf(f.clientSecretId) : null,
+    ].filter((x): x is string => !!x);
+    lines.push(
+      others.length
+        ? `Agents with a grant on ${secret} and on ${others.join(" and ")} can call ${o} through the gateway.`
+        : `Agents with a grant on ${secret} can call ${o} through the gateway.`,
+    );
+    if (f.auth === "oauth")
+      lines.push(`The gateway gets a token from ${tokenHost} and reuses it until it is about to expire.`);
     lines.push("The gateway adds the key on the way out. The agent never sees it, and replies are checked for it.");
     lines.push("Calls with this key to any other address are refused.");
   } else if (f.kind === "mcp") {
@@ -272,8 +386,25 @@ function BindingPanel({
   const err = (k: FieldName) => errs[k];
   const title = editing ? `Edit ${start.name}` : "Add a binding";
 
+  const nameOf = (id: string) => secs.find((x) => x.id === id)?.name ?? "a secret";
   const pick = (s: Secret) => {
-    const g = guessFor(s.name, hosts);
+    let g = guessFor(s.name, hosts);
+    // A sibling saved apart (JIRA_TOKEN with JIRA_USER, X_CLIENT_SECRET with X_CLIENT_ID) means Basic or OAuth.
+    const catalog = g?.patch.header !== undefined;
+    const pair = catalog ? null : pairFor(s, secs);
+    if (pair && !editing)
+      g = {
+        from: pair.other.name,
+        kind: "http",
+        name: g?.name ?? nameFromHost(pair.other.name.split("_")[0]?.toLowerCase() ?? ""),
+        patch: {
+          ...g?.patch,
+          kind: "http",
+          ...(pair.kind === "basic"
+            ? { auth: "basic", userFrom: "secret", userSecretId: pair.other.id }
+            : { auth: "oauth", clientFrom: "secret", clientSecretId: pair.other.id }),
+        },
+      };
     setGuess(g);
     setF((x) => {
       const next = { ...x, secretId: s.id, ...(g && !editing ? g.patch : {}) };
@@ -469,7 +600,12 @@ function BindingPanel({
                       name="auth"
                       value={f.auth}
                       onChange={(auth) => setF((x) => withAuth(x, auth))}
-                      options={AUTH.map((a) => ({ id: a.id, title: a.label, about: a.about, soon: !a.ready }))}
+                      options={AUTH.filter((a) => f.kind === "http" || HEADER_AUTH.includes(a.id)).map((a) => ({
+                        id: a.id,
+                        title: a.label,
+                        about: a.about,
+                        soon: !a.ready,
+                      }))}
                     />
                     {f.auth === "header" && (
                       <TextField
@@ -500,6 +636,83 @@ function BindingPanel({
                           onChange={(template) => set({ template })}
                         />
                       </div>
+                    )}
+                    {f.auth === "basic" && (
+                      <PartField
+                        id="binding-username"
+                        label="Username"
+                        from={f.userFrom}
+                        froms={[
+                          ["value", "Type it"],
+                          ["secret", "From a secret"],
+                          ["split", "In the key (user:password)"],
+                        ]}
+                        onFrom={(userFrom) => set({ userFrom })}
+                        value={f.username}
+                        onValue={(username) => set({ username })}
+                        placeholder="bot@acme.com"
+                        secretId={f.userSecretId}
+                        onSecret={(userSecretId) => set({ userSecretId })}
+                        secrets={secs.filter((x) => x.id !== f.secretId)}
+                        error={err("username")}
+                        hint={
+                          f.userFrom === "split"
+                            ? `${secret?.name ?? "The key"} holds user:password; the gateway splits it at the first colon.`
+                            : f.userFrom === "secret"
+                              ? "Agents need a grant on this secret too."
+                              : "Not a secret: shown here and in the binding."
+                        }
+                      />
+                    )}
+                    {f.auth === "query" && (
+                      <TextField
+                        id="binding-param"
+                        label="Parameter name"
+                        placeholder="api_key"
+                        value={f.param}
+                        error={err("param")}
+                        hint="Check the API's docs: often api_key, key, token or access_token."
+                        onChange={(param) => set({ param })}
+                      />
+                    )}
+                    {f.auth === "oauth" && (
+                      <>
+                        <TextField
+                          id="binding-token-url"
+                          label="Token URL"
+                          placeholder="https://auth.example.com/oauth/token"
+                          value={f.tokenUrl}
+                          error={err("tokenUrl")}
+                          hint={`Where the gateway trades the client id and ${secret?.name ?? "the client secret"} for a token.`}
+                          onChange={(tokenUrl) => set({ tokenUrl })}
+                        />
+                        <PartField
+                          id="binding-client-id"
+                          label="Client id"
+                          from={f.clientFrom}
+                          froms={[
+                            ["value", "Type it"],
+                            ["secret", "From a secret"],
+                          ]}
+                          onFrom={(clientFrom) => set({ clientFrom: clientFrom as Fields["clientFrom"] })}
+                          value={f.clientId}
+                          onValue={(clientId) => set({ clientId })}
+                          placeholder="abc123"
+                          secretId={f.clientSecretId}
+                          onSecret={(clientSecretId) => set({ clientSecretId })}
+                          secrets={secs.filter((x) => x.id !== f.secretId)}
+                          error={err("client")}
+                          hint={f.clientFrom === "secret" ? "Agents need a grant on this secret too." : undefined}
+                        />
+                        <TextField
+                          id="binding-scope"
+                          label="Scope (optional)"
+                          placeholder="read write"
+                          value={f.scope}
+                          mono={false}
+                          onChange={(scope) => set({ scope })}
+                        />
+                      </>
                     )}
                   </FieldSet>
                 )}
@@ -567,7 +780,7 @@ function BindingPanel({
                   }}
                 />
 
-                <Summary f={f} secret={secret?.name ?? "the secret"} />
+                <Summary f={f} secret={secret?.name ?? "the secret"} nameOf={nameOf} />
               </>
             )}
             {tried && Object.keys(errs).length > 0 && (
@@ -725,7 +938,7 @@ function Bindings({ say }: PageProps) {
                       <Badge variant="secondary">{kindLabel(b.kind)}</Badge>
                     </TableCell>
                     <TableCell className="mono">{targetOf(b)}</TableCell>
-                    <TableCell className="mono">{secretName(b.spec["secret_id"])}</TableCell>
+                    <TableCell className="mono">{secretsOf(b).map(secretName).join(" + ")}</TableCell>
                     <TableCell className="text-muted-foreground small">{usageOf(b)}</TableCell>
                     <TableCell>
                       <Badge variant={b.source === "first_use" ? "outline" : "secondary"}>
