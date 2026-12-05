@@ -97,7 +97,7 @@ pub async fn create(
         .with_org(org, move |c| {
             Box::pin(async move {
                 access
-                    .require(c, project_id, ProjectRole::Developer)
+                    .require_in(c, project_id, environment_id, ProjectRole::Developer)
                     .await?;
                 exists_or_404(
                     c,
@@ -258,7 +258,7 @@ pub async fn patch(
         .with_org(org, move |c| {
             Box::pin(async move {
                 access
-                    .require(c, project_id, ProjectRole::Developer)
+                    .require_in(c, project_id, environment_id, ProjectRole::Developer)
                     .await?;
                 let row = sql::query(concat!(
                     "UPDATE secrets SET name = COALESCE($4, name), \

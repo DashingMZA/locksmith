@@ -57,6 +57,13 @@ export type EnvironmentPatch = components["schemas"]["EnvironmentPatch"];
 /** One environment a new project starts with (the workspace's "Default environments"). */
 export type ProjectRoles = Json<paths["/v1/orgs/current/project-roles"]["get"]["responses"][200]>;
 export type ProjectRole = ProjectRoles["projects"][number]["role"];
+/** A built-in policy and whether the workspace enforces it (GP-1 to GP-7). */
+export type Policy = components["schemas"]["Policy"];
+export type PolicyKey = components["schemas"]["PolicyKey"];
+/** Production access on one project, for one member or one group. */
+export type ProductionAccess = components["schemas"]["ProductionAccess"];
+export type ProductionAccessList = components["schemas"]["ProductionAccessList"];
+export type NewProductionAccess = components["schemas"]["NewProductionAccess"];
 /** The bound workspace's plan, its paid features, its limits (null is unlimited) and what it uses (T12). */
 export type Entitlements = Json<paths["/v1/entitlements"]["get"]["responses"][200]>;
 export type DefaultEnvironment = Json<
@@ -268,6 +275,15 @@ export interface Client {
   /** What the bound workspace's plan allows. Never gates reading or writing a secret. */
   entitlements(): Promise<Entitlements>;
   listDefaultEnvironments(): Promise<DefaultEnvironment[]>;
+  /** The workspace's built-in policies, each with whether it is on. */
+  listPolicies(): Promise<Policy[]>;
+  /** Turn a built-in policy on or off for the workspace (owners). */
+  setPolicy(key: PolicyKey, enabled: boolean): Promise<Policy>;
+  /** Who holds production access on a project, and whether the caller may give and remove it. */
+  listProductionAccess(projectId: string): Promise<ProductionAccessList>;
+  /** Give a member production access on a project (workspace owners and admins, project admins). */
+  giveProductionAccess(projectId: string, body: NewProductionAccess): Promise<ProductionAccess>;
+  removeProductionAccess(projectId: string, accessId: string): Promise<void>;
   /** Replaces that list (owners and admins). */
   setDefaultEnvironments(items: { name: string; production?: boolean }[]): Promise<DefaultEnvironment[]>;
   /**
@@ -469,6 +485,18 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     projectRoles: () => run(c.GET("/v1/orgs/current/project-roles")),
     entitlements: () => run(c.GET("/v1/entitlements")),
     listDefaultEnvironments: async () => (await run(c.GET("/v1/orgs/current/default-environments"))).items,
+    listPolicies: async () => (await run(c.GET("/v1/policies"))).items,
+    setPolicy: (key, enabled) => run(c.PUT("/v1/policies/{key}", { params: { path: { key } }, body: { enabled } })),
+    listProductionAccess: (project_id) =>
+      run(c.GET("/v1/projects/{project_id}/production-access", { params: { path: { project_id } } })),
+    giveProductionAccess: (project_id, body) =>
+      run(c.POST("/v1/projects/{project_id}/production-access", { params: { path: { project_id } }, body })),
+    removeProductionAccess: (project_id, access_id) =>
+      run(
+        c.DELETE("/v1/projects/{project_id}/production-access/{access_id}", {
+          params: { path: { project_id, access_id } },
+        }),
+      ),
     setDefaultEnvironments: async (items) =>
       (await run(c.PUT("/v1/orgs/current/default-environments", { body: { items } }))).items,
     listSecrets: (project_id, environment_id) =>

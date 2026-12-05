@@ -88,7 +88,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
             .fetch_all(&mut admin)
             .await
             .unwrap();
-    assert_eq!(applied, (1..=42).collect::<Vec<i64>>());
+    assert_eq!(applied, (1..=43).collect::<Vec<i64>>());
 
     // Restart: once the roles exist, locksmith_owner itself can run the (no-op) migrations.
     migrate::run(pg.options("locksmith_owner", OWNER_PASSWORD))
@@ -98,7 +98,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
         .fetch_one(&mut admin)
         .await
         .unwrap();
-    assert_eq!(count, 42);
+    assert_eq!(count, 43);
 
     let tables: Vec<(String, String, bool, bool)> = sql::query_as(
         "SELECT c.relname::text, pg_get_userbyid(c.relowner)::text, c.relrowsecurity, c.relforcerowsecurity
@@ -151,6 +151,8 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
             "org_plans",
             "orgs",
             "plans",
+            "policy_settings",
+            "production_access",
             "project_members",
             "projects",
             "secret_versions",
@@ -169,7 +171,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
     .fetch_one(&mut admin)
     .await
     .unwrap();
-    assert_eq!(policies, 43);
+    assert_eq!(policies, 45);
 
     let value_like: Vec<String> = sql::query_scalar(
         "SELECT table_name || '.' || column_name FROM information_schema.columns
@@ -791,6 +793,8 @@ async fn secret_versions_are_isolated_append_only_and_cascade() {
             "oauth_connections",
             "oauth_token_material",
             "org_plans",
+            "policy_settings",
+            "production_access",
             "project_members",
             "projects",
             "secret_versions",

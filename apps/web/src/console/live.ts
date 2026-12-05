@@ -493,6 +493,36 @@ export const remote = {
   async unblockAgent(name: string) {
     return api!.unblockAgent(id("agent", name));
   },
+  /** Turns a built-in policy on or off for the workspace (owners); answers the state the API keeps. */
+  async setPolicy(key: seed.PolicyState["policy"], enabled: boolean) {
+    const p = await api!.setPolicy(key, enabled);
+    const at = seed.policies.items.find((x) => x.policy === p.policy);
+    if (at) at.enabled = p.enabled;
+    return p.enabled;
+  },
+  /** Who holds production access on a project beyond its managers, and whether the viewer may change it. */
+  async productionAccess(project: string): Promise<{ canManage: boolean; items: seed.ProductionGrant[] }> {
+    const list = await api!.listProductionAccess(id("project", project));
+    return {
+      canManage: list.can_manage,
+      items: list.items.map((a) => ({
+        id: a.id,
+        who: a.user_id ? refName(`user:${a.user_id}`) : (a.group_id ?? ""),
+        group: !a.user_id,
+        expires: a.expires_at ? secs(a.expires_at) : null,
+        reason: a.reason,
+      })),
+    };
+  },
+  /** Gives a member production access on a project, then reads the list again. */
+  async giveProductionAccess(project: string, email: string) {
+    await api!.giveProductionAccess(id("project", project), { user_id: id("member", email) });
+    return remote.productionAccess(project);
+  },
+  async removeProductionAccess(project: string, accessId: string) {
+    await api!.removeProductionAccess(id("project", project), accessId);
+    return remote.productionAccess(project);
+  },
   /** Pauses or resumes every agent of the workspace. */
   async pauseAgents(paused: boolean) {
     seed.agentPause.on = await api!.setAgentPause(paused);
@@ -682,6 +712,11 @@ export async function load(
       .then(() => api.entitlements())
       .catch(() => null),
   );
+  // Policies are not needed to open the console either: an API without them shows the defaults, which it enforces.
+  const policyList = await Promise.resolve()
+    .then(() => api.listPolicies())
+    .catch(() => null);
+  if (policyList) seed.policies.items = policyList.map((p) => ({ policy: p.policy, enabled: p.enabled }));
   // The inbox is not needed to open the console: a failed read shows an empty bell, and the next poll tries again.
   const notices = await Promise.resolve()
     .then(() => api.listNotifications())

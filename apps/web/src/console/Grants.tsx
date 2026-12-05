@@ -26,7 +26,7 @@ import { Label } from "@locksmith-hq/ui/label";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
 import { Dropdown, Option } from "../Dropdown";
-import type { Agent, Grant, Secret } from "./data";
+import { projects, type Agent, type Grant, type Secret } from "./data";
 import { DAY, HOUR, Head, Icon, NOW, ago, inTime, plural, warn } from "./kit";
 import { send } from "./live";
 import { personOf } from "./Sessions";
@@ -194,12 +194,23 @@ export function Grants({ db }: { db: GrantsDb }) {
           <a className="mono strong truncate" href={`#/secrets/${r.s.project}/secrets/${r.s.env}`} title={r.s.name}>
             {r.s.name}
           </a>
-          <span className="small text-muted-foreground">
+          <span className="small flex items-center gap-1.5 text-muted-foreground">
             {r.s.project} / {r.s.env}
+            {projects.find((x) => x.id === r.s.project)?.prod.includes(r.s.env) && (
+              <Badge className="tag-prod">Production</Badge>
+            )}
           </span>
         </span>
       ),
-      access: <Badge variant="secondary">{r.access}</Badge>,
+      // A person's agent holds what its person may use now (GP-2); a service agent holds what it was given.
+      access: (
+        <span className="grid justify-items-start gap-0.5">
+          <Badge variant="secondary">{r.access}</Badge>
+          <span className="small text-muted-foreground">
+            {r.agent?.profile?.type === "person" ? "From the person's access" : "Given"}
+          </span>
+        </span>
+      ),
       given: <span className="text-muted-foreground">{r.g.given ? ago(r.g.given) : "Unknown"}</span>,
       expires: (
         <span

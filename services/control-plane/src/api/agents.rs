@@ -39,7 +39,9 @@ use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
 use crate::enrollment::{EnrollmentInput, EnrollmentSecret};
 use crate::plans::{self, Counted};
+use crate::policy::{self, PolicyKey};
 use crate::problem::{ApiError, Kind};
+use crate::project_access::ProjectRole;
 
 /// A registered agent. Never carries its enrollment secret or the secret's hash.
 #[derive(Debug, Serialize, ToSchema)]
@@ -160,7 +162,8 @@ pub struct NewAgentGrant {
     /// Required for `delegate` (the allow-list), and refused for `relay`.
     #[serde(default)]
     pub scope: Option<GrantScope>,
-    /// Optional expiry (RFC 3339, in the future). Omit for no expiry.
+    /// Optional expiry (RFC 3339, in the future). Omitted: none for a person's agent; six months
+    /// for a service agent while the workspace's `service_grants_expire` policy is on (GP-7).
     #[serde(default, with = "time::serde::rfc3339::option")]
     #[schema(value_type = Option<String>, format = DateTime)]
     pub expires_at: Option<OffsetDateTime>,
@@ -456,6 +459,12 @@ pub async fn delete(
                     .await?
                     .rows_affected();
                 let status = deleted_or_404(n)?;
+                // A person's agent that loses one grant keeps the ones it has from now on,
+                // instead of following its person (and getting this one back).
+                sql::query("UPDATE agent_profiles SET follows_person = false WHERE agent_id = $1")
+                    .bind(agent_id)
+                    .execute(&mut *c)
+                    .await?;
                 audit::append(
                     c,
                     org.org_id,
@@ -569,6 +578,7 @@ pub async fn create_grant(
             )
         }
     };
+    let access = state.access(org);
     let grant = state
         .db()
         .with_org(org, move |c| {
@@ -578,14 +588,33 @@ pub async fn create_grant(
                     sql::query_scalar("SELECT 1 FROM agents WHERE id = $1").bind(agent_id),
                 )
                 .await?;
-                exists_or_404(
-                    &mut *c,
-                    sql::query_scalar("SELECT 1 FROM secrets WHERE id = $1").bind(input.secret_id),
+                let (project_id, production): (Uuid, bool) = sql::query_as(
+                    "SELECT s.project_id, e.production FROM secrets s \
+                     JOIN environments e ON e.org_id = s.org_id AND e.id = s.environment_id \
+                     WHERE s.id = $1",
                 )
-                .await?;
+                .bind(input.secret_id)
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+                // You can only give what you may use yourself; production only by the workspace
+                // owner or the project's admin (GP-2).
+                let scope = access.scope(c).await?;
+                scope.require(project_id, ProjectRole::Developer)?;
+                if production
+                    && policy::enabled(c, PolicyKey::ProtectProduction).await?
+                    && !policy::manages_production(&access.caller(), &scope, project_id)
+                {
+                    return Err(policy::production_managers_only());
+                }
+                // A service agent's grant that names no expiry ends after six months (GP-7).
+                let default_expiry = input.expires_at.is_none()
+                    && policy::agent_person(c, agent_id).await?.is_none()
+                    && policy::enabled(c, PolicyKey::ServiceGrantsExpire).await?;
                 let row = sql::query(concat!(
                     "WITH g AS (INSERT INTO agent_grants (org_id, agent_id, secret_id, mode, scope, expires_at) \
-                     VALUES ($1, $2, $3, $4, $5::text::jsonb, $6) RETURNING *) \
+                     VALUES ($1, $2, $3, $4, $5::text::jsonb, \
+                       COALESCE($6, CASE WHEN $7 THEN now() + $8::interval END)) RETURNING *) \
                      SELECT ",
                     grant_cols!(),
                     " FROM g JOIN secrets s ON s.org_id = g.org_id AND s.id = g.secret_id"
@@ -596,12 +625,14 @@ pub async fn create_grant(
                 .bind(input.mode.as_str())
                 .bind(scope_json)
                 .bind(input.expires_at)
+                .bind(default_expiry)
+                .bind(policy::SERVICE_GRANT_LIFETIME)
                 .fetch_one(&mut *c)
                 .await
                 .map_err(grant_conflict)?;
                 let grant = grant_from_row(&row)?;
                 let event = audit::grant_created(
-                    DEV_AUTH_ACTOR,
+                    org.actor(),
                     grant.id,
                     agent_id,
                     grant.secret_id,
@@ -655,6 +686,7 @@ pub async fn list_grants(
     ApiQuery(params): ApiQuery<PageParams>,
 ) -> Result<Json<Paged<AgentGrant>>, ApiError> {
     let page: Page = params.resolve()?;
+    let source = state.project_access();
     let rows = state
         .db()
         .with_org(org, move |c| {
@@ -664,6 +696,8 @@ pub async fn list_grants(
                     sql::query_scalar("SELECT 1 FROM agents WHERE id = $1").bind(agent_id),
                 )
                 .await?;
+                // A person's agent shows what its person may use now.
+                policy::sync_agent(c, source, org.org_id, agent_id).await?;
                 let rows = sql::query(concat!(
                     "SELECT ",
                     grant_cols!(),
@@ -724,6 +758,12 @@ pub async fn revoke_grant_as(
                     .await?
                     .rows_affected();
                 let status = deleted_or_404(n)?;
+                // A person's agent that loses one grant keeps the ones it has from now on,
+                // instead of following its person (and getting this one back).
+                sql::query("UPDATE agent_profiles SET follows_person = false WHERE agent_id = $1")
+                    .bind(agent_id)
+                    .execute(&mut *c)
+                    .await?;
                 audit::append(
                     c,
                     org.org_id,

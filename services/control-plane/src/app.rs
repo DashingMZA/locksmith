@@ -54,7 +54,7 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
     tags(
         (name = "health", description = "Liveness and readiness"),
         (name = "auth", description = "Sign-in and sign-out markers for the audit ledger; human bearer token only"),
-        (name = "orgs"), (name = "plans", description = "What the bound workspace's plan includes. A plan never gates reading, writing, unlocking or exporting a secret"), (name = "projects"), (name = "environments"), (name = "secrets"),
+        (name = "orgs"), (name = "plans", description = "What the bound workspace's plan includes. A plan never gates reading, writing, unlocking or exporting a secret"), (name = "policies", description = "Built-in policies the workspace enforces (on by default) and production access on projects"), (name = "projects"), (name = "environments"), (name = "secrets"),
         (name = "notifications", description = "The caller's inbox, and the org's notification rules and channels (owners and admins)"),
         (name = "agents", description = "Agent identities, their relay grants, agent tokens and the token-signing JWKS"),
         (name = "workload-identities", description = "Workload identity trust policies and the exchange of an external OIDC token for an agent token"),
@@ -274,6 +274,12 @@ impl AppState {
     /// The project access seam, bound to this request's caller.
     pub fn access(&self, org: OrgBinding) -> Access {
         Access::new(Arc::clone(&self.project_access), org)
+    }
+
+    /// The installed project access source itself, for answers about someone other than the
+    /// request's caller (a person's agent).
+    pub fn project_access(&self) -> Arc<dyn ProjectAccessSource> {
+        Arc::clone(&self.project_access)
     }
 
     /// Where environment seal keys are made (the core). Without one, `seal-key` answers `503`

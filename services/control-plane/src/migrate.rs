@@ -211,6 +211,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "plans and limits",
         include_str!("../migrations/0042_plans_and_limits.sql"),
     ),
+    (
+        43,
+        "grant policies",
+        include_str!("../migrations/0043_grant_policies.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

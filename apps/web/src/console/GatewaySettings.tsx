@@ -7,9 +7,12 @@ import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
 import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
 import { SettingRow } from "@locksmith-hq/ui/setting-row";
+import { Switch } from "@locksmith-hq/ui/switch";
+import { toast } from "sonner";
 import { blockOf } from "./AgentBlock";
-import type { Agent, Secret } from "./data";
-import { Head, Icon, plural } from "./kit";
+import { policies, type Agent, type PolicyState, type Secret } from "./data";
+import { Head, Icon, plural, warn } from "./kit";
+import { write } from "./live";
 import "./settings.css";
 
 export interface GatewaySettingsDb {
@@ -20,8 +23,34 @@ export interface GatewaySettingsDb {
   resume: () => void;
 }
 
-export function GatewaySettings({ db }: { db: GatewaySettingsDb }) {
+/** What each built-in policy does, in the words the Settings page uses. */
+const POLICY_TEXT: Record<PolicyState["policy"], { title: string; on: string; off: string }> = {
+  protect_production: {
+    title: "Protect production",
+    on: "Members and their agents do not use or change secrets in production environments. Workspace owners and admins and a project's admins can, and they give production access to others from the project's Environments page. A person's access applies to all of their agents.",
+    off: "Off: everyone who can use a project's secrets can use and change its production secrets too.",
+  },
+  service_grants_expire: {
+    title: "Service agent grants expire",
+    on: "A grant to a service agent that names no end lasts 6 months, then is renewed in one click on the Grants page.",
+    off: "Off: a grant to a service agent with no end lasts until it is revoked.",
+  },
+};
+
+export function GatewaySettings({ db, owner = false }: { db: GatewaySettingsDb; owner?: boolean }) {
   const [asking, setAsking] = useState(false);
+  const [rules, setRules] = useState<PolicyState[]>(() => policies.items.map((p) => ({ ...p })));
+  const turn = (policy: PolicyState["policy"], enabled: boolean) =>
+    write(
+      (r) => r.setPolicy(policy, enabled),
+      () => {
+        const at = policies.items.find((p) => p.policy === policy);
+        if (at) at.enabled = enabled;
+        setRules(policies.items.map((p) => ({ ...p })));
+        toast.success(`${POLICY_TEXT[policy].title} is ${enabled ? "on" : "off"}`);
+      },
+      warn,
+    );
   const isPerson = (name: string) => db.agents.find((a) => a.name === name)?.profile?.type === "person";
   const people = db.agents.filter((a) => isPerson(a.name)).length;
   const services = db.agents.length - people;
@@ -61,6 +90,27 @@ export function GatewaySettings({ db }: { db: GatewaySettingsDb }) {
         >
           {blocked ? <Badge variant="destructive">{blocked} blocked</Badge> : <span className="set-fixed">None</span>}
         </SettingRow>
+      </Card>
+
+      <Card variant="panel" className="panel block" role="region" aria-labelledby="gw-policies">
+        <h2 id="gw-policies">Policies</h2>
+        <p className="muted">
+          On for every workspace from the start, for people and their agents alike.
+          {owner ? "" : " Only the workspace owner can turn one off."}
+        </p>
+        {rules.map((p) => {
+          const text = POLICY_TEXT[p.policy];
+          return (
+            <SettingRow key={p.policy} title={text.title} about={p.enabled ? text.on : text.off}>
+              <Switch
+                checked={p.enabled}
+                disabled={!owner}
+                aria-label={text.title}
+                onCheckedChange={(on) => turn(p.policy, on)}
+              />
+            </SettingRow>
+          );
+        })}
       </Card>
 
       <Card variant="panel" className="panel block" role="region" aria-labelledby="gw-tokens">

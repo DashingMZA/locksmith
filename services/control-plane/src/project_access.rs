@@ -137,6 +137,17 @@ impl Access {
         }
     }
 
+    /// The source bound to a caller that is not the request's (a person's agent, checked as its
+    /// person).
+    pub(crate) fn for_caller(source: Arc<dyn ProjectAccessSource>, caller: Caller) -> Self {
+        Self { source, caller }
+    }
+
+    /// Who this access answers for.
+    pub fn caller(&self) -> Caller {
+        self.caller
+    }
+
     pub async fn scope(&self, c: &mut PgConnection) -> Result<ProjectScope, ApiError> {
         self.source.scope(c, self.caller).await
     }
@@ -149,6 +160,27 @@ impl Access {
         need: ProjectRole,
     ) -> Result<ProjectRole, ApiError> {
         self.scope(c).await?.require(project_id, need)
+    }
+
+    /// [`Self::require`] for an action on one environment: writing (`developer` and up) in a
+    /// production-tagged environment also needs the caller to reach production
+    /// ([`crate::policy::reaches_production`]), else `403 policy-denied`.
+    pub async fn require_in(
+        &self,
+        c: &mut PgConnection,
+        project_id: Uuid,
+        environment_id: Uuid,
+        need: ProjectRole,
+    ) -> Result<ProjectRole, ApiError> {
+        let scope = self.scope(c).await?;
+        let role = scope.require(project_id, need)?;
+        if need >= ProjectRole::Developer
+            && crate::policy::is_production(c, project_id, environment_id).await?
+            && !crate::policy::reaches_production(c, &self.caller, &scope, project_id).await?
+        {
+            return Err(crate::policy::production_protected());
+        }
+        Ok(role)
     }
 
     pub async fn created(&self, c: &mut PgConnection, project_id: Uuid) -> Result<(), ApiError> {

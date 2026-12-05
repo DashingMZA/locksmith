@@ -524,6 +524,72 @@ pub fn notification_delivery_failed(org_id: Uuid, reason: Code) -> Event {
     }
 }
 
+/// `policy.changed`: an owner turned a built-in policy on or off (GP-1 to GP-7).
+pub fn policy_changed(actor: Actor, org_id: Uuid, policy: Code, enabled: bool) -> Event {
+    let state = if enabled {
+        Code::new("on")
+    } else {
+        Code::new("off")
+    };
+    admin(
+        kind::POLICY_CHANGED,
+        actor,
+        Target::Org(org_id),
+        Attrs::new()
+            .code(attr::POLICY, policy)
+            .code(attr::ENABLED, state),
+    )
+}
+
+fn production_access_attrs(project_id: Uuid, user: Option<Uuid>, group: Option<Uuid>) -> Attrs {
+    let mut attrs = Attrs::new().id(attr::PROJECT_ID, project_id);
+    if let Some(u) = user {
+        attrs = attrs.id(attr::MEMBER_ID, u);
+    }
+    if let Some(g) = group {
+        attrs = attrs.id(attr::GROUP_ID, g);
+    }
+    attrs
+}
+
+/// `production_access.given`: production access on a project for a member or a group (GP-2), and
+/// its end (Unix seconds) when it has one. Never the reason text.
+pub fn production_access_given(
+    actor: Actor,
+    org_id: Uuid,
+    project_id: Uuid,
+    user: Option<Uuid>,
+    group: Option<Uuid>,
+    expires_at: Option<OffsetDateTime>,
+) -> Event {
+    let mut attrs = production_access_attrs(project_id, user, group);
+    if let Some(t) = expires_at {
+        attrs = attrs.int(attr::EXPIRES_AT, t.unix_timestamp());
+    }
+    admin(
+        kind::PRODUCTION_ACCESS_GIVEN,
+        actor,
+        Target::Org(org_id),
+        attrs,
+    )
+}
+
+/// `production_access.removed`.
+pub fn production_access_removed(
+    actor: Actor,
+    org_id: Uuid,
+    project_id: Uuid,
+    user: Option<Uuid>,
+    group: Option<Uuid>,
+) -> Event {
+    admin(
+        kind::PRODUCTION_ACCESS_REMOVED,
+        actor,
+        Target::Org(org_id),
+        production_access_attrs(project_id, user, group),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::issuer_host;

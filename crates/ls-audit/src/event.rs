@@ -198,6 +198,13 @@ pub mod kind {
     /// The shared gateway pinned a secret that had no binding to the first host an agent relayed it to (GW-2).
     /// The actor is the agent; records `binding_id`, `binding_kind`, `secret_id` and `host`, never the template.
     pub const BINDING_PINNED: Code = Code::new("binding.pinned");
+    /// An owner turned one of the workspace's built-in policies on or off (GP-1 to GP-7). Targets the org and
+    /// records `policy` (its key) and `enabled` (`on` or `off`).
+    pub const POLICY_CHANGED: Code = Code::new("policy.changed");
+    /// Production access was given on a project to a member or a group, or removed (GP-2): `project_id`, and
+    /// `member_id` or `group_id`; `expires_at` when it ends by itself. Never the reason text.
+    pub const PRODUCTION_ACCESS_GIVEN: Code = Code::new("production_access.given");
+    pub const PRODUCTION_ACCESS_REMOVED: Code = Code::new("production_access.removed");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -259,6 +266,9 @@ pub mod kind {
         BINDING_UPDATED,
         BINDING_DELETED,
         BINDING_PINNED,
+        POLICY_CHANGED,
+        PRODUCTION_ACCESS_GIVEN,
+        PRODUCTION_ACCESS_REMOVED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
@@ -350,6 +360,10 @@ pub mod attr {
     pub const BINDING_ID: Code = Code::new("binding_id");
     /// A gateway binding's kind (`http`, `git`, `aws`, `mcp`).
     pub const BINDING_KIND: Code = Code::new("binding_kind");
+    /// A built-in policy's key (`protect_production`, `service_grants_expire`).
+    pub const POLICY: Code = Code::new("policy");
+    /// Whether a policy is now on (`on`) or off (`off`).
+    pub const ENABLED: Code = Code::new("enabled");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -387,6 +401,8 @@ pub mod attr {
         PROJECT_ID,
         BINDING_ID,
         BINDING_KIND,
+        POLICY,
+        ENABLED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
