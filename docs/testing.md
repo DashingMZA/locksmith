@@ -37,6 +37,7 @@ One row per component directory. `just test <name>` runs the row's test command,
 | `services/control-plane` | Rust service (axum) | `just test control-plane` | yes (Postgres integration tests) | `just test-e2e` (partial) | Package `ls-control-plane` |
 | `services/core` | Rust service (axum) | `just test core` | no | `just test-rust` | Package `ls-core-service`; skeleton with probes and service-token auth (b2 2.1), operations in group 3; compose service `core` and `just core-check` (b2 4.x) |
 | `services/gateway` | Rust service (axum) | `just test gateway` | yes (`audit_pg`) | `just relay-smoke`, `just connector-smoke` | Package `ls-gateway` |
+| `services/server` | Rust service (axum) | `cargo test -p ls-server` | yes (`sealed_pg`) | none | Package `ls-server`; binary `locksmith-server` (API and core in one process) |
 | `apps/desktop` | Tauri app (npm + Rust) | `just test desktop` | no | `just apps-build` | Runs `just desktop-test` (fmt, clippy, cargo test) plus `npm test`; not in the root Cargo workspace |
 | `apps/docs` | npm static site | `just test docs` | no | `just test-web` | No tests of its own; `npm run build` in `just test-web` builds it |
 | `apps/keycloak-theme` | npm Keycloak login theme (Keycloakify) | `just test keycloak-theme` | no | `just test-web` | No tests of its own; `npm run build` in `just test-web` builds it, and the `e2e-web` Playwright suite signs in through it |

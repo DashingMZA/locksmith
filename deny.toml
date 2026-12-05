@@ -27,6 +27,8 @@ allow = [
   "Zlib",
   "MPL-2.0",
   "CDLA-Permissive-2.0",
+  # quoted_printable (through lettre, SMTP): public-domain equivalent.
+  "0BSD",
 ]
 
 [bans]
