@@ -21,21 +21,20 @@ const LAYERS: Layer[] = ["hub", "agent", "local"];
 const NAME: Record<Layer, string> = { hub: "Hub MCP", agent: "Agent MCP", local: "Local MCP" };
 const ADDRESS: Record<Layer, string> = { hub: HUB_URL, agent: AGENT_URL, local: "smith mcp" };
 const LEDE: Record<Layer, string> = {
-  hub: "Lets a person's AI assistant read and manage Locksmith with that person's own permissions. It never returns a secret value.",
+  hub: "Lets a user's AI assistant read and manage Locksmith with that user's own permissions. It never returns a secret value.",
   agent:
     "What a coding agent uses to do its job: use keys through the gateway, run commands through relays, ask for access. It never receives a stored secret value.",
   local:
     "The same agent tools on a developer's own machine, talking to the Locksmith desktop app. No cloud and no network address.",
 };
 const SIGNIN: Record<Layer, string> = {
-  hub: "A person signs in with their Locksmith account in the browser the first time; the assistant then acts with that person's permissions and nothing more.",
-  agent:
-    "Each agent signs in with the token it was given when it was enrolled. The token names the agent, not a person.",
+  hub: "A user signs in with their Locksmith account in the browser the first time; the assistant then acts with that user's permissions and nothing more.",
+  agent: "Each agent signs in with the token it was given when it was enrolled. The token names the agent, not a user.",
   local:
-    "There is no network sign-in. The command is started on the developer's own machine and talks to the desktop app, which that person has already unlocked.",
+    "There is no network sign-in. The command is started on the developer's own machine and talks to the desktop app, which that user has already unlocked.",
 };
 const OFFING: Record<Layer, string> = {
-  hub: "Every assistant using the Hub MCP is disconnected at once. People can still use the console.",
+  hub: "Every assistant using the Hub MCP is disconnected at once. Users can still use the console.",
   agent:
     "Every agent loses its Locksmith tools at once. Jobs that reach keys through MCP fail until you turn it back on.",
   local:
@@ -268,7 +267,7 @@ function LayerTab({ layer, say }: { layer: Layer; say: PageProps["say"] }) {
       )}
       {layer === "hub" && (
         <p className="pf-lead">
-          These run with the signed-in person's permissions. Tools that change things are off by default.
+          These run with the signed-in user's permissions. Tools that change things are off by default.
         </p>
       )}
       <div className="table-wrap pf-scroll" data-dim={!on}>

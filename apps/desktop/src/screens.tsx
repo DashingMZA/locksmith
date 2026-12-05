@@ -2284,7 +2284,7 @@ function SecretDetail({ client, secret, onClose }: { client: Client; secret: Sec
   );
 }
 
-const layerName = (l: string) => (l === "hub" ? "Hub (people)" : "Gateway (agents)");
+const layerName = (l: string) => (l === "hub" ? "Hub (users)" : "Gateway (agents)");
 
 /** One switch per MCP tool, grouped by layer; saved through the control plane. */
 export function McpTools(_: ScreenProps) {

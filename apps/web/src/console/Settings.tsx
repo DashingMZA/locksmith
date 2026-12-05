@@ -141,7 +141,7 @@ export function Settings({ ws, say }: { ws: seed.Workspace; say: (note: string) 
           <h1>Settings</h1>
           <p className="lede">
             {org
-              ? `The name of ${name} and how its people sign in.`
+              ? `The name of ${name} and how its users sign in.`
               : "Your personal workspace: its name and how you sign in."}
           </p>
         </div>

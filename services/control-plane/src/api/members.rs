@@ -408,7 +408,7 @@ pub async fn remove(
                 .await?;
                 if personal {
                     return Err(ApiError::conflict(
-                        "a person cannot be removed from their personal organization",
+                        "a user cannot be removed from their personal organization",
                     ));
                 }
                 sql::query("DELETE FROM memberships WHERE org_id = $1 AND user_id = $2")

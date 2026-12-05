@@ -498,7 +498,7 @@ function SecuritySettings({ say }: PageProps) {
           title="Scan agent transcripts"
           about={
             s.transcripts
-              ? "Looks for secret patterns in what people paste to agents. Transcripts are not stored."
+              ? "Looks for secret patterns in what users paste to agents. Transcripts are not stored."
               : `Off. The ${plural(tCount, "transcript source")} on the Sources page ${tCount === 1 ? "is" : "are"} switched off until you turn this back on.`
           }
         >

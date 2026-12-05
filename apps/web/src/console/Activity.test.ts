@@ -131,6 +131,6 @@ describe("matchesSample", () => {
     expect(matchesSample(e, { f: { when: ["Last hour"] }, q: "" }, l, 1000 + 7200)).toBe(false);
     expect(matchesSample(e, { f: {}, q: "API.STRIPE" }, l, 1000)).toBe(true);
     expect(matchesSample(e, { f: {}, q: "", scope: ["web"] }, l, 1000)).toBe(false);
-    expect(matchesSample(ev({ actor: "dana" }), { f: { by: ["People"] }, q: "" }, l, 1000)).toBe(true);
+    expect(matchesSample(ev({ actor: "dana" }), { f: { by: ["Users"] }, q: "" }, l, 1000)).toBe(true);
   });
 });

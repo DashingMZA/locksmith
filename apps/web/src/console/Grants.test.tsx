@@ -92,8 +92,8 @@ test("bulk revoke removes every ticked grant after a confirmation", async () => 
   expect(screen.queryByRole("checkbox", { name: /ci-deploy/ })).toBeNull();
 });
 
-test("the People tab lists keys given to people, and Give access gives a person a key with a preview", async () => {
-  location.hash = "#/access/grants/~people";
+test("the Users tab lists keys given to users, and Give access gives a user a key with a preview", async () => {
+  location.hash = "#/access/grants/~users";
   render(<Page start={sample()} />);
   expect(screen.getByText("Lea Fischer")).toBeTruthy();
   expect(screen.getByText("All secrets")).toBeTruthy();
@@ -102,6 +102,14 @@ test("the People tab lists keys given to people, and Give access gives a person 
 
   fireEvent.click(screen.getByRole("button", { name: "Give access" }));
   const sheet = await screen.findByRole("dialog");
+  // The People tab opens the picker on users; typing narrows it, and each result says whether it is a user or an agent.
+  fireEvent.change(within(sheet).getByRole("combobox", { name: "Search users and agents" }), {
+    target: { value: "tomer" },
+  });
+  const tomer = await within(sheet).findByRole("option", { name: /Tomer Levy/ });
+  expect(within(tomer).getByText("User")).toBeTruthy();
+  fireEvent.click(tomer);
+  fireEvent.click(await within(sheet).findByRole("option", { name: /DB_URL/ }));
   expect(
     within(sheet).getByText("Tomer Levy will be able to use DB_URL in shop/dev, and so will any agent they connect."),
   ).toBeTruthy();

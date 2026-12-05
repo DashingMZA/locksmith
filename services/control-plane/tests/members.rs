@@ -317,7 +317,7 @@ async fn the_last_owner_cannot_be_demoted_removed_or_leave() {
     let r = by_alice.expect(StatusCode::CONFLICT);
     assert_eq!(
         r.body["detail"],
-        "a person cannot be removed from their personal organization"
+        "a user cannot be removed from their personal organization"
     );
     let leave = c.w.as_("bob").delete(&member(c.bob.id)).await;
     leave.expect(StatusCode::CONFLICT);

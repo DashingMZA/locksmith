@@ -27,7 +27,7 @@ export interface AgentLogoProps extends Omit<ComponentProps<"span">, "children">
    */
   name?: string | null | undefined;
   /**
-   * What the agent is, for the plain icon when there is no logo: a person's agent (a bot) or a service (a server).
+   * What the agent is, for the plain icon when there is no logo: a user's agent (a bot) or a service (a server).
    * @default "person"
    */
   type?: "person" | "service";

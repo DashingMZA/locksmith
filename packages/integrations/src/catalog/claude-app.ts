@@ -21,7 +21,7 @@ export const claudeApp: Integration = {
             ]
           : null;
       },
-      note: "On Team and Enterprise plans an owner adds the connector once for everyone; each person still signs in as themselves.",
+      note: "On Team and Enterprise plans an owner adds the connector once for everyone; each user still signs in as themselves.",
     },
   ],
 };
