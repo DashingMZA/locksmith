@@ -1,6 +1,6 @@
 // The Allowed hosts page on real data: the gateway's bindings say which hosts a secret may go to, and the audit
 // ledger's relay events are the request log. Pure, so the shapes are tested without a control plane.
-import type { AuditEvent, BindingSummary } from "@locksmith/control-plane-client";
+import type { AuditEvent, BindingSummary, GatewayBinding } from "@locksmith/control-plane-client";
 import type { Host, Req } from "./gateway-data";
 
 const DAY = 86400;
@@ -33,6 +33,29 @@ export function bindingHost(b: BindingSummary): string | null {
   return b.kind === "git" || b.kind === "pg" ? (b.host ?? null) : null;
 }
 
+/** A bound host and, when the binding names it, the secret that may go there. */
+export type BoundHost = { host: string; secret?: string };
+
+/**
+ * The host of one of the org's stored bindings (the Bindings page: manual, known-service and first-use pins), and
+ * its secret: the origin's host for `http`, the URL's for `mcp`, the host for `git`; none for `aws`.
+ */
+export function gatewayBindingHost(b: Pick<GatewayBinding, "kind" | "spec">): BoundHost | null {
+  const s = b.spec as Record<string, unknown>;
+  const text = (k: string) => (typeof s[k] === "string" ? (s[k] as string) : "");
+  let host = "";
+  if (b.kind === "http" || b.kind === "mcp") {
+    try {
+      host = new URL(text(b.kind === "http" ? "origin" : "url")).hostname;
+    } catch {
+      return null;
+    }
+  } else if (b.kind === "git") host = text("host").toLowerCase();
+  if (!host) return null;
+  const secret = text("secret_id");
+  return secret ? { host, secret } : { host };
+}
+
 /**
  * The request log from audit events (any order), newest first. A refused call's host is not in the ledger (the
  * gateway records a host only once it matched the binding), so a blocked request may have an empty host.
@@ -63,16 +86,25 @@ export function requestsFrom(
 }
 
 /**
- * Allowed hosts: every host a binding names, with the secrets the log saw going there and its calls in the last 7
- * days. A binding does not name its secret (the API never returns one), so a host no call used yet lists none.
+ * Allowed hosts: every host a binding names, with its secrets and its calls in the last 7 days. The hosts come from
+ * the org's stored bindings (`stored`, already resolved to secret names) and from the inventory a self-hosted
+ * gateway publishes (`bindings`, which never names a secret). A host's secrets are the ones its stored bindings
+ * name plus the ones the log saw going there.
  */
-export function hostsFrom(bindings: readonly BindingSummary[], reqs: readonly Req[], now: number): Host[] {
-  const hosts = [...new Set(bindings.map(bindingHost).filter((h): h is string => !!h))].sort();
+export function hostsFrom(
+  bindings: readonly BindingSummary[],
+  reqs: readonly Req[],
+  now: number,
+  stored: readonly BoundHost[] = [],
+): Host[] {
+  const published = bindings.map(bindingHost).filter((h): h is string => !!h);
+  const hosts = [...new Set([...published, ...stored.map((b) => b.host)])].sort();
   return hosts.map((host) => {
     const used = reqs.filter((r) => r.host === host && r.result === "Allowed");
+    const bound = stored.filter((b) => b.host === host && b.secret).map((b) => b.secret as string);
     return {
       host,
-      names: [...new Set(used.map((r) => r.name))].sort(),
+      names: [...new Set([...bound, ...used.map((r) => r.name)])].sort(),
       week: used.filter((r) => r.at > now - 7 * DAY).length,
     };
   });
