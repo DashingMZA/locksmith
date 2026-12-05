@@ -23,7 +23,7 @@ import {
 } from "@locksmith/control-plane-client";
 import { buildAuditExport } from "./audit-export";
 import * as seed from "./data";
-import { gatewayBindingHost, hostsFrom, requestsFrom, type BoundHost } from "./pages/gateway-live";
+import { requestsFrom } from "./pages/gateway-live";
 import { toAction } from "./session-actions";
 import { live } from "./paid";
 import { PLAN_LIMIT, setLivePlan } from "./plans";
@@ -739,37 +739,22 @@ export async function load(
   own?: { orgs: OrgChoice[]; chosen: OrgChoice },
 ): Promise<void> {
   const api = client;
-  const [
-    org,
-    projects,
-    agents,
-    audit,
-    tools,
-    clients,
-    members,
-    workloads,
-    defaultEnvs,
-    sessions,
-    paused,
-    icon,
-    bindings,
-    reach,
-  ] = await Promise.all([
-    api.getOrg(orgId),
-    api.listProjects(),
-    api.listAgents(),
-    api.listAuditEvents({ limit: 100 }),
-    api.listMcpTools(),
-    api.listMcpClients(),
-    api.listMembers(),
-    api.listWorkloadIdentities(),
-    api.listDefaultEnvironments(),
-    api.listAgentSessions(),
-    api.getAgentPause(),
-    api.getOrgIcon(),
-    api.listBindings(),
-    api.projectRoles(),
-  ]);
+  const [org, projects, agents, audit, tools, clients, members, workloads, defaultEnvs, sessions, paused, icon, reach] =
+    await Promise.all([
+      api.getOrg(orgId),
+      api.listProjects(),
+      api.listAgents(),
+      api.listAuditEvents({ limit: 100 }),
+      api.listMcpTools(),
+      api.listMcpClients(),
+      api.listMembers(),
+      api.listWorkloadIdentities(),
+      api.listDefaultEnvironments(),
+      api.listAgentSessions(),
+      api.getAgentPause(),
+      api.getOrgIcon(),
+      api.projectRoles(),
+    ]);
   // Agent profiles are not needed to open the console: an API without them shows agents without the details.
   const profiles = await Promise.resolve()
     .then(() => api.listAgentProfiles())
@@ -995,8 +980,8 @@ export async function load(
         last: secs(c.last_seen_at),
       })),
   );
-  // Allowed hosts are the gateway's bindings, and its request log is the ledger's relay events (the page read so
-  // far). shortcut: the log holds the events loaded with the page (the newest 100), not the whole ledger.
+  // The gateway's request log is the ledger's relay events; Bindings counts each binding's use
+  // from it. shortcut: the log holds the events loaded with the page (the newest 100), not the whole ledger.
   const secretName = new Map(seed.secrets.map((x) => [x.id, x.name]));
   const reqs = requestsFrom(
     audit.items,
@@ -1004,13 +989,6 @@ export async function load(
     (x) => secretName.get(x) ?? "A removed secret",
   );
   gateway.useReqs.set(reqs);
-  // The org's stored bindings (the Bindings page) name their secret; the published inventory is a self-hosted
-  // gateway's, and the shared cloud gateway publishes none.
-  const stored = gatewayBindings
-    .map(gatewayBindingHost)
-    .filter((b): b is BoundHost => !!b)
-    .map((b) => (b.secret ? { ...b, secret: secretName.get(b.secret) ?? "A removed secret" } : b));
-  gateway.useHosts.set(hostsFrom(bindings, reqs, NOW, stored));
   platform.useNotices.set((notices ?? { items: [] }).items.map(toNotice));
   platform.useChannels.set([]);
   setApi(client);

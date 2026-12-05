@@ -1,9 +1,7 @@
-// The Allowed hosts page on real data: the gateway's bindings say which hosts a secret may go to, and the audit
-// ledger's relay events are the request log. Pure, so the shapes are tested without a control plane.
-import type { AuditEvent, BindingSummary, GatewayBinding } from "@locksmith/control-plane-client";
-import type { Host, Req } from "./gateway-data";
-
-const DAY = 86400;
+// The gateway's request log on real data: the audit ledger's relay events, which Bindings counts per binding. Pure,
+// so the shapes are tested without a control plane.
+import type { AuditEvent } from "@locksmith/control-plane-client";
+import type { Req } from "./gateway-data";
 
 /** Relay events and whether each one let the call through. Other kinds are not requests to a host. */
 const ALLOWED_KINDS = new Set(["relay.outcome", "git.fetch", "git.push", "db.session.opened"]);
@@ -19,41 +17,6 @@ export function attrValue(e: Pick<AuditEvent, "attrs">, key: string): string | n
     if (inner.length === 1 && (typeof inner[0] === "string" || typeof inner[0] === "number")) return inner[0];
   }
   return undefined;
-}
-
-/** The host of a binding: the origin's host for `http` and `mcp`, the host for `git` and `pg`; none for `aws`. */
-export function bindingHost(b: BindingSummary): string | null {
-  if (b.kind === "http" || b.kind === "mcp") {
-    try {
-      return b.origin ? new URL(b.origin).hostname : null;
-    } catch {
-      return null;
-    }
-  }
-  return b.kind === "git" || b.kind === "pg" ? (b.host ?? null) : null;
-}
-
-/** A bound host and, when the binding names it, the secret that may go there. */
-export type BoundHost = { host: string; secret?: string };
-
-/**
- * The host of one of the org's stored bindings (the Bindings page: manual, known-service and first-use pins), and
- * its secret: the origin's host for `http`, the URL's for `mcp`, the host for `git`; none for `aws`.
- */
-export function gatewayBindingHost(b: Pick<GatewayBinding, "kind" | "spec">): BoundHost | null {
-  const s = b.spec as Record<string, unknown>;
-  const text = (k: string) => (typeof s[k] === "string" ? (s[k] as string) : "");
-  let host = "";
-  if (b.kind === "http" || b.kind === "mcp") {
-    try {
-      host = new URL(text(b.kind === "http" ? "origin" : "url")).hostname;
-    } catch {
-      return null;
-    }
-  } else if (b.kind === "git") host = text("host").toLowerCase();
-  if (!host) return null;
-  const secret = text("secret_id");
-  return secret ? { host, secret } : { host };
 }
 
 /**
@@ -83,29 +46,4 @@ export function requestsFrom(
     });
   }
   return out.sort((a, b) => b.at - a.at);
-}
-
-/**
- * Allowed hosts: every host a binding names, with its secrets and its calls in the last 7 days. The hosts come from
- * the org's stored bindings (`stored`, already resolved to secret names) and from the inventory a self-hosted
- * gateway publishes (`bindings`, which never names a secret). A host's secrets are the ones its stored bindings
- * name plus the ones the log saw going there.
- */
-export function hostsFrom(
-  bindings: readonly BindingSummary[],
-  reqs: readonly Req[],
-  now: number,
-  stored: readonly BoundHost[] = [],
-): Host[] {
-  const published = bindings.map(bindingHost).filter((h): h is string => !!h);
-  const hosts = [...new Set([...published, ...stored.map((b) => b.host)])].sort();
-  return hosts.map((host) => {
-    const used = reqs.filter((r) => r.host === host && r.result === "Allowed");
-    const bound = stored.filter((b) => b.host === host && b.secret).map((b) => b.secret as string);
-    return {
-      host,
-      names: [...new Set([...bound, ...used.map((r) => r.name)])].sort(),
-      week: used.filter((r) => r.at > now - 7 * DAY).length,
-    };
-  });
 }

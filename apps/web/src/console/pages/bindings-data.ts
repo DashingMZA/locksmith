@@ -168,6 +168,40 @@ export function targetOf(b: Binding): string {
   return str(s["role_arn"]);
 }
 
+/** The host a binding sends its secret to: the origin's for `http`, the URL's for `mcp`, the host for `git`. AWS has none. */
+export function hostOf(b: Pick<Binding, "kind" | "spec">): string | null {
+  const s = b.spec;
+  if (b.kind === "git") return str(s["host"]).toLowerCase() || null;
+  if (b.kind !== "http" && b.kind !== "mcp") return null;
+  try {
+    return new URL(str(s[b.kind === "http" ? "origin" : "url"])).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+/** A gateway request as the request log has it (see ./gateway-live). */
+type Call = { host: string; name: string; at: number; result: "Allowed" | "Blocked" };
+
+/**
+ * A binding's use from the request log: when its secret last went to its host, and how many times in the 7 days
+ * before `now`. `secret` is the secret's bare name, as the log has it. `null` for a binding with no host (AWS).
+ */
+export function usageFrom(
+  b: Pick<Binding, "kind" | "spec">,
+  secret: string,
+  reqs: readonly Call[],
+  now: number,
+): { last: number | null; week: number } | null {
+  const host = hostOf(b);
+  if (!host) return null;
+  const sent = reqs.filter((r) => r.result === "Allowed" && r.host === host && r.name === secret);
+  return {
+    last: sent.reduce<number | null>((m, r) => (m === null || r.at > m ? r.at : m), null),
+    week: sent.filter((r) => r.at > now - 7 * 86400).length,
+  };
+}
+
 /** How a binding uses the secret, in a few words. */
 export function usageOf(b: Binding): string {
   const s = b.spec;

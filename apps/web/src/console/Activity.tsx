@@ -308,8 +308,8 @@ const lookup = (): Lookup => ({
  * The ledger with a search, filter chips and a time window. `scope` limits it to some projects (one inside a project);
  * the Project filter is then offered only when there is more than one to choose from.
  */
-export function ActivityLog({ scope, session }: { scope?: string[]; session?: string }) {
-  const [f, setF] = useState<FilterValue>({});
+export function ActivityLog({ scope, session, start }: { scope?: string[]; session?: string; start?: FilterValue }) {
+  const [f, setF] = useState<FilterValue>(start ?? {});
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   // The search runs once typing stops for a moment, so each key press is not a request.
@@ -399,7 +399,7 @@ export function ActivityLog({ scope, session }: { scope?: string[]; session?: st
           <a href="#/access/activity">Show all activity</a>
         </p>
       )}
-      <FilterBar className="mb-4" filters={filters} onChange={setF}>
+      <FilterBar className="mb-4" filters={filters} defaultValue={f} onChange={setF}>
         <InputGroup className="h-8 w-64">
           <InputGroupAddon>
             <Search />
@@ -433,15 +433,22 @@ export function ActivityLog({ scope, session }: { scope?: string[]; session?: st
   );
 }
 
-/** The workspace's Activity page in the Agent Gateway space. */
-export function Activity({ session }: { session?: string }) {
+/** The picks behind `#/access/activity/blocked`: every secret use the gateway refused (it was Allowed hosts' list). */
+const BLOCKED: FilterValue = { event: ["Secret use (gateway)"], outcome: ["Refused or failed"] };
+
+/** The workspace's Activity page in the Agent Gateway space. `blocked` opens it on the gateway's refused calls. */
+export function Activity({ session, blocked }: { session?: string; blocked?: boolean }) {
   return (
     <section>
       <Head
         title="Activity"
         sub="What agents and users did in this workspace: gateway requests, sign-ins and changes. Filters search the whole ledger."
       />
-      <ActivityLog key={session ?? ""} {...(session ? { session } : {})} />
+      <ActivityLog
+        key={`${session ?? ""}${blocked ? ":blocked" : ""}`}
+        {...(session ? { session } : {})}
+        {...(blocked ? { start: BLOCKED } : {})}
+      />
     </section>
   );
 }

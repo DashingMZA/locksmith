@@ -915,7 +915,7 @@ export function Console() {
                 tab === "agents" ? (
                   <Agents key={route[2] ?? ""} db={db} />
                 ) : tab === "activity" ? (
-                  <Activity session={route[2] === "session" ? route[3] : undefined} />
+                  <Activity session={route[2] === "session" ? route[3] : undefined} blocked={route[2] === "blocked"} />
                 ) : tab === "sessions" ? (
                   route[2] ? (
                     <SessionPage key={route[2]} id={decodeURIComponent(route[2])} db={db} />
