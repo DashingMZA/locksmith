@@ -1,6 +1,7 @@
 name: ci
 
-# Full PR checks (the repo is public, so standard runners are free). Each job runs the same `just`
+# PR checks (the repo is public, so standard runners are free): a pull request runs only the jobs its files can
+# affect (the `changes` job), main runs them all. Each job runs the same `just`
 # recipes as `just ci`, so CI and the agent VM cannot drift. macOS/Windows: ci-platforms.yml.
 
 on:
@@ -16,6 +17,30 @@ permissions:
   contents: read
 
 jobs:
+  # Which jobs this pull request needs (.github/affected.yml). Everything else (main, nightly, manual) runs it all.
+  # A job that is not needed is skipped, and a skipped required check counts as passed.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ github.event_name != 'pull_request' || steps.f.outputs.rust == 'true' }}
+      web: ${{ github.event_name != 'pull_request' || steps.f.outputs.web == 'true' }}
+      desktop: ${{ github.event_name != 'pull_request' || steps.f.outputs.desktop == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          sparse-checkout: .github
+      - uses: dorny/paths-filter@v3
+        id: f
+        if: github.event_name == 'pull_request'
+        with:
+          filters: .github/affected.yml
+          predicate-quantifier: every
+
   # Repo layout, OpenSpec task-edit guard, public-readiness check, secret scan.
   hygiene:
     runs-on: ubuntu-24.04
@@ -39,6 +64,8 @@ jobs:
           ./gitleaks git --no-banner --redact --exit-code 1 --log-opts=HEAD .
 
   rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -61,6 +88,8 @@ jobs:
         run: python3 scripts/junit-annotate.py target/nextest/ci/junit.xml
 
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -96,6 +125,8 @@ jobs:
         run: just test-python
 
   desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
