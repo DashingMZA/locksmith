@@ -16,7 +16,7 @@
         Core               services/core
         Gateway            services/gateway
         Postgres, KMS      infra/compose/compose.yaml (postgres, openbao)
-    - Detail diagrams sit beside this file as docs/architecture-*.html and are linked under the heading.
+    - Detail diagrams sit beside this file as docs/architecture-*.html and are linked from the tabs under the heading.
     - Budget: 9 boxes, 12 arrows, 2 orange elements. Past that, add a detail diagram instead of a box.
     - Geometry is on a 4px grid; arrows are drawn before boxes; every arrow label sits on a paper-coloured mask.
   -->
@@ -57,8 +57,18 @@
       margin-bottom: 0.75rem;
     }
 
-    .note { max-width: 70ch; font-size: 0.9rem; line-height: 1.5; color: var(--color-muted); margin-bottom: 1.5rem; }
-    .note a { color: #2e5aa8; }
+    .note { max-width: 70ch; font-size: 0.9rem; line-height: 1.5; color: var(--color-muted); margin-bottom: 1rem; }
+    .links { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 0.5rem; }
+    .links:last-of-type { margin-bottom: 1.5rem; }
+    .links a {
+      font-size: 0.8rem; line-height: 1; padding: 7px 10px; border-radius: 6px; text-decoration: none;
+      color: var(--color-ink); background: #ffffff; border: 1px solid rgba(45,49,66,0.16);
+    }
+    .links a:hover { border-color: var(--color-ink); }
+    .links a:focus-visible { outline: 2px solid #2e5aa8; outline-offset: 2px; }
+    .links a[aria-current="page"] { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-paper); }
+    .links.sub a { font-size: 0.75rem; padding: 6px 8px; background: transparent; }
+    .links.sub a[aria-current="page"] { background: rgba(45,49,66,0.08); color: var(--color-ink); border-color: rgba(45,49,66,0.45); font-weight: 600; }
 
     svg { width: 100%; min-width: 1280px; display: block; }
     @media print {
@@ -70,7 +80,14 @@
 <body>
   <div class="frame">
     <h1>Locksmith architecture: the agent asks, Locksmith holds the key</h1>
-    <p class="note">In detail: <a href="architecture-relay-request.html">one relayed call</a>, <a href="architecture-local-broker.html">the local broker</a> and <a href="architecture-secret-encryption.html">how a secret is encrypted</a>.</p>
+    <p class="note">The whole system on one page. The tabs open one part in detail.</p>
+    <nav class="links" aria-label="Architecture diagrams">
+      <a href="architecture.html" aria-current="page">Overview</a>
+      <a href="architecture-relay-request.html">Relay request</a>
+      <a href="architecture-local-broker.html">Local broker</a>
+      <a href="architecture-secret-encryption.html">Secret encryption</a>
+      <a href="architecture-database-schema.html">Database schema</a>
+    </nav>
 
     <div class="diagram-container">
       <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
