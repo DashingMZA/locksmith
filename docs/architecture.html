@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Locksmith architecture</title>
+  <!--
+    How to update this diagram
+    - It is drawn with the diagram-design skill (type: Architecture, size: doc-wide 1280x720, default skin).
+      Ask an agent: "/diagram-design:diagram-design update docs/architecture.html: <what changed>".
+    - Each box names the code it stands for in its second line. When one of these moves, update the box:
+        Console            apps/web (seals values with packages/seal, crates/ls-seal-wasm)
+        AI coding agent    integrations/*
+        Local broker       crates/smith-cli, crates/locksmithd, crates/ls-vault, crates/ls-proxy, crates/locksmith-mcp
+        Control plane API  apps/api (NestJS), services/control-plane (Rust)
+        Core               services/core
+        Gateway            services/gateway
+        Postgres, KMS      infra/compose/compose.yaml (postgres, openbao)
+    - Budget: 9 boxes, 12 arrows, 2 orange elements. Past that, add a detail diagram instead of a box.
+    - Geometry is on a 4px grid; arrows are drawn before boxes; every arrow label sits on a paper-coloured mask.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1360px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <h1>Locksmith architecture: the agent asks, Locksmith holds the key</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
+        <title id="architecture-title">Locksmith architecture</title>
+        <desc id="architecture-desc">Architecture diagram: an AI coding agent on the developer machine calls the local broker, which relays requests itself or sends them with a short-lived agent token to the Locksmith gateway; the gateway fetches ciphertext from the control plane API, unwraps the data key through the KMS and injects the secret into the call to the upstream API, so the agent never holds it.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Zone: developer machine -->
+        <rect x="40" y="88" width="208" height="448" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="92" y="92" width="104" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="144" y="101" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">DEVELOPER MACHINE</text>
+
+        <!-- Zone: Locksmith service (hosted or self-hosted) -->
+        <rect x="336" y="88" width="656" height="448" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="612" y="92" width="104" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="664" y="101" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">LOCKSMITH SERVICE</text>
+
+        <!-- Arrows (behind boxes) -->
+        <!-- Console -> API -->
+        <line x1="224" y1="152" x2="368" y2="152" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <!-- Agent -> Local broker -->
+        <line x1="144" y1="344" x2="144" y2="440" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Local broker -> Gateway -->
+        <line x1="224" y1="472" x2="368" y2="472" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <!-- Local broker -> API: enrollment, occasional -->
+        <path d="M 224,456 H 284 Q 292,456 292,448 V 180 Q 292,172 300,172 H 368" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <!-- Gateway -> API -->
+        <line x1="420" y1="440" x2="420" y2="184" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- API -> Postgres -->
+        <path d="M 476,184 V 304 Q 476,312 484,312 H 584" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- API -> Core -->
+        <line x1="528" y1="152" x2="584" y2="152" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Core -> KMS -->
+        <path d="M 744,152 H 872 Q 880,152 880,160 V 280" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Gateway -> KMS -->
+        <path d="M 476,440 V 400 Q 476,392 484,392 H 872 Q 880,392 880,384 V 344" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Gateway -> Upstream: the headline path -->
+        <line x1="528" y1="472" x2="1096" y2="472" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <!-- Local broker -> Upstream: local relays -->
+        <path d="M 144,504 V 552 Q 144,560 152,560 H 1160 Q 1168,560 1168,552 V 504" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Arrow labels -->
+        <rect x="274" y="132" width="36" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="292" y="141" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS</text>
+
+        <rect x="152" y="386" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="186" y="395" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MCP · HOOKS</text>
+
+        <rect x="262" y="478" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="296" y="487" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">AGENT TOKEN</text>
+
+        <rect x="300" y="304" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="322" y="313" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ENROLL</text>
+
+        <rect x="348" y="368" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="380" y="377" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CIPHERTEXT</text>
+
+        <rect x="484" y="240" width="60" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="514" y="249" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SQL · RLS</text>
+
+        <rect x="782" y="132" width="52" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="808" y="141" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">WRAP DEK</text>
+
+        <rect x="648" y="372" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="680" y="381" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UNWRAP DEK</text>
+
+        <rect x="1002" y="452" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1044" y="461" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">INJECTS SECRET</text>
+
+        <rect x="618" y="540" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="656" y="549" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LOCAL RELAYS</text>
+
+        <!-- Node: Console -->
+        <rect x="64" y="120" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="64" y="120" width="160" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="72" y="128" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="86" y="137" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">WEB</text>
+        <text x="144" y="156" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Console</text>
+        <text x="144" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">apps/web · seals in WASM</text>
+
+        <!-- Node: AI coding agent -->
+        <rect x="64" y="280" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="64" y="280" width="160" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="72" y="288" width="36" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="90" y="297" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">AGENT</text>
+        <text x="144" y="316" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">AI coding agent</text>
+        <text x="144" y="332" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">integrations/*</text>
+
+        <!-- Node: Local broker -->
+        <rect x="64" y="440" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="64" y="440" width="160" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="72" y="448" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="90" y="457" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SMITH</text>
+        <text x="144" y="476" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Local broker</text>
+        <text x="144" y="492" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">locksmithd · local vault</text>
+
+        <!-- Node: Control plane API -->
+        <rect x="368" y="120" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="368" y="120" width="160" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="376" y="128" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="390" y="137" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="448" y="156" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Control plane API</text>
+        <text x="448" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">apps/api · control-plane</text>
+
+        <!-- Node: Core -->
+        <rect x="584" y="120" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="584" y="120" width="160" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="592" y="128" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="606" y="137" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">RUST</text>
+        <text x="664" y="156" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Core</text>
+        <text x="664" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">audit · tokens · DEKs</text>
+
+        <!-- Node: Postgres -->
+        <rect x="584" y="280" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="584" y="280" width="160" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="592" y="288" width="24" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="604" y="297" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <text x="664" y="316" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Postgres</text>
+        <text x="664" y="332" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ciphertext · audit ledger</text>
+
+        <!-- Node: KMS -->
+        <rect x="800" y="280" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="800" y="280" width="160" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="808" y="288" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="822" y="297" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">KMS</text>
+        <text x="880" y="316" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Key management</text>
+        <text x="880" y="332" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OpenBao transit</text>
+
+        <!-- Node: Gateway (focal) -->
+        <rect x="368" y="440" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="368" y="440" width="160" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="376" y="448" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="394" y="457" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">RELAY</text>
+        <text x="448" y="476" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Gateway</text>
+        <text x="448" y="492" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">relay · /mcp · pg · aws</text>
+
+        <!-- Node: Upstream APIs -->
+        <rect x="1096" y="440" width="144" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="1096" y="440" width="144" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="1104" y="448" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="1118" y="457" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="1168" y="476" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Upstream APIs</text>
+        <text x="1168" y="492" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Git · HTTP · AWS · DB</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="612" x2="1240" y2="612" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="632" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="40" y="652" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="60" y="660" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Holds the decrypt capability</text>
+
+        <rect x="216" y="652" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="236" y="660" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Locksmith code</text>
+
+        <rect x="344" y="652" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="364" y="660" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Store</text>
+
+        <rect x="432" y="652" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="452" y="660" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">External service</text>
+
+        <rect x="564" y="652" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="584" y="660" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Person or agent</text>
+
+        <line x1="700" y1="658" x2="728" y2="658" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="736" y="660" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">HTTPS into the service</text>
+
+        <line x1="872" y1="658" x2="900" y2="658" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="908" y="660" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Secret injected by the gateway</text>
+
+        <line x1="1060" y1="658" x2="1088" y2="658" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="1096" y="660" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Occasional (smith login)</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
