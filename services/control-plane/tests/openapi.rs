@@ -275,14 +275,24 @@ fn no_secret_field_in_any_response_schema() {
         );
     }
 
-    const ALLOWED: [(&str, &str); 3] = [
+    const ALLOWED: [(&str, &str); 5] = [
         ("AgentEnrollment", "enrollment_secret"),
         ("AgentToken", "access_token"),
+        // The agent sign-in's token response (RFC 6749): the agent token and its refresh token.
+        ("OAuthToken", "access_token"),
+        ("OAuthToken", "refresh_token"),
         // The one-time invite token, returned once when the invite is created (stored as a hash).
         ("InviteCreated", "token"),
     ];
     // Names that match the patterns below but carry no credential.
-    const BENIGN: [(&str, &str); 1] = [("AgentToken", "token_type")];
+    const BENIGN: [(&str, &str); 6] = [
+        ("OAuthMetadata", "id_token_signing_alg_values_supported"),
+        ("AgentToken", "token_type"),
+        ("OAuthToken", "token_type"),
+        ("OAuthMetadata", "token_endpoint"),
+        ("OAuthMetadata", "token_endpoint_auth_methods_supported"),
+        ("RegisteredClient", "token_endpoint_auth_method"),
+    ];
     const FORBIDDEN: [&str; 9] = [
         "value",
         "plaintext",

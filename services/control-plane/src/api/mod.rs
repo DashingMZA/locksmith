@@ -21,6 +21,7 @@ mod gateway_bindings;
 mod internal;
 mod mcp;
 mod members;
+mod oauth;
 mod orgs;
 pub(crate) mod projects;
 mod responses;
@@ -93,6 +94,14 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(secrets::create, secrets::list))
         .routes(routes!(secrets::get_one, secrets::patch, secrets::delete))
         .routes(routes!(versions::create, versions::list))
+        .routes(routes!(oauth::metadata_rfc8414_appended))
+        .routes(routes!(oauth::metadata_oidc_appended))
+        .routes(routes!(oauth::metadata_rfc8414_inserted))
+        .routes(routes!(oauth::metadata_oidc_inserted))
+        .routes(routes!(oauth::register))
+        .routes(routes!(oauth::authorize))
+        .routes(routes!(oauth::token))
+        .routes(routes!(oauth::jwks))
         .routes(routes!(sealed::key))
         .routes(routes!(sealed::create))
         .routes(routes!(agents::create, agents::list))

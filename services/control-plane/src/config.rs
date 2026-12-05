@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 
 use secrecy::{ExposeSecret, SecretString};
 
+use crate::app::AgentOAuth;
 use crate::auth::abuse::{
     AbuseLimits, DEFAULT_JTI_ENTRIES, DEFAULT_PER_POLICY, DEFAULT_PER_SOURCE,
 };
@@ -74,6 +75,12 @@ pub const ENV_WEB_ORIGINS: &str = "LOCKSMITH_WEB_ORIGINS";
 /// M1 4.2: the server base URL of the issuer's admin API, e.g. `http://localhost:8180` for
 /// Keycloak. It is used to revoke a person's consent for an MCP client after the database
 /// revoke. This and the three variables below go together; unset skips the step.
+/// The console's public URL. Set: the agent sign-in for MCP clients (`/v1/oauth`) is served and
+/// names `<console>/connect` as its authorization endpoint. Unset: those routes answer `404`.
+pub const ENV_CONSOLE_URL: &str = "LOCKSMITH_CONSOLE_URL";
+/// The agent sign-in's issuer when MCP clients reach it through another front door than the
+/// console (default `<console>/v1/oauth`).
+pub const ENV_OAUTH_ISSUER: &str = "LOCKSMITH_OAUTH_ISSUER";
 /// The core's base URL (seal keys, t7). Unset: an environment without a seal key cannot get one.
 pub const ENV_CORE_URL: &str = "LOCKSMITH_CORE_URL";
 /// The service token this API presents to the core. Required with [`ENV_CORE_URL`].
@@ -171,6 +178,9 @@ pub struct Config {
     /// The core, which makes environment seal keys (t7). `None` when `LOCKSMITH_CORE_URL` is
     /// unset: an environment without a seal key then answers `503`.
     pub core: Option<CoreConfig>,
+    /// The agent sign-in for MCP clients (c1). `None` when `LOCKSMITH_CONSOLE_URL` is unset.
+    /// Public values only.
+    pub agent_oauth: Option<AgentOAuth>,
     /// The web console's origins allowed by CORS (`LOCKSMITH_WEB_ORIGINS`). Public values only.
     pub web_origins: Vec<String>,
 }
@@ -341,6 +351,7 @@ impl Config {
 
         let issuer_admin = issuer_admin_from(&get, human_auth.is_some())?;
         let core = core_from(&get)?;
+        let agent_oauth = agent_oauth_from(&get)?;
 
         let workload_issuers = IssuerAccess {
             allow_private_hosts: match get(ENV_WORKLOAD_ALLOW_PRIVATE_ISSUERS).as_deref() {
@@ -405,6 +416,7 @@ impl Config {
             mcp_resource_url,
             issuer_admin,
             core,
+            agent_oauth,
             web_origins,
         })
     }
@@ -432,6 +444,29 @@ fn human_auth_from(
         audience,
         jwks_url,
     }))
+}
+
+/// `LOCKSMITH_CONSOLE_URL`, with `LOCKSMITH_OAUTH_ISSUER` when the issuer is another front door.
+/// Both are http(s) URLs.
+fn agent_oauth_from(
+    get: &impl Fn(&str) -> Option<String>,
+) -> Result<Option<AgentOAuth>, ConfigError> {
+    let value = |var: &'static str| {
+        get(var)
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    let Some(console) = value(ENV_CONSOLE_URL) else {
+        return Ok(None);
+    };
+    if !is_http_url(&console) {
+        return Err(ConfigError::Invalid(ENV_CONSOLE_URL));
+    }
+    let issuer = value(ENV_OAUTH_ISSUER);
+    if issuer.as_deref().is_some_and(|i| !is_http_url(i)) {
+        return Err(ConfigError::Invalid(ENV_OAUTH_ISSUER));
+    }
+    Ok(Some(AgentOAuth::new(&console, issuer.as_deref())))
 }
 
 /// `LOCKSMITH_CORE_URL` with `LOCKSMITH_CORE_SERVICE_TOKEN`, or neither (an unset or empty URL
@@ -670,6 +705,34 @@ mod tests {
             c.mcp_resource_url.as_deref(),
             Some("https://hub.example/mcp")
         );
+    }
+
+    #[test]
+    fn the_agent_sign_in_needs_the_console_url() {
+        assert!(
+            Config::from_lookup(lookup(&DB))
+                .ok()
+                .unwrap()
+                .agent_oauth
+                .is_none()
+        );
+        let console = (ENV_CONSOLE_URL, "https://console.example.com/");
+        let c = Config::from_lookup(lookup(&with(&[console]))).ok().unwrap();
+        let oauth = c.agent_oauth.unwrap();
+        assert_eq!(oauth.console_url, "https://console.example.com");
+        assert_eq!(oauth.issuer, "https://console.example.com/v1/oauth");
+        let gateway = (ENV_OAUTH_ISSUER, "https://gw.example/v1/oauth/");
+        let c = Config::from_lookup(lookup(&with(&[console, gateway])))
+            .ok()
+            .unwrap();
+        assert_eq!(c.agent_oauth.unwrap().issuer, "https://gw.example/v1/oauth");
+        // An issuer alone serves nothing.
+        let c = Config::from_lookup(lookup(&with(&[gateway]))).ok().unwrap();
+        assert!(c.agent_oauth.is_none());
+        for (var, bad) in [(ENV_CONSOLE_URL, "console"), (ENV_OAUTH_ISSUER, "gw")] {
+            let err = Config::from_lookup(lookup(&with(&[console, (var, bad)])));
+            assert_eq!(err.err().unwrap(), ConfigError::Invalid(var));
+        }
     }
 
     #[test]

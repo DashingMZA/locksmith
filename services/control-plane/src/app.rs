@@ -88,6 +88,32 @@ impl Modify for DevOrgSecurity {
     }
 }
 
+/// Where the agent sign-in for MCP clients lives. Public values only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentOAuth {
+    /// The console's origin, without a trailing slash: its `/connect` page is the
+    /// authorization endpoint.
+    pub console_url: String,
+    /// The issuer: `<console>/v1/oauth`, or another front door when MCP clients reach these
+    /// routes through one (Locksmith Cloud: the gateway, because the API is not public there).
+    pub issuer: String,
+}
+
+impl AgentOAuth {
+    /// From `LOCKSMITH_CONSOLE_URL` and the optional `LOCKSMITH_OAUTH_ISSUER`.
+    pub fn new(console_url: &str, issuer: Option<&str>) -> Self {
+        let console_url = console_url.trim().trim_end_matches('/').to_owned();
+        let issuer = issuer
+            .map(|i| i.trim().trim_end_matches('/'))
+            .filter(|i| !i.is_empty())
+            .map_or_else(|| format!("{console_url}/v1/oauth"), str::to_owned);
+        Self {
+            console_url,
+            issuer,
+        }
+    }
+}
+
 /// Shared, cheaply cloneable application state.
 #[derive(Clone)]
 pub struct AppState {
@@ -105,6 +131,7 @@ pub struct AppState {
     web_origins: Vec<HeaderValue>,
     project_access: Arc<dyn ProjectAccessSource>,
     seal_keys: Option<Arc<dyn SealKeySource>>,
+    agent_oauth: Option<Arc<AgentOAuth>>,
 }
 
 impl AppState {
@@ -125,6 +152,7 @@ impl AppState {
             web_origins: Vec::new(),
             project_access: Arc::new(OpenAccess),
             seal_keys: None,
+            agent_oauth: None,
         }
     }
 
@@ -254,6 +282,18 @@ impl AppState {
     /// The seal key source, if configured.
     pub fn seal_keys(&self) -> Option<&Arc<dyn SealKeySource>> {
         self.seal_keys.as_ref()
+    }
+
+    /// Serve the agent sign-in for MCP clients (c1-connect-agent). Without it the `/v1/oauth`
+    /// routes answer `404`.
+    pub fn with_agent_oauth(mut self, oauth: AgentOAuth) -> Self {
+        self.agent_oauth = Some(Arc::new(oauth));
+        self
+    }
+
+    /// The agent sign-in's addresses, if configured.
+    pub fn agent_oauth(&self) -> Option<&AgentOAuth> {
+        self.agent_oauth.as_deref()
     }
 
     /// The database, reachable only through tenant transactions ([`Database::with_org`]).

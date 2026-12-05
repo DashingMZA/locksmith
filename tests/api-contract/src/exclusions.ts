@@ -20,17 +20,17 @@ const RUST_PROJECT_ROLES =
   "Served by Rust only since AR-7 (project roles seam): no second server to compare; covered by services/control-plane tests/projects.rs";
 const RUST_BINDINGS =
   "Served by Rust only since AR-7 (GW-1, GW-2 gateway bindings): no second server to compare; covered by services/control-plane tests/gateway_bindings.rs";
-const NEST_ONLY_OAUTH =
-  "Nest-only (c1-connect-agent): the Rust service has no OAuth authorization server to compare; covered by apps/api oauth.test.ts";
+const RUST_OAUTH =
+  "Served by Rust only since AR-7 (agent sign-in for MCP clients): no second server to compare; covered by services/control-plane tests/oauth.rs";
 export const EXCLUDED: Record<string, string> = {
-  "GET /.well-known/oauth-authorization-server/v1/oauth": NEST_ONLY_OAUTH,
-  "GET /.well-known/openid-configuration/v1/oauth": NEST_ONLY_OAUTH,
-  "GET /v1/oauth/.well-known/oauth-authorization-server": NEST_ONLY_OAUTH,
-  "GET /v1/oauth/.well-known/openid-configuration": NEST_ONLY_OAUTH,
-  "GET /v1/oauth/jwks.json": NEST_ONLY_OAUTH,
-  "POST /v1/oauth/authorize": NEST_ONLY_OAUTH,
-  "POST /v1/oauth/register": NEST_ONLY_OAUTH,
-  "POST /v1/oauth/token": NEST_ONLY_OAUTH,
+  "GET /.well-known/oauth-authorization-server/v1/oauth": RUST_OAUTH,
+  "GET /.well-known/openid-configuration/v1/oauth": RUST_OAUTH,
+  "GET /v1/oauth/.well-known/oauth-authorization-server": RUST_OAUTH,
+  "GET /v1/oauth/.well-known/openid-configuration": RUST_OAUTH,
+  "GET /v1/oauth/jwks.json": RUST_OAUTH,
+  "POST /v1/oauth/authorize": RUST_OAUTH,
+  "POST /v1/oauth/register": RUST_OAUTH,
+  "POST /v1/oauth/token": RUST_OAUTH,
   "GET /v1/gateway-bindings": RUST_BINDINGS,
   "POST /v1/gateway-bindings": RUST_BINDINGS,
   "PUT /v1/gateway-bindings/{binding_id}": RUST_BINDINGS,
