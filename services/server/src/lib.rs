@@ -39,6 +39,26 @@ pub async fn run(build: impl FnOnce(AppState) -> axum::Router) -> ExitCode {
     .await
 }
 
+/// As [`run`], with every setting (the API's and the core's) answered by `lookup` instead of
+/// the process environment. A hosting layer that reads its secrets from a store passes them
+/// here, so they never enter the process environment.
+pub async fn run_with_lookup<L>(lookup: L, build: impl FnOnce(AppState) -> axum::Router) -> ExitCode
+where
+    L: Fn(&str) -> Option<String> + Send + Sync + 'static,
+{
+    let lookup = Arc::new(lookup);
+    let api = ls_control_plane::config::Config::from_lookup(|k| lookup(k));
+    ls_control_plane::server::run_configured(
+        api,
+        move || async move {
+            let settings = CoreSettings::from_lookup(|k| lookup(k)).map_err(|e| invalid(&e))?;
+            Ok(start_core(settings).await?.embedded)
+        },
+        build,
+    )
+    .await
+}
+
 fn invalid(e: &ConfigError) -> StartFailed {
     tracing::error!(error = %e, "invalid core configuration");
     StartFailed
