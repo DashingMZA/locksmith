@@ -590,6 +590,91 @@ pub fn production_access_removed(
     )
 }
 
+/// What an access grant is about, for its ledger events. Never the reason text.
+#[derive(Debug, Clone, Copy)]
+pub struct AccessGrantFacts {
+    pub grant_id: Uuid,
+    pub project_id: Uuid,
+    pub environment_id: Uuid,
+    pub secret_id: Option<Uuid>,
+    pub user: Option<Uuid>,
+    pub group: Option<Uuid>,
+    pub can_write: bool,
+    pub expires_at: Option<OffsetDateTime>,
+}
+
+fn access_grant(kind: Code, actor: Actor, f: &AccessGrantFacts) -> Event {
+    let mut attrs = Attrs::new()
+        .id(attr::PROJECT_ID, f.project_id)
+        .id(attr::ENVIRONMENT_ID, f.environment_id);
+    if let Some(s) = f.secret_id {
+        attrs = attrs.id(attr::SECRET_ID, s);
+    }
+    if let Some(u) = f.user {
+        attrs = attrs.id(attr::MEMBER_ID, u);
+    }
+    if let Some(g) = f.group {
+        attrs = attrs.id(attr::GROUP_ID, g);
+    }
+    let mode = if f.can_write {
+        Code::new("use_and_write")
+    } else {
+        Code::new("use")
+    };
+    attrs = attrs.code(attr::MODE, mode);
+    if let Some(t) = f.expires_at {
+        attrs = attrs.int(attr::EXPIRES_AT, t.unix_timestamp());
+    }
+    admin(kind, actor, Target::Grant(f.grant_id), attrs)
+}
+
+/// `access_grant.given`: a key or an environment given to a member or a group (PK-1).
+pub fn access_grant_given(actor: Actor, f: &AccessGrantFacts) -> Event {
+    access_grant(kind::ACCESS_GRANT_GIVEN, actor, f)
+}
+
+/// `access_grant.changed`: renewed, or changed between use and use-and-write.
+pub fn access_grant_changed(actor: Actor, f: &AccessGrantFacts) -> Event {
+    access_grant(kind::ACCESS_GRANT_CHANGED, actor, f)
+}
+
+/// `access_grant.removed`.
+pub fn access_grant_removed(actor: Actor, f: &AccessGrantFacts) -> Event {
+    access_grant(kind::ACCESS_GRANT_REMOVED, actor, f)
+}
+
+/// `restriction.changed`: a secret, or a whole environment, restricted or opened again (PK-3).
+pub fn restriction_changed(
+    actor: Actor,
+    org_id: Uuid,
+    project_id: Uuid,
+    environment_id: Uuid,
+    secret_id: Option<Uuid>,
+    restricted: bool,
+) -> Event {
+    let mut attrs = Attrs::new()
+        .id(attr::PROJECT_ID, project_id)
+        .id(attr::ENVIRONMENT_ID, environment_id);
+    let target = match secret_id {
+        Some(s) => {
+            attrs = attrs.id(attr::SECRET_ID, s);
+            Target::Secret(s)
+        }
+        None => Target::Org(org_id),
+    };
+    let state = if restricted {
+        Code::new("on")
+    } else {
+        Code::new("off")
+    };
+    admin(
+        kind::RESTRICTION_CHANGED,
+        actor,
+        target,
+        attrs.code(attr::ENABLED, state),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::issuer_host;

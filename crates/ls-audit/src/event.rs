@@ -205,6 +205,16 @@ pub mod kind {
     /// `member_id` or `group_id`; `expires_at` when it ends by itself. Never the reason text.
     pub const PRODUCTION_ACCESS_GIVEN: Code = Code::new("production_access.given");
     pub const PRODUCTION_ACCESS_REMOVED: Code = Code::new("production_access.removed");
+    /// A key or a whole environment was given to a member or a group (PK-1 to PK-7), changed (its expiry or
+    /// whether it writes) or removed. Targets the grant and records `project_id`, `environment_id`, `secret_id`
+    /// for one key, `member_id` or `group_id`, `mode` (`use` or `use_and_write`) and `expires_at` when it ends by
+    /// itself. Never the reason text.
+    pub const ACCESS_GRANT_GIVEN: Code = Code::new("access_grant.given");
+    pub const ACCESS_GRANT_CHANGED: Code = Code::new("access_grant.changed");
+    pub const ACCESS_GRANT_REMOVED: Code = Code::new("access_grant.removed");
+    /// A secret or a whole environment was restricted or opened again (PK-3): `project_id`, `environment_id`,
+    /// `secret_id` for one secret, and `enabled` (`on` restricted, `off` not).
+    pub const RESTRICTION_CHANGED: Code = Code::new("restriction.changed");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -269,6 +279,10 @@ pub mod kind {
         POLICY_CHANGED,
         PRODUCTION_ACCESS_GIVEN,
         PRODUCTION_ACCESS_REMOVED,
+        ACCESS_GRANT_GIVEN,
+        ACCESS_GRANT_CHANGED,
+        ACCESS_GRANT_REMOVED,
+        RESTRICTION_CHANGED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
@@ -364,6 +378,8 @@ pub mod attr {
     pub const POLICY: Code = Code::new("policy");
     /// Whether a policy is now on (`on`) or off (`off`).
     pub const ENABLED: Code = Code::new("enabled");
+    /// An environment of a project, for events about access to it (PK-3, PK-5).
+    pub const ENVIRONMENT_ID: Code = Code::new("environment_id");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -403,6 +419,7 @@ pub mod attr {
         BINDING_KIND,
         POLICY,
         ENABLED,
+        ENVIRONMENT_ID,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.

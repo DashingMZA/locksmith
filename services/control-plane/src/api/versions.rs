@@ -24,7 +24,6 @@ use crate::auth::OrgBinding;
 use crate::db::sql::{self, PgConnection, Row};
 use crate::kms::DekWrapper;
 use crate::problem::{ApiError, Kind};
-use crate::project_access::ProjectRole;
 
 /// Metadata of one stored version. Never carries the value or any key material.
 #[derive(Debug, Serialize, ToSchema)]
@@ -202,7 +201,7 @@ pub async fn create(
         .with_org(org, move |c| {
             Box::pin(async move {
                 access
-                    .require_in(c, project_id, environment_id, ProjectRole::Developer)
+                    .require_secret_write(c, project_id, environment_id, secret_id)
                     .await?;
                 require_secret(c, project_id, environment_id, secret_id, true).await?;
                 let next: i32 = sql::query_scalar(
@@ -270,7 +269,15 @@ pub async fn list(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                access.require(c, project_id, ProjectRole::Viewer).await?;
+                let reach = access.require_open(c, project_id).await?;
+                // Through grants only, just the granted secrets exist (PK-2).
+                if reach.granted_only(project_id)
+                    && reach
+                        .granted(project_id, environment_id, secret_id)
+                        .is_none()
+                {
+                    return Err(ApiError::not_found());
+                }
                 require_secret(c, project_id, environment_id, secret_id, false).await?;
                 let rows = sql::query(
                     "SELECT version, key_id, created_at \

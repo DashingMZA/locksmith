@@ -8,6 +8,7 @@
 //! credential a response carries is an agent's enrollment secret (shown once, at registration or
 //! rotation) and the short-lived agent token from `POST /v1/agent-tokens` (`agents.rs`).
 
+pub(crate) mod access_grants;
 mod agent_control;
 mod agent_profiles;
 mod agent_sessions;
@@ -125,6 +126,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(policies::set))
         .routes(routes!(policies::list_access, policies::give))
         .routes(routes!(policies::remove))
+        .routes(routes!(access_grants::list, access_grants::give))
+        .routes(routes!(access_grants::change, access_grants::remove))
+        .routes(routes!(access_grants::restrict_secret))
+        .routes(routes!(access_grants::restrict_environment))
         .routes(routes!(agents::delete_grant))
         .routes(routes!(agents::mint_token))
         .routes(routes!(agents::jwks))

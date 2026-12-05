@@ -146,7 +146,8 @@ pub async fn get_one(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                access.require(c, project_id, ProjectRole::Viewer).await?;
+                // A role on the project, or a grant in it (PK-2).
+                access.require_open(c, project_id).await?;
                 let row = sql::query(concat!(
                     "SELECT ",
                     common_cols!(),
@@ -187,7 +188,8 @@ pub async fn list(
         .with_org(org, move |c| {
             Box::pin(async move {
                 // `None` is every project of the workspace; an empty list is none of them.
-                let visible = access.scope(c).await?.visible();
+                // Projects reached through a grant are listed too (PK-2).
+                let visible = access.reach(c).await?.visible();
                 let rows = sql::query(concat!(
                     "SELECT ",
                     common_cols!(),

@@ -24,7 +24,6 @@ use crate::audit;
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, PgConnection, PgRow, Row};
 use crate::problem::{ApiError, Kind, Problem};
-use crate::project_access::ProjectRole;
 use crate::service_catalog;
 
 /// A0-7 header: magic "LS" | format 1 | alg_id | key_id(16).
@@ -203,7 +202,7 @@ pub async fn key(
         .with_org(org, move |c| {
             Box::pin(async move {
                 access
-                    .require_in(c, project_id, environment_id, ProjectRole::Developer)
+                    .require_environment_write(c, project_id, environment_id, true)
                     .await?;
                 exists_or_404(
                     c,
@@ -311,7 +310,7 @@ pub async fn create(
         .with_org(org, move |c| {
             Box::pin(async move {
                 access
-                    .require_in(c, project_id, environment_id, ProjectRole::Developer)
+                    .require_secret_write(c, project_id, environment_id, secret_id)
                     .await?;
                 // The lock gives concurrent writes to one secret consecutive versions.
                 exists_or_404(
