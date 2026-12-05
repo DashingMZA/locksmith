@@ -171,6 +171,29 @@ impl Team {
         id(&r.body["agent"])
     }
 
+    /// The ids of the sessions `who` lists, sorted.
+    async fn sessions(&self, who: &str) -> Vec<Uuid> {
+        let r = self
+            .w
+            .as_(who)
+            .org(self.org)
+            .get("/v1/agent-sessions")
+            .await
+            .expect(StatusCode::OK);
+        let mut ids: Vec<Uuid> = r.body["items"].as_array().unwrap().iter().map(id).collect();
+        ids.sort();
+        ids
+    }
+
+    /// `who` opens one session.
+    async fn session(&self, who: &str, session: Uuid) -> common::people::Reply {
+        self.w
+            .as_(who)
+            .org(self.org)
+            .get(&format!("/v1/agent-sessions/{session}"))
+            .await
+    }
+
     /// The event codes `who` reads in Activity, with their targets.
     async fn activity(&self, who: &str) -> Vec<(String, String)> {
         let r = self
@@ -398,4 +421,37 @@ async fn members_read_the_activity_of_their_projects_themselves_and_their_agents
     assert!(mine.iter().any(|(k, _)| k == "grant.created"), "{mine:?}");
     assert!(!has(&mine, "agent.created", &olga_bot_ref), "{mine:?}");
     assert!(!mine.iter().any(|(k, _)| k == "agents.paused"), "{mine:?}");
+}
+
+/// Session page: a member lists and opens only the sessions of their own agents; owners and admins
+/// see every session. Another person's session is a `404`, not a `403`, so its id says nothing.
+#[tokio::test]
+async fn members_see_only_their_own_agents_sessions() {
+    let t = Team::new().await;
+    let olga_bot = t.register("olga", "olga-bot").await;
+    let bob_bot = t.register("bob", "bob-bot").await;
+    let (olga_session, bob_session) = (Uuid::now_v7(), Uuid::now_v7());
+    for (session, agent) in [(olga_session, olga_bot), (bob_session, bob_bot)] {
+        t.w.exec(
+            "INSERT INTO agent_sessions (id, org_id, agent_id, token_jti, kind, slug) \
+             VALUES ($1, $2, $3, $4, 'mcp', 'agent')",
+            &[session, t.org, agent, Uuid::new_v4()],
+        )
+        .await;
+    }
+    let mut both = vec![olga_session, bob_session];
+    both.sort();
+    assert_eq!(t.sessions("olga").await, both);
+    assert_eq!(t.sessions("bob").await, vec![bob_session]);
+
+    let r = t.session("bob", bob_session).await.expect(StatusCode::OK);
+    assert_eq!(r.body["agent_id"], json!(bob_bot));
+    assert_eq!(r.body["kind"], "mcp");
+    t.session("bob", olga_session)
+        .await
+        .expect(StatusCode::NOT_FOUND);
+    t.session("olga", bob_session).await.expect(StatusCode::OK);
+    t.session("olga", Uuid::new_v4())
+        .await
+        .expect(StatusCode::NOT_FOUND);
 }

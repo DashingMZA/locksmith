@@ -437,6 +437,7 @@ impl GatewayMcp {
             tool,
             outcome,
             reason,
+            token_jti: agent.jti,
         };
         if let Err(e) = relay.audit().append_mcp_call(event).await {
             tracing::warn!(error = %e, tool, "mcp.call event not appended");

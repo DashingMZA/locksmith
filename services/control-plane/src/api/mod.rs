@@ -83,6 +83,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(notifications::test))
         .routes(routes!(agent_control::sessions))
+        .routes(routes!(agent_control::session))
         .routes(routes!(agent_control::revoke_all))
         .routes(routes!(agent_control::revoke))
         .routes(routes!(agent_control::pause, agent_control::set_pause))

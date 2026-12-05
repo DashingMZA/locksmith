@@ -29,6 +29,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::auth::AgentIdentity;
 use crate::audit::{AuditError, AwsEvent, AwsEventKind, Outcome};
 use crate::aws_policy::{
     AwsBinding, MIN_DURATION_SECS, PolicyError, clamp_duration, render_session_policy,
@@ -245,13 +246,14 @@ fn select<'a>(
 
 fn event(
     kind: AwsEventKind,
-    agent_id: Uuid,
+    agent: &AgentIdentity,
     binding: &AwsBinding,
     duration: Option<u32>,
 ) -> AwsEvent {
     AwsEvent {
         kind,
-        agent_id,
+        agent_id: agent.agent_id,
+        token_jti: agent.jti,
         secret_id: binding.secret_id,
         region: binding.region.clone(),
         duration_secs: duration,
@@ -261,7 +263,7 @@ fn event(
 /// One admitted-binding call: records refusals and the issue.
 struct Call<'a> {
     relay: &'a Relay,
-    agent_id: Uuid,
+    agent: AgentIdentity,
     binding: &'a AwsBinding,
     duration: Option<u32>,
     request_id: &'a str,
@@ -272,7 +274,7 @@ impl Call<'_> {
     /// answer with its slug.
     async fn refuse(&self, f: Failure) -> Response {
         tracing::info!(
-            agent.id = %self.agent_id,
+            agent.id = %self.agent.agent_id,
             aws.role_arn = %self.binding.role_arn,
             aws.region = %self.binding.region,
             outcome = f.outcome.as_str(),
@@ -281,7 +283,7 @@ impl Call<'_> {
         );
         let ev = event(
             AwsEventKind::Denied(f.outcome),
-            self.agent_id,
+            &self.agent,
             self.binding,
             self.duration,
         );
@@ -295,7 +297,7 @@ impl Call<'_> {
     async fn record_issued(&self) -> bool {
         let ev = event(
             AwsEventKind::Issued,
-            self.agent_id,
+            &self.agent,
             self.binding,
             self.duration,
         );
@@ -360,7 +362,7 @@ pub async fn handle(relay: Arc<Relay>, headers: HeaderMap, body: Bytes) -> Respo
         .touch(&agent, "aws", binding.secret_id.to_string());
     let mut call = Call {
         relay: &relay,
-        agent_id: agent.agent_id,
+        agent,
         binding,
         duration: None,
         request_id: &request_id,

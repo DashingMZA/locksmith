@@ -23,6 +23,7 @@ import {
 import { buildAuditExport } from "./audit-export";
 import * as seed from "./data";
 import { hostsFrom, requestsFrom } from "./pages/gateway-live";
+import { toAction } from "./session-actions";
 import { live } from "./paid";
 import { PLAN_LIMIT, setLivePlan } from "./plans";
 import { NOW } from "./time";
@@ -474,6 +475,15 @@ export const remote = {
   async exportAudit() {
     const [status, events] = await Promise.all([api!.auditStatus(), allAuditEvents()]);
     return buildAuditExport(currentOrg, events, status, new Date());
+  },
+  /** One session at any age (the session page). A session the reader may not see is an error. */
+  async session(id: string): Promise<seed.Session> {
+    return toSession(await api!.getAgentSession(id));
+  },
+  /** One page of what the agent did in the session (its gateway events) matching `filter`, newest first. */
+  async sessionActions(id: string, filter: AuditFilter, cursor: string | null) {
+    const page = await api!.listAuditEvents({ cursor, limit: 100, filter: { ...filter, session: [id] } });
+    return { actions: page.items.map(toAction), next: page.next ?? null };
   },
   /** The agent sessions of the last day (live ones first on the page), as the gateway last reported them. */
   async sessions(): Promise<seed.Session[]> {

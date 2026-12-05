@@ -1,0 +1,318 @@
+// The session page: one agent session and what the agent did in it through Locksmith. Connected, the actions are the
+// ledger events the gateway tagged with the session (`GET /v1/audit/events?session=<id>`): each call with its time,
+// what it was (method and host, Git fetch or push, AWS region, MCP tool), the secret it used and how it ended. The
+// ledger holds no value, header, body, path or query string, so neither does this page.
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { ArrowRight } from "lucide-react";
+import { AgentLogo, agentLogoFor } from "@locksmith-hq/ui/agent-logo";
+import { Badge } from "@locksmith-hq/ui/badge";
+import { Button } from "@locksmith-hq/ui/button";
+import { Card } from "@locksmith-hq/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@locksmith-hq/ui/collapsible";
+import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
+import { EmptyState } from "@locksmith-hq/ui/empty-state";
+import { Facts } from "@locksmith-hq/ui/facts";
+import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
+import { LiveDot } from "@locksmith-hq/ui/live-dot";
+import { Timeline } from "@locksmith-hq/ui/timeline";
+import { AgentName, agentTitle } from "./agentName";
+import type { Agent, Session } from "./data";
+import { Crumbs, Head, SectionHead, ago, warn } from "./kit";
+import { isLive, refName, remote } from "./live";
+import {
+  ACTION_RESULTS,
+  ACTION_TYPES,
+  actionFilterOf,
+  extraOf,
+  foldAttempts,
+  resultOf,
+  titleOf,
+  toneOf,
+  type Action,
+} from "./session-actions";
+import { KIND, personOf } from "./Sessions";
+
+export interface SessionPageDb {
+  sessions: Session[];
+  agents: Agent[];
+  revoke: (ids: string[]) => void;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** The time of an action: hours, minutes and seconds today, with the date before that. */
+function when(ts: number) {
+  const d = new Date(ts * 1000);
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
+}
+
+const agentHref = (name: string) => `#/access/agents/${encodeURIComponent(name)}`;
+
+/** The ledger entry behind one action, as stored: ids, codes and the chain digest. */
+function LedgerEntry({ a, session }: { a: Action; session: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <Button variant="link" size="sm" type="button" className="h-auto p-0 text-xs">
+          {open ? "Hide ledger entry" : `Ledger entry #${a.seq}`}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <Facts
+          className="mt-2"
+          items={[
+            { label: "Event", value: <span className="mono">{a.kind}</span> },
+            { label: "Outcome", value: <span className="mono">{a.outcome}</span> },
+            { label: "Position", value: `#${a.seq} in the workspace's chain` },
+            { label: "Event id", value: <span className="mono">{a.id}</span> },
+            {
+              label: "Attributes",
+              value: <span className="mono wrap-anywhere">{JSON.stringify(a.attrs)}</span>,
+            },
+            { label: "Digest", value: <span className="mono wrap-anywhere">{a.digest}</span> },
+            {
+              label: "Activity",
+              value: (
+                <a href={`#/access/activity/session/${encodeURIComponent(session)}`}>Open this session in Activity</a>
+              ),
+            },
+          ]}
+        />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** One timeline item for an action. */
+function item(a: Action, session: string) {
+  const secret = a.secret ? refName(a.secret) : null;
+  const detail = [resultOf(a), secret, ...extraOf(a)].filter(Boolean).join(" · ");
+  return {
+    title: titleOf(a),
+    when: when(a.at),
+    ...(toneOf(a) ? { tone: toneOf(a) } : {}),
+    children: (
+      <div className="grid gap-1">
+        <span>{detail}</span>
+        <LedgerEntry a={a} session={session} />
+      </div>
+    ),
+  };
+}
+
+/** The actions, filtered by type and result on the server, newest first, page by page. */
+function Actions({ id }: { id: string }) {
+  const [f, setF] = useState<FilterValue>({});
+  const filter = actionFilterOf(f["type"] ?? [], f["result"] ?? []);
+  const key = JSON.stringify(filter);
+  const [rows, setRows] = useState<{ key: string; actions: Action[]; next: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const asked = useRef(0);
+  useEffect(() => {
+    const n = ++asked.current;
+    setBusy(true);
+    remote
+      .sessionActions(id, filter, null)
+      .then(
+        (page) => n === asked.current && setRows({ key, ...page }),
+        (e: unknown) => warn(e instanceof Error ? e.message : String(e)),
+      )
+      .finally(() => n === asked.current && setBusy(false));
+    // `key` is the filter: a new one is a new query.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, key]);
+  const older = () => {
+    if (!rows?.next) return;
+    const at = rows;
+    setBusy(true);
+    remote
+      .sessionActions(id, filter, at.next)
+      .then(
+        (page) =>
+          setRows((r) => (r === at ? { key: at.key, actions: [...at.actions, ...page.actions], next: page.next } : r)),
+        (e: unknown) => warn(e instanceof Error ? e.message : String(e)),
+      )
+      .finally(() => setBusy(false));
+  };
+  const shown = rows?.key === key ? foldAttempts(rows.actions) : [];
+  const filtered = Object.keys(f).length > 0;
+  return (
+    <>
+      <FilterBar
+        className="mb-4"
+        onChange={setF}
+        filters={[
+          { key: "type", label: "Type", options: ACTION_TYPES.map(([t]) => t) },
+          { key: "result", label: "Result", options: ACTION_RESULTS.map(([r]) => r) },
+        ]}
+      />
+      {rows?.key !== key ? (
+        <p className="m-0 py-3 text-muted-foreground" role="status">
+          Loading actions…
+        </p>
+      ) : shown.length === 0 ? (
+        filtered ? (
+          <EmptyState kind="no-results" size="compact" title="No action matches">
+            Clear the filters to see everything this session did.
+          </EmptyState>
+        ) : (
+          <EmptyState kind="first-use" size="compact" title="No actions recorded for this session">
+            Calls are listed here from the moment the gateway names the session on each one. Older calls are in
+            Activity, under the agent.
+          </EmptyState>
+        )
+      ) : (
+        <Timeline items={shown.map((a) => item(a, id))} aria-label="What the agent did" />
+      )}
+      {rows?.key === key && rows.next && (
+        <Button variant="outline" size="sm" type="button" className="mt-4" disabled={busy} onClick={older}>
+          Load older
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * `#/access/sessions/<id>`. Connected, the session is read from the API (at any age, so a link from Activity or an
+ * older session still opens); on sample data it is one of the sample sessions, with no recorded actions.
+ */
+export function SessionPage({ id, db }: { id: string; db: SessionPageDb }) {
+  const live = isLive();
+  const known = db.sessions.find((s) => s.id === id);
+  const [read, setRead] = useState<Session | null | undefined>(live ? undefined : (known ?? null));
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!live) return;
+    let on = true;
+    remote.session(id).then(
+      (s) => on && setRead(s),
+      () => on && setRead(null),
+    );
+    return () => {
+      on = false;
+    };
+  }, [id, live, known?.state]);
+  const s = read ?? (read === undefined ? known : undefined);
+  const trail: [string, string?][] = [["Sessions", "#/access/sessions"], [s ? s.agent : "Session"]];
+
+  if (!s)
+    return (
+      <section className="max-w-[1180px]">
+        <Crumbs trail={trail} />
+        {read === undefined ? (
+          <p className="m-0 text-muted-foreground" role="status">
+            Loading session…
+          </p>
+        ) : (
+          <EmptyState kind="no-results" title="This session isn't here">
+            It may belong to an agent you can't see, or the link is wrong. <a href="#/access/sessions">See sessions</a>
+          </EmptyState>
+        )}
+      </section>
+    );
+
+  const agent = db.agents.find((a) => a.name === s.agent);
+  const p = agent?.profile;
+  const type = p?.type ?? (agent?.icon === "s_claude" ? "person" : "service");
+  const isLiveSession = s.state === "active";
+  const uses = s.project ? `${s.secrets.join(", ")} in ${s.project} / ${s.env}` : (KIND[s.kind ?? ""] ?? s.kind ?? "");
+  const facts: { label: string; value: ReactNode }[] = [];
+  const add = (label: string, value: ReactNode) => {
+    if (value !== null && value !== undefined && value !== "") facts.push({ label, value });
+  };
+  add("Agent", type === "person" ? `${personOf(agent)}'s agent` : "Service agent");
+  add("Use", KIND[s.kind ?? ""] ?? s.kind);
+  add("Secret", s.project ? uses : null);
+  add("Started", `${when(s.started)}, ${ago(s.started)}`);
+  add("Last call", s.lastSeen ? ago(s.lastSeen) : null);
+  add("Calls", s.calls !== undefined ? s.calls.toLocaleString() : null);
+  add(
+    isLiveSession ? "Token expires" : "Ended",
+    isLiveSession ? when(s.expires) : `${s.state} ${when(s.endedAt ?? s.expires)}`,
+  );
+  add("Address", s.ip && <span className="mono">{s.ip}</span>);
+  add("User-Agent", s.userAgent && <span className="mono wrap-anywhere">{s.userAgent}</span>);
+  add("Session", <span className="mono">{s.id}</span>);
+
+  return (
+    <section className="max-w-[1180px]">
+      <Crumbs trail={trail} />
+      <Head
+        title={`Session of ${agentTitle(s.agent, agent)}`}
+        sub="What this agent did through Locksmith in this session: each call, the secret it used and how it ended. Values, request bodies, paths and tokens are never recorded."
+      >
+        {isLiveSession && (
+          <Button
+            variant="outline"
+            className="text-(--destructive-text)"
+            type="button"
+            title="Stops this session's token within 10 seconds. The agent keeps its sign-in."
+            onClick={() => setAsking(true)}
+          >
+            Revoke session
+          </Button>
+        )}
+        {agent && (
+          <Button variant="outline" asChild>
+            <a href={agentHref(s.agent)}>
+              Open agent
+              <ArrowRight />
+            </a>
+          </Button>
+        )}
+      </Head>
+      <ConfirmDialog
+        danger
+        open={asking}
+        onClose={() => setAsking(false)}
+        onConfirm={() => db.revoke([s.id])}
+        title="Revoke this session?"
+        confirmLabel="Revoke session"
+      >
+        The agent loses this token within 10 seconds. It keeps its sign-in and grants, so if it calls again it opens a
+        new session. To keep it out, block the agent.
+      </ConfirmDialog>
+
+      <div className="grid items-start gap-5 min-[960px]:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
+        <Card variant="panel" className="min-w-0 p-5" aria-label="About this session">
+          <div className="mb-4 flex items-center gap-3">
+            <AgentLogo logo={p?.logo ?? agentLogoFor(p?.product, s.agent) ?? null} type={type} size={36} />
+            <div className="min-w-0">
+              <a
+                href={agentHref(s.agent)}
+                className="flex min-w-0 items-center gap-2 font-semibold text-foreground no-underline hover:underline"
+              >
+                <AgentName name={s.agent} agent={agent} />
+                {isLiveSession && <LiveDot label="Live" className="shrink-0" />}
+              </a>
+              <span className="text-[13px] text-muted-foreground">{p?.product ?? uses}</span>
+            </div>
+            {s.state === "revoked" && (
+              <Badge variant="destructive" className="ml-auto shrink-0">
+                Revoked
+              </Badge>
+            )}
+          </div>
+          <Facts items={facts} />
+        </Card>
+        <div className="min-w-0">
+          <SectionHead inset>
+            <h2>Actions</h2>
+          </SectionHead>
+          {live ? (
+            <Actions id={s.id} />
+          ) : (
+            <EmptyState kind="first-use" size="compact" title="Sample session">
+              Connected to a workspace, every call the agent makes in a session is listed here.
+            </EmptyState>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

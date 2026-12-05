@@ -67,6 +67,7 @@ impl<'a> CallAudit<'a> {
             outcome,
             reason,
             attempt_id,
+            token_jti: self.agent.jti,
         }
     }
 

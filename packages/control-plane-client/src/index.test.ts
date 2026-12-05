@@ -27,13 +27,21 @@ describe("console client", () => {
     const f = stub(json({ items: [] }));
     await createClient("org", "http://x", () => "tok").listAuditEvents({
       limit: 100,
-      filter: { kind: ["relay.*", "auth.sign_in"], actor_type: [], result: ["failed"], project: ["p1"], q: "" },
+      filter: {
+        kind: ["relay.*", "auth.sign_in"],
+        actor_type: [],
+        result: ["failed"],
+        project: ["p1"],
+        session: ["s1"],
+        q: "",
+      },
     });
     const url = new URL(f.mock.calls[0]![0] as string);
     expect(Object.fromEntries(url.searchParams)).toEqual({
       kind: "relay.*,auth.sign_in",
       result: "failed",
       project: "p1",
+      session: "s1",
       limit: "100",
     });
   });
@@ -189,6 +197,7 @@ describe("console client", () => {
     };
     const f = stub(
       json({ items: [live] }),
+      json(live),
       new Response(null, { status: 204 }),
       json({ revoked: 3 }),
       json({ paused: false }),
@@ -196,12 +205,14 @@ describe("console client", () => {
     );
     const c = createClient("org");
     expect(await c.listAgentSessions()).toEqual([live]);
+    expect(await c.getAgentSession("s/1")).toEqual(live);
     expect(await c.revokeAgentSession("s/1")).toBeUndefined();
     expect(await c.revokeAllAgentSessions()).toBe(3);
     expect(await c.getAgentPause()).toBe(false);
     expect(await c.setAgentPause(true)).toBe(true);
     expect(f.mock.calls.map((a) => `${(a[1] as RequestInit).method} ${a[0]}`)).toEqual([
       "GET /v1/agent-sessions",
+      "GET /v1/agent-sessions/s%2F1",
       "POST /v1/agent-sessions/s%2F1/revoke",
       "POST /v1/agent-sessions/revoke-all",
       "GET /v1/orgs/current/agent-pause",

@@ -20,7 +20,7 @@ import * as seed from "./data";
 import { Head, Icon, SectionHead, ago, plural } from "./kit";
 
 /** What a session reported by the gateway is for, in words. */
-const KIND: Record<string, string> = {
+export const KIND: Record<string, string> = {
   http: "HTTP relay",
   git: "Git",
   aws: "AWS credentials",
@@ -354,12 +354,15 @@ function Detail({ r, onRevoke }: { r: Row; onRevoke: () => void }) {
           )}
           {r.agent && (
             <Button variant="outline" size="sm" asChild>
-              <a href={agentHref(s.agent)}>
-                Open agent
-                <ArrowRight />
-              </a>
+              <a href={agentHref(s.agent)}>Open agent</a>
             </Button>
           )}
+          <Button size="sm" asChild>
+            <a href={`#/access/sessions/${encodeURIComponent(s.id)}`}>
+              View actions
+              <ArrowRight />
+            </a>
+          </Button>
         </div>
       </div>
       <Facts items={items} />

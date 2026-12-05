@@ -221,6 +221,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "agent people",
         include_str!("../migrations/0044_agent_people.sql"),
     ),
+    (
+        45,
+        "session events",
+        include_str!("../migrations/0045_session_events.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.
