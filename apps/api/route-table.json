@@ -1,5 +1,5 @@
 {
-  "$comment": "Owner of every API path: rust or nest. Flip a path only when `just api-contract` passes (change b1-nestjs-api). Source: services/control-plane/openapi.json, plus apps/api/openapi.nest.json for Nest-only operations.",
+  "$comment": "Owner of every API path: rust or nest. The backend is moving to Rust only (decision AR-7): a path flips from nest to rust in the pull request that adds its Rust handler and tests. Source: services/control-plane/openapi.json, plus apps/api/openapi.nest.json for the operations still served by NestJS.",
   "routes": [
     {
       "method": "GET",
@@ -179,17 +179,17 @@
     {
       "method": "GET",
       "path": "/v1/orgs",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "POST",
       "path": "/v1/orgs",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
       "path": "/v1/orgs/current",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
@@ -209,12 +209,12 @@
     {
       "method": "GET",
       "path": "/v1/orgs/current/icon",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "PUT",
       "path": "/v1/orgs/current/icon",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
@@ -249,17 +249,17 @@
     {
       "method": "DELETE",
       "path": "/v1/orgs/{org_id}",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
       "path": "/v1/orgs/{org_id}",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "PATCH",
       "path": "/v1/orgs/{org_id}",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",

@@ -9,7 +9,6 @@ import {
   NewInvite,
   PatchMember,
 } from "../orgs/members.schemas.js";
-import { NewOrg, NewOrgIcon, Org, OrgIcon, OrgListItem, OrgParams } from "../orgs/orgs.schemas.js";
 import {
   DefaultEnvironments,
   Environment,
@@ -76,30 +75,11 @@ import {
 import { defineRoute, type RouteDef } from "./build.js";
 
 /**
- * Every operation implemented by the Nest API, described with zod. Add a route here in the same change
- * that flips its path to `nest` in `apps/api/route-table.json`; `openapi.contract.test.ts` then holds the
- * generated operation to the frozen `services/control-plane/openapi.json`, or to `openapi.nest.json` for an
- * operation the Rust service never had (NC-1).
+ * Every operation the NestJS API still serves, described with zod. The backend is moving to Rust only (decision
+ * AR-7): when a path's Rust handler lands, its row in `apps/api/route-table.json` flips to `rust` and its entry here is
+ * removed in the same change, so `openapi.nest.json` shrinks until nothing is left.
  */
-export const routes: RouteDef[] = [
-  defineRoute({
-    method: "POST",
-    path: "/v1/orgs",
-    body: NewOrg,
-    responses: { 201: Org, 400: null, 401: null, 403: null, 503: null },
-  }),
-  defineRoute({
-    method: "GET",
-    path: "/v1/orgs/current",
-    responses: { 200: Org, 401: null, 403: null, 404: null, 503: null },
-  }),
-  defineRoute({
-    method: "GET",
-    path: "/v1/orgs/{org_id}",
-    params: OrgParams,
-    responses: { 200: Org, 401: null, 403: null, 404: null, 503: null },
-  }),
-];
+export const routes: RouteDef[] = [];
 
 const E = (...c: number[]) => Object.fromEntries(c.map((s) => [s, null]));
 const envPath = "/v1/projects/{project_id}/environments";
@@ -195,51 +175,13 @@ routes.push(
   }),
 );
 
-// The workspace's icon: Nest-only (NC-1).
-routes.push(
-  defineRoute({
-    method: "GET",
-    path: "/v1/orgs/current/icon",
-    responses: { 200: OrgIcon, ...E(401, 403, 503) },
-  }),
-  defineRoute({
-    method: "PUT",
-    path: "/v1/orgs/current/icon",
-    body: NewOrgIcon,
-    responses: { 200: OrgIcon, ...E(400, 401, 403, 503) },
-  }),
-);
-
 // T6 read routes: Nest-only (NC-1), so they are emitted to `openapi.nest.json`.
 routes.push(
-  defineRoute({
-    method: "GET",
-    path: "/v1/orgs",
-    query: PageQuerySchema,
-    responses: { 200: Paged(OrgListItem), ...E(400, 401, 403, 503) },
-  }),
   defineRoute({
     method: "GET",
     path: "/v1/orgs/current/members",
     query: PageQuerySchema,
     responses: { 200: Paged(Member), ...E(400, 401, 403, 503) },
-  }),
-);
-
-// T6 rename and delete of the bound org: Nest-only too. (A signed-in create is the frozen `POST /v1/orgs`.)
-routes.push(
-  defineRoute({
-    method: "PATCH",
-    path: "/v1/orgs/{org_id}",
-    params: OrgParams,
-    body: NewOrg,
-    responses: { 200: Org, ...E(400, 401, 403, 404, 503) },
-  }),
-  defineRoute({
-    method: "DELETE",
-    path: "/v1/orgs/{org_id}",
-    params: OrgParams,
-    responses: { 204: null, ...E(401, 403, 404, 409, 503) },
   }),
 );
 

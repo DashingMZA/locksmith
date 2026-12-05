@@ -4,8 +4,8 @@ const NEST_ONLY =
   "Nest-only read (T6): the Rust service has no such route to compare; covered by apps/api members.test.ts";
 const NEST_ONLY_WRITE =
   "Nest-only write (T6): the Rust service has no such route to compare; covered by apps/api member-actions.test.ts";
-const NEST_ONLY_ORG =
-  "Nest-only write (T6): the Rust service has no such route to compare; covered by apps/api org-actions.test.ts";
+const RUST_ORG =
+  "Served by Rust only since AR-7 (list, rename, delete): no second server to compare; covered by services/control-plane tests/orgs.rs";
 const NEST_ONLY_SEAL =
   "Nest-only (T7): the Rust service has no such route to compare; covered by apps/api sealed.test.ts";
 const NEST_ONLY_DEFAULTS =
@@ -14,8 +14,10 @@ const NEST_ONLY_SESSIONS =
   "Nest-only (T8): the Rust service has no sessions or pause route to compare; covered by apps/api sessions.test.ts";
 const NEST_ONLY_NOTIFY =
   "Nest-only (N1): the Rust service has no notification route to compare; covered by apps/api notifications tests";
-const NEST_ONLY_ICON =
-  "Nest-only (workspace icon): the Rust service has no icon route to compare; covered by apps/api org-actions.test.ts";
+const RUST_ICON =
+  "Served by Rust only since AR-7 (workspace icon): no second server to compare; covered by services/control-plane tests/orgs.rs";
+const NEST_ONLY_AGENT_PROFILES =
+  "Nest-only (agent profiles and blocks): the Rust service has no such route to compare; covered by apps/api oauth.test.ts and sessions.test.ts";
 const NEST_ONLY_PROJECT_ROLES =
   "Nest-only (project roles seam): the Rust service has no such route to compare; covered by apps/api projects.test.ts";
 const NEST_ONLY_BINDINGS =
@@ -38,8 +40,8 @@ export const EXCLUDED: Record<string, string> = {
   "GET /internal/v1/gateway/org-bindings": NEST_ONLY_BINDINGS,
   "POST /internal/v1/gateway/org-bindings/pin": NEST_ONLY_BINDINGS,
   "GET /v1/orgs/current/project-roles": NEST_ONLY_PROJECT_ROLES,
-  "GET /v1/orgs/current/icon": NEST_ONLY_ICON,
-  "PUT /v1/orgs/current/icon": NEST_ONLY_ICON,
+  "GET /v1/orgs/current/icon": RUST_ICON,
+  "PUT /v1/orgs/current/icon": RUST_ICON,
   "POST /internal/v1/audit/agent-refusals":
     "Gateway-only (T8): a service-token route the console never calls; covered by services/control-plane tests/audit.rs",
   "GET /v1/notifications": NEST_ONLY_NOTIFY,
@@ -57,7 +59,10 @@ export const EXCLUDED: Record<string, string> = {
   "PUT /v1/orgs/current/agent-pause": NEST_ONLY_SESSIONS,
   "GET /v1/orgs/current/default-environments": NEST_ONLY_DEFAULTS,
   "PUT /v1/orgs/current/default-environments": NEST_ONLY_DEFAULTS,
-  "GET /v1/orgs": NEST_ONLY,
+  "GET /v1/orgs": RUST_ORG,
+  "GET /v1/agent-profiles": NEST_ONLY_AGENT_PROFILES,
+  "PUT /v1/agents/{agent_id}/block": NEST_ONLY_AGENT_PROFILES,
+  "DELETE /v1/agents/{agent_id}/block": NEST_ONLY_AGENT_PROFILES,
   "GET /v1/orgs/current/members": NEST_ONLY,
   "PATCH /v1/orgs/current/members/{user_id}": NEST_ONLY_WRITE,
   "DELETE /v1/orgs/current/members/{user_id}": NEST_ONLY_WRITE,
@@ -65,8 +70,8 @@ export const EXCLUDED: Record<string, string> = {
   "GET /v1/orgs/current/invites": NEST_ONLY_WRITE,
   "DELETE /v1/orgs/current/invites/{invite_id}": NEST_ONLY_WRITE,
   "POST /v1/invites/accept": NEST_ONLY_WRITE,
-  "PATCH /v1/orgs/{org_id}": NEST_ONLY_ORG,
-  "DELETE /v1/orgs/{org_id}": NEST_ONLY_ORG,
+  "PATCH /v1/orgs/{org_id}": RUST_ORG,
+  "DELETE /v1/orgs/{org_id}": RUST_ORG,
   "GET /v1/projects/{project_id}/environments/{environment_id}/seal-key": NEST_ONLY_SEAL,
   "POST /v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions": NEST_ONLY_SEAL,
 };

@@ -13,7 +13,7 @@ Locksmith is an open-source secrets platform and credential gateway for AI codin
 |---|---|
 | `crates/` | Rust libraries and binaries |
 | `services/` | axum backends |
-| `apps/` | web, docs, desktop (Tauri), and `api` (the NestJS API) |
+| `apps/` | web, docs, desktop (Tauri), and `api` (the NestJS API, being removed: see below) |
 | `packages/` | shared TypeScript |
 | `integrations/` | thin agent plugins |
 | `design-system/` | the component kit, published as `@locksmith-hq/ui`, and its docs site. Owner-reviewed (CODEOWNERS): do not take work here unless the owner asks |
@@ -22,6 +22,12 @@ Locksmith is an open-source secrets platform and credential gateway for AI codin
 | `scripts/` | tooling |
 
 `scripts/tree-check.sh` enforces this layout.
+
+## The backend is Rust only
+Services, the core and the API are written in Rust (owner decision AR-7, 2026-12-05). `apps/api` (NestJS) is being ported to `services/control-plane` route by route and then deleted.
+- Write no new backend code in TypeScript. A new route goes in `services/control-plane`, with its tests.
+- A port adds the Rust handler and its tests, flips the path to `rust` in `apps/api/route-table.json`, removes its entry from `apps/api/src/openapi/registry.ts`, and regenerates the documents: `UPDATE_OPENAPI=1 cargo test -p ls-control-plane --test openapi`, `just api-openapi`, then `npm run gen` in `packages/sdk`.
+- The console, the design system and the other web apps stay TypeScript.
 
 ## CI policy (GitHub Actions)
 The repo is public, so Actions minutes are free. Every PR runs:
