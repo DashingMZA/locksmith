@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   type Binding,
   authOf,
   blankFields,
   fieldsOf,
   guessFor,
+  hostOf,
   nameFromHost,
   problem,
   problems,
@@ -12,6 +13,7 @@ import {
   specOf,
   targetOf,
   uniqueName,
+  usageFrom,
   usageOf,
   withAuth,
 } from "./bindings-data";
@@ -151,4 +153,34 @@ describe("binding source", () => {
     expect(uniqueName("stripe", ["stripe", "stripe-2"])).toBe("stripe-3");
     expect(uniqueName("jira", ["stripe"])).toBe("jira");
   });
+});
+
+test("a binding's host comes from its origin, URL or host; an AWS role has none", () => {
+  const b = (kind: Binding["kind"], spec: Record<string, unknown>) => ({ kind, spec });
+  expect(hostOf(b("http", { origin: "https://api.stripe.com:8443" }))).toBe("api.stripe.com");
+  expect(hostOf(b("mcp", { url: "https://mcp.example.com/mcp" }))).toBe("mcp.example.com");
+  expect(hostOf(b("git", { host: "GitHub.com" }))).toBe("github.com");
+  expect(hostOf(b("aws", { role_arn: "arn:aws:iam::1:role/r" }))).toBeNull();
+  expect(hostOf(b("http", { origin: "not a url" }))).toBeNull();
+});
+
+test("a binding's use is its secret's allowed calls to its host: the last one and the last 7 days'", () => {
+  const now = 1_000_000;
+  const r = (host: string, name: string, at: number, result: "Allowed" | "Blocked" = "Allowed") => ({
+    host,
+    name,
+    at,
+    result,
+  });
+  const stripe = { kind: "http" as const, spec: { origin: "https://api.stripe.com" } };
+  const reqs = [
+    r("api.stripe.com", "STRIPE_KEY", now - 60),
+    r("api.stripe.com", "STRIPE_KEY", now - 8 * 86400),
+    r("api.stripe.com", "OTHER_KEY", now - 30), // another secret
+    r("api.stripe.com", "STRIPE_KEY", now - 10, "Blocked"), // refused: not a use
+    r("evil.example", "STRIPE_KEY", now - 5), // another host
+  ];
+  expect(usageFrom(stripe, "STRIPE_KEY", reqs, now)).toEqual({ last: now - 60, week: 1 });
+  expect(usageFrom(stripe, "UNUSED", reqs, now)).toEqual({ last: null, week: 0 });
+  expect(usageFrom({ kind: "aws", spec: {} }, "AWS", reqs, now)).toBeNull();
 });

@@ -253,11 +253,10 @@ test("load replaces the sample rows with the control plane's and drops what it c
   ]);
 
   const platform = await import("./pages/platform-store");
-  const { useHosts } = await import("./pages/gateway-data");
   const { result } = renderHook(
-    () => [platform.useTools()[0], platform.useClients()[0], platform.useNotices()[0], useHosts()[0]] as const,
+    () => [platform.useTools()[0], platform.useClients()[0], platform.useNotices()[0]] as const,
   );
-  const [toolList, clientList, notices, hosts] = result.current;
+  const [toolList, clientList, notices] = result.current;
   // The switch comes from the API, the kind from the catalog; the local layer's rows stay.
   expect(toolList.find((t) => t.id === "hub.list_projects")).toMatchObject({ on: false, kind: "read" });
   expect(toolList.find((t) => t.id === "agent.brand_new")).toMatchObject({ on: true, kind: "act" });
@@ -278,8 +277,6 @@ test("load replaces the sample rows with the control plane's and drops what it c
       href: "#/access/agents",
     },
   ]);
-  // Allowed hosts are the bindings that name a host; the request log says which secret went there.
-  expect(hosts).toEqual([{ host: "api.example.com", names: ["DB_URL"], week: expect.any(Number) }]);
   const { useReqs } = await import("./pages/gateway-data");
   const reqs = renderHook(() => useReqs()[0]).result.current;
   expect(reqs.map((r) => [r.host, r.agent, r.name, r.result])).toEqual([

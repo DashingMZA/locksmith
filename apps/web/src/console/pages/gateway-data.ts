@@ -1,28 +1,13 @@
-// The console's one copy of secrets and grants, and the sample hosts and requests behind Allowed hosts.
+// The console's one copy of secrets and grants, and the sample gateway requests behind Bindings' use columns.
 import { createStore, DAY, HOUR, MIN, NOW, secrets } from "../kit";
 
 export type Secret = (typeof secrets)[number];
 export const label = (s: Secret) => `${s.project}/${s.env}/${s.name}`;
 
-/** Every secret and its grants. Grants, Overview and Hosts all read and change this one copy. */
+/** Every secret and its grants. Grants, Overview and Bindings all read and change this one copy. */
 export const useSecrets = createStore<Secret[]>(
   secrets.map((s) => ({ ...s, grants: s.grants.map((g) => ({ ...g })) })),
 );
-
-export interface Host {
-  host: string;
-  names: string[];
-  week: number;
-}
-export const useHosts = createStore<Host[]>([
-  { host: "api.openai.com", names: ["OPENAI_API_KEY"], week: 1842 },
-  { host: "api.stripe.com", names: ["STRIPE_SECRET_KEY"], week: 913 },
-  { host: "api.github.com", names: ["GITHUB_DEPLOY_TOKEN"], week: 604 },
-  { host: "us.i.posthog.com", names: ["POSTHOG_API_KEY"], week: 58 },
-  { host: "api.taxes.example", names: ["TAX_API_KEY"], week: 12 },
-  { host: "db.billing.example", names: ["DATABASE_URL"], week: 237 },
-  { host: "api.mapbox.com", names: ["MAPBOX_TOKEN"], week: 0 },
-]);
 
 export interface Req {
   id: string;
@@ -65,8 +50,3 @@ export const useReqs = createStore<Req[]>([
   rq("hooks.requestbin.example", "claude-laptop", "OPENAI_API_KEY", 3 * HOUR, "Blocked"),
   rq("errors.sentry.example", "ci-deploy", "SENTRY_AUTH_TOKEN", 1 * DAY, "Blocked"),
 ]);
-/** When the gateway last sent a call to the host, or null if it never has. */
-export const lastCall = (reqs: Req[], host: string) =>
-  reqs
-    .filter((r) => r.host === host && r.result === "Allowed")
-    .reduce<number | null>((m, r) => (m === null || r.at > m ? r.at : m), null);

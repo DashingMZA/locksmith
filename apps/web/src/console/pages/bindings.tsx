@@ -30,7 +30,7 @@ import { Cloud, GitBranch, Globe, KeyRound, Server, ShieldCheck, Sparkles } from
 import { useState } from "react";
 import { Dropdown, Option } from "../../Dropdown";
 import { write } from "../live";
-import { Empty, Head, Icon, type PageProps, type Pages, warn } from "../kit";
+import { Empty, Head, Icon, NOW, ago, type PageProps, type Pages, warn } from "../kit";
 import {
   AUTH,
   type Binding,
@@ -48,11 +48,13 @@ import {
   specOf,
   targetOf,
   uniqueName,
+  usageFrom,
   usageOf,
   useBindings,
   withAuth,
 } from "./bindings-data";
-import { type Secret, label, useHosts, useSecrets } from "./gateway-data";
+import { type Secret, label, useReqs, useSecrets } from "./gateway-data";
+import "./gateway.css";
 
 const ORDER: BindingKind[] = ["http", "mcp", "git", "aws"];
 const KIND_ICON: Record<BindingKind, typeof Globe> = { http: Globe, mcp: Server, git: GitBranch, aws: Cloud };
@@ -253,7 +255,13 @@ function BindingPanel({
   onClose: () => void;
 }) {
   const [secs] = useSecrets();
-  const [hosts] = useHosts();
+  const [reqs] = useReqs();
+  // Hosts each secret was sent to, for the guess: the gateway's request log, now that there is no hosts list.
+  const sent = reqs.filter((r) => r.result === "Allowed" && r.host);
+  const hosts = [...new Set(sent.map((r) => r.host))].map((host) => ({
+    host,
+    names: sent.filter((r) => r.host === host).map((r) => r.name),
+  }));
   const [f, setF] = useState(start);
   const [tried, setTried] = useState(false);
   const [named, setNamed] = useState(editing);
@@ -583,12 +591,14 @@ function BindingPanel({
 function Bindings({ say }: PageProps) {
   const [list, setList] = useBindings();
   const [secs] = useSecrets();
+  const [reqs] = useReqs();
   const [open, setOpen] = useState<"new" | string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const secretName = (id: unknown) => {
     const s = secs.find((x) => x.id === id);
     return s ? label(s) : "A removed secret";
   };
+  const usage = (b: Binding) => usageFrom(b, secs.find((x) => x.id === b.spec["secret_id"])?.name ?? "", reqs, NOW);
   const sorted = [...list].sort((a, b) => a.name.localeCompare(b.name));
   const editing = open && open !== "new" ? list.find((b) => b.id === open) : undefined;
   const removing = confirming ? list.find((b) => b.id === confirming) : undefined;
@@ -641,6 +651,12 @@ function Bindings({ say }: PageProps) {
         title="Bindings"
         sub="Where the gateway may send each secret. A known service's key gets its binding when it is saved; any other secret is bound to the first https address an agent uses it with. Agents still need a grant."
       >
+        <Button variant="outline" asChild>
+          <a href="#/access/activity/blocked">
+            <Icon name="shield" />
+            Blocked attempts
+          </a>
+        </Button>
         <Button type="button" onClick={() => setOpen("new")} disabled={open === "new"}>
           <Icon name="plus" />
           Add a binding
@@ -692,35 +708,46 @@ function Bindings({ say }: PageProps) {
                 <TableHead>Secret</TableHead>
                 <TableHead>How</TableHead>
                 <TableHead>Set by</TableHead>
+                <TableHead>Last used</TableHead>
+                <TableHead className="num">Calls (7d)</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sorted.map((b) => (
-                <TableRow key={b.id}>
-                  <TableCell className="mono strong">{b.name}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{kindLabel(b.kind)}</Badge>
-                  </TableCell>
-                  <TableCell className="mono">{targetOf(b)}</TableCell>
-                  <TableCell className="mono">{secretName(b.spec["secret_id"])}</TableCell>
-                  <TableCell className="text-muted-foreground small">{usageOf(b)}</TableCell>
-                  <TableCell>
-                    <Badge variant={b.source === "first_use" ? "outline" : "secondary"}>{sourceLabel(b.source)}</Badge>
-                  </TableCell>
-                  <TableCell className="num w-10">
-                    <RowActions
-                      name={b.name}
-                      actions={[
-                        { label: "Edit", run: () => setOpen(b.id) },
-                        { label: "Remove", danger: true, run: () => setConfirming(b.id) },
-                      ]}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
+              {sorted.map((b) => {
+                const u = usage(b);
+                return (
+                  <TableRow key={b.id}>
+                    <TableCell className="mono strong">{b.name}</TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{kindLabel(b.kind)}</Badge>
+                    </TableCell>
+                    <TableCell className="mono">{targetOf(b)}</TableCell>
+                    <TableCell className="mono">{secretName(b.spec["secret_id"])}</TableCell>
+                    <TableCell className="text-muted-foreground small">{usageOf(b)}</TableCell>
+                    <TableCell>
+                      <Badge variant={b.source === "first_use" ? "outline" : "secondary"}>
+                        {sourceLabel(b.source)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {!u ? "—" : u.last === null ? "Not used yet" : ago(u.last)}
+                    </TableCell>
+                    <TableCell className="num mono">{u ? u.week.toLocaleString("en-US") : "—"}</TableCell>
+                    <TableCell className="num w-10">
+                      <RowActions
+                        name={b.name}
+                        actions={[
+                          { label: "Edit", run: () => setOpen(b.id) },
+                          { label: "Remove", danger: true, run: () => setConfirming(b.id) },
+                        ]}
+                      />
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </div>
@@ -729,4 +756,5 @@ function Bindings({ say }: PageProps) {
   );
 }
 
-export const pages: Pages = { "access/bindings": Bindings };
+// Allowed hosts was a view of the same bindings by host; its old address opens Bindings.
+export const pages: Pages = { "access/bindings": Bindings, "access/hosts": Bindings };
