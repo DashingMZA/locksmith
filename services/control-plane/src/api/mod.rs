@@ -21,6 +21,7 @@ mod gateway_bindings;
 mod internal;
 mod mcp;
 mod members;
+mod notifications;
 mod oauth;
 mod orgs;
 pub(crate) mod projects;
@@ -69,6 +70,15 @@ pub fn router() -> OpenApiRouter<AppState> {
             default_environments::put
         ))
         .routes(routes!(agent_profiles::list))
+        .routes(routes!(notifications::list))
+        .routes(routes!(notifications::read_all))
+        .routes(routes!(notifications::read))
+        .routes(routes!(notifications::rules, notifications::set_rules))
+        .routes(routes!(
+            notifications::channels,
+            notifications::set_channels
+        ))
+        .routes(routes!(notifications::test))
         .routes(routes!(agent_control::sessions))
         .routes(routes!(agent_control::revoke_all))
         .routes(routes!(agent_control::revoke))

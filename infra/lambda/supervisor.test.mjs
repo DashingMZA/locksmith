@@ -116,8 +116,10 @@ test("each server gets only what it reads", () => {
   assert.equal(e.rust.LOCKSMITH_CORE_URL, "http://127.0.0.1:8090");
   assert.equal(e.rust.LOCKSMITH_CORE_SERVICE_TOKEN, e.nest.LOCKSMITH_CORE_SERVICE_TOKEN);
   // No mail queue: the API holds no AWS credentials.
-  assert.equal(e.nest.AWS_ACCESS_KEY_ID, undefined);
-  assert.equal(e.nest.LOCKSMITH_MAIL_QUEUE_URL, undefined);
+  for (const child of [e.nest, e.rust]) {
+    assert.equal(child.AWS_ACCESS_KEY_ID, undefined);
+    assert.equal(child.LOCKSMITH_MAIL_QUEUE_URL, undefined);
+  }
   assert.match(e.nest.JOBS_DATABASE_URL, /^postgres:\/\/locksmith_owner:db-owner-password-fixture@/);
   assert.match(
     e.rust.DATABASE_URL,
@@ -190,11 +192,15 @@ test("the API gets the mail queue and the credentials to reach it only when one 
       LOCKSMITH_CONSOLE_URL: "https://console.example.test",
     },
   );
-  assert.equal(e.nest.LOCKSMITH_MAIL_QUEUE_URL, "https://sqs.us-east-1.amazonaws.com/1/mail");
-  assert.equal(e.nest.AWS_ACCESS_KEY_ID, "AKIDFIXTURE");
+  // The Rust API serves notifications, so it alone gets the queue and the keys.
+  assert.equal(e.rust.LOCKSMITH_MAIL_QUEUE_URL, "https://sqs.us-east-1.amazonaws.com/1/mail");
+  assert.equal(e.rust.AWS_ACCESS_KEY_ID, "AKIDFIXTURE");
+  assert.equal(e.rust.AWS_SECRET_ACCESS_KEY, "secret-fixture");
+  assert.equal(e.rust.AWS_REGION, "us-east-1");
+  assert.equal(e.nest.LOCKSMITH_MAIL_QUEUE_URL, undefined);
+  assert.equal(e.nest.AWS_ACCESS_KEY_ID, undefined);
   assert.equal(e.nest.LOCKSMITH_CONSOLE_URL, "https://console.example.test");
   assert.equal(e.rust.LOCKSMITH_CONSOLE_URL, "https://console.example.test");
-  assert.equal(e.rust.LOCKSMITH_MAIL_QUEUE_URL, undefined);
   // The console's address may come from a plain parameter instead.
   const p = childEnvs({ "console-url": "https://d1.cloudfront.net" }, { DB_HOST: "db.internal" });
   assert.equal(p.nest.LOCKSMITH_CONSOLE_URL, "https://d1.cloudfront.net");

@@ -499,6 +499,31 @@ pub fn org_personal_created(user: Uuid, org_id: Uuid, issuer: &str) -> Event {
     )
 }
 
+/// `notification.rules_changed`: an owner changed the org's notification rules or turned email
+/// alerts on or off (N1). Which rules is in the table, not the ledger.
+pub fn notification_rules_changed(actor: Actor, org_id: Uuid) -> Event {
+    admin(
+        kind::NOTIFICATION_RULES_CHANGED,
+        actor,
+        Target::Org(org_id),
+        Attrs::new(),
+    )
+}
+
+/// `notification.delivery_failed`: an email could not be delivered after its retries (N1
+/// decision 7). `reason` is a fixed slug, never provider text.
+pub fn notification_delivery_failed(org_id: Uuid, reason: Code) -> Event {
+    Event {
+        kind: kind::NOTIFICATION_DELIVERY_FAILED,
+        actor: Actor::Service(Code::new("control_plane")),
+        target: Some(Target::Org(org_id)),
+        outcome: outcome::ERROR,
+        attrs: Attrs::new()
+            .code(attr::CHANNEL, Code::new("email"))
+            .code(attr::REASON, reason),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::issuer_host;

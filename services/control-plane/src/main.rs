@@ -12,9 +12,13 @@ use ls_control_plane::config::{self, Config};
 use ls_control_plane::db::{self, Database, DbReadiness, PROBE_INTERVAL, PoolSettings};
 use ls_control_plane::kms;
 use ls_control_plane::migrate;
+use ls_control_plane::notify::mailer::Mailer;
 use ls_control_plane::telemetry;
 use secrecy::ExposeSecret;
 use tracing_subscriber::EnvFilter;
+
+/// How often a running server fans out and sends notification email.
+const NOTIFY_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn env_filter() -> EnvFilter {
     EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())
@@ -267,6 +271,43 @@ async fn main() -> ExitCode {
             config::ENV_CORE_URL
         ),
     }
+    // N1: notification email. With a transport, a pass every minute sends what is due while
+    // nobody has the console open; without one there is no email channel, and the inbox is
+    // brought up to date when it is read.
+    let mailer: Option<Arc<dyn Mailer>> = match config.mail.as_ref().map(|m| m.build()) {
+        Some(Ok(mailer)) => {
+            tracing::info!(transport = mailer.kind(), "notification email configured");
+            Some(Arc::from(mailer))
+        }
+        Some(Err(e)) => {
+            tracing::error!(reason = e.0, "invalid mail configuration");
+            return ExitCode::FAILURE;
+        }
+        None => {
+            tracing::info!(
+                "neither {} nor {} is set: notifications are not emailed",
+                config::ENV_SMTP_HOST,
+                config::ENV_MAIL_QUEUE_URL
+            );
+            None
+        }
+    };
+    if let Some(mailer) = &mailer {
+        state = state.with_mailer(mailer.clone());
+    }
+    let notifications = {
+        let (db, console) = (database.clone(), state.console_url().map(str::to_owned));
+        tokio::spawn(async move {
+            // The first pass waits a minute: migrations may still be running at start.
+            let first = tokio::time::Instant::now() + NOTIFY_EVERY;
+            let mut tick = tokio::time::interval_at(first, NOTIFY_EVERY);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                ls_control_plane::notify::run_all(&db, mailer.as_ref(), console.as_deref()).await;
+            }
+        })
+    };
     let router = app::build(state);
 
     let listener = match tokio::net::TcpListener::bind(config.bind).await {
@@ -290,6 +331,7 @@ async fn main() -> ExitCode {
         m.abort();
     }
     probe.abort();
+    notifications.abort();
     if let Some(job) = checkpoints {
         job.abort();
     }

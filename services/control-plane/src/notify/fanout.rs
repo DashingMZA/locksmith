@@ -1,0 +1,337 @@
+//! Fan-out from committed ledger rows (N1 decision 1).
+//!
+//! Per org: read `audit_events` after the cursor, keep the notifiable kinds, resolve recipients
+//! from the rules matrix, write one inbox row per recipient and a delivery row per channel, and
+//! advance the cursor, all in one transaction. A rerun never duplicates, and a request that
+//! rolled back (whose ledger row never committed) notifies nobody.
+//!
+//! It runs when someone reads their inbox (the console polls while open, which suits a process
+//! that sleeps between requests) and every minute in a long-running server.
+
+use std::collections::{BTreeMap, HashSet};
+
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::{ActorType, Channel, Kind, Payload, PayloadActor, iso_millis};
+use crate::db::Database;
+use crate::db::sql::{self, PgConnection, Row};
+
+/// Ledger rows read per org and pass.
+const BATCH: i64 = 500;
+
+/// One org, in its own committed transaction. A failure is logged by name and never returned:
+/// one org's failure must not stop the others or a request, and no row data is logged.
+/// Returns the notifications written.
+pub async fn run_org(db: &Database, org_id: Uuid, email: bool) -> u64 {
+    let written: Result<u64, sql::Error> = db
+        .with_org(org_id, move |c| {
+            Box::pin(async move { process_org(c, org_id, email).await })
+        })
+        .await;
+    written.unwrap_or_else(|_| {
+        tracing::error!("notify.fanout failed for one org");
+        0
+    })
+}
+
+struct Rule {
+    kind: String,
+    channel: Channel,
+    /// `None`: the org's owners.
+    user: Option<Uuid>,
+}
+
+/// `email`: whether this deployment can send email. Without a mail transport no email delivery
+/// row is written.
+async fn process_org(c: &mut PgConnection, org_id: Uuid, email: bool) -> Result<u64, sql::Error> {
+    let cursor: Option<i64> =
+        sql::query_scalar("SELECT last_seq FROM notification_cursors WHERE org_id = $1 FOR UPDATE")
+            .bind(org_id)
+            .fetch_optional(&mut *c)
+            .await?;
+    let Some(cursor) = cursor else {
+        return Ok(0);
+    };
+    let events = sql::query(
+        "SELECT seq, kind, actor, target, attrs::text AS attrs, at FROM audit_events \
+         WHERE org_id = $1 AND seq > $2 ORDER BY seq LIMIT $3",
+    )
+    .bind(org_id)
+    .bind(cursor)
+    .bind(BATCH)
+    .fetch_all(&mut *c)
+    .await?;
+    let Some(last) = events.last() else {
+        return Ok(0);
+    };
+    let last_seq: i64 = last.try_get("seq")?;
+
+    let rules: Vec<Rule> = sql::query(
+        "SELECT kind, channel, audience, audience_user_id FROM notification_rules \
+         WHERE org_id = $1 AND enabled ORDER BY kind, channel",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *c)
+    .await?
+    .iter()
+    .filter_map(|r| {
+        let channel = Channel::parse(r.try_get::<&str, _>("channel").ok()?)?;
+        let owners = r.try_get::<&str, _>("audience").ok()? == "owner";
+        let user: Option<Uuid> = r.try_get("audience_user_id").ok()?;
+        // A `user` rule always names someone (a table constraint).
+        (owners || user.is_some()).then_some(Rule {
+            kind: r.try_get("kind").ok()?,
+            channel,
+            user: if owners { None } else { user },
+        })
+    })
+    .collect();
+    let memberships: Vec<(Uuid, String)> =
+        sql::query_as("SELECT user_id, role FROM memberships WHERE org_id = $1 ORDER BY user_id")
+            .bind(org_id)
+            .fetch_all(&mut *c)
+            .await?;
+    let owners: Vec<Uuid> = memberships
+        .iter()
+        .filter(|(_, role)| role == "owner")
+        .map(|(id, _)| *id)
+        .collect();
+    let members: HashSet<Uuid> = memberships.iter().map(|(id, _)| *id).collect();
+
+    let mut written = 0;
+    for ev in &events {
+        let Some(kind) = Kind::parse(ev.try_get("kind")?) else {
+            continue;
+        };
+        let mut recipients: BTreeMap<Uuid, Vec<Channel>> = BTreeMap::new();
+        for rule in rules.iter().filter(|r| r.kind == kind.as_str()) {
+            // Slack waits for a sealed webhook (N1 group 7).
+            if rule.channel == Channel::Slack || (rule.channel == Channel::Email && !email) {
+                continue;
+            }
+            let users = match rule.user {
+                Some(user) => std::slice::from_ref(&user).to_vec(),
+                None => owners.clone(),
+            };
+            // Only people still in the org; a rule naming someone who left reaches nobody.
+            for user in users.into_iter().filter(|u| members.contains(u)) {
+                let channels = recipients.entry(user).or_default();
+                if !channels.contains(&rule.channel) {
+                    channels.push(rule.channel);
+                }
+            }
+        }
+        if recipients.is_empty() {
+            continue;
+        }
+        let payload = payload(&mut *c, org_id, kind, ev).await?;
+        let stored = serde_json::to_string(&payload).map_err(|e| sql::Error::Encode(e.into()))?;
+        for (user, channels) in recipients {
+            let id: Uuid = sql::query_scalar(
+                "INSERT INTO notifications (org_id, user_id, kind, payload) \
+                 VALUES ($1, $2, $3, $4::jsonb) RETURNING id",
+            )
+            .bind(org_id)
+            .bind(user)
+            .bind(kind.as_str())
+            .bind(&stored)
+            .fetch_one(&mut *c)
+            .await?;
+            for channel in channels {
+                // The inbox row is its own delivery; email waits for the delivery pass.
+                let state = if channel == Channel::Inbox {
+                    "sent"
+                } else {
+                    "pending"
+                };
+                sql::query(
+                    "INSERT INTO notification_deliveries (org_id, notification_id, channel, state) \
+                     VALUES ($1, $2, $3, $4)",
+                )
+                .bind(org_id)
+                .bind(id)
+                .bind(channel.as_str())
+                .bind(state)
+                .execute(&mut *c)
+                .await?;
+            }
+            written += 1;
+        }
+    }
+    sql::query("UPDATE notification_cursors SET last_seq = $2 WHERE org_id = $1")
+        .bind(org_id)
+        .bind(last_seq)
+        .execute(&mut *c)
+        .await?;
+    Ok(written)
+}
+
+/// A ledger reference (`user:<id>`, `agent:<id>`, `service:<code>`, ...), lowercased.
+fn parse_ref(reference: Option<&str>) -> Option<(String, String)> {
+    let (kind, id) = reference?.split_once(':')?;
+    let kind = kind.to_ascii_lowercase();
+    let known = [
+        "user", "agent", "service", "org", "grant", "secret", "workload",
+    ];
+    let plain = (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+    (known.contains(&kind.as_str()) && plain).then(|| (kind, id.to_ascii_lowercase()))
+}
+
+/// An `int` attribute of a ledger event (`{"<key>": {"int": n}}`), or `None`. Nothing else in
+/// `attrs` is read.
+fn int_attr(attrs: &str, key: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(attrs)
+        .ok()?
+        .get(key)?
+        .get("int")?
+        .as_u64()
+}
+
+/// The allow-listed payload: typed columns and names looked up by id. `attrs` is read for one
+/// integer only.
+async fn payload(
+    c: &mut PgConnection,
+    org_id: Uuid,
+    kind: Kind,
+    ev: &sql::PgRow,
+) -> Result<Payload, sql::Error> {
+    let actor = parse_ref(ev.try_get("actor")?);
+    let target = parse_ref(ev.try_get("target")?);
+    let actor = match actor {
+        Some((kind, id)) => self::actor(&mut *c, org_id, &kind, id).await?,
+        None => None,
+    };
+    let object_name = match target {
+        Some((kind, id)) => object_name(&mut *c, org_id, &kind, &id).await?,
+        None => None,
+    };
+    let count = if kind == Kind::SessionRevoked {
+        int_attr(ev.try_get("attrs")?, "sessions_revoked")
+    } else {
+        None
+    };
+    Ok(Payload {
+        kind,
+        actor,
+        object_name,
+        count,
+        occurred_at: iso_millis(ev.try_get::<OffsetDateTime, _>("at")?),
+        link: kind.link().to_owned(),
+    })
+}
+
+async fn actor(
+    c: &mut PgConnection,
+    org_id: Uuid,
+    kind: &str,
+    id: String,
+) -> Result<Option<PayloadActor>, sql::Error> {
+    if kind == "service" {
+        return Ok(Some(PayloadActor {
+            kind: ActorType::Service,
+            id,
+            name: "Locksmith".to_owned(),
+        }));
+    }
+    let Ok(uuid) = Uuid::try_parse(&id) else {
+        return Ok(None);
+    };
+    Ok(match kind {
+        "agent" => Some(PayloadActor {
+            kind: ActorType::Agent,
+            id,
+            name: agent_name(c, org_id, uuid)
+                .await?
+                .unwrap_or_else(|| "An agent".to_owned()),
+        }),
+        "user" => {
+            // Visible while the person is a member of the bound org (migration 0025).
+            let email: Option<String> = sql::query_scalar("SELECT email FROM users WHERE id = $1")
+                .bind(uuid)
+                .fetch_optional(c)
+                .await?
+                .flatten();
+            Some(PayloadActor {
+                kind: ActorType::User,
+                id,
+                name: email.unwrap_or_else(|| "A member".to_owned()),
+            })
+        }
+        _ => None,
+    })
+}
+
+async fn object_name(
+    c: &mut PgConnection,
+    org_id: Uuid,
+    kind: &str,
+    id: &str,
+) -> Result<Option<String>, sql::Error> {
+    let Ok(id) = Uuid::try_parse(id) else {
+        return Ok(None);
+    };
+    match kind {
+        "agent" => agent_name(c, org_id, id).await,
+        "grant" => {
+            sql::query_scalar(
+                "SELECT a.name FROM agent_grants g \
+                 JOIN agents a ON a.org_id = g.org_id AND a.id = g.agent_id \
+                 WHERE g.org_id = $1 AND g.id = $2",
+            )
+            .bind(org_id)
+            .bind(id)
+            .fetch_optional(c)
+            .await
+        }
+        _ => Ok(None),
+    }
+}
+
+async fn agent_name(
+    c: &mut PgConnection,
+    org_id: Uuid,
+    id: Uuid,
+) -> Result<Option<String>, sql::Error> {
+    sql::query_scalar("SELECT name FROM agents WHERE org_id = $1 AND id = $2")
+        .bind(org_id)
+        .bind(id)
+        .fetch_optional(c)
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_ledger_references_and_nothing_else() {
+        let id = "0198c0de-0000-7000-8000-000000000001";
+        assert_eq!(
+            parse_ref(Some(&format!("User:{}", id.to_uppercase()))),
+            Some(("user".to_owned(), id.to_owned()))
+        );
+        assert_eq!(
+            parse_ref(Some("service:control_plane")),
+            Some(("service".to_owned(), "control_plane".to_owned()))
+        );
+        for bad in ["", "user", "user:", "robot:1", "user:a b", "user:a:b"] {
+            assert_eq!(parse_ref(Some(bad)), None, "{bad}");
+        }
+        assert_eq!(parse_ref(Some(&format!("user:{}", "a".repeat(65)))), None);
+        assert_eq!(parse_ref(None), None);
+    }
+
+    #[test]
+    fn reads_one_integer_from_the_attributes() {
+        let attrs = r#"{"sessions_revoked":{"int":3},"note":{"text":"x"},"neg":{"int":-1}}"#;
+        assert_eq!(int_attr(attrs, "sessions_revoked"), Some(3));
+        assert_eq!(int_attr(attrs, "note"), None);
+        assert_eq!(int_attr(attrs, "neg"), None);
+        assert_eq!(int_attr(attrs, "missing"), None);
+        assert_eq!(int_attr("not json", "sessions_revoked"), None);
+    }
+}
