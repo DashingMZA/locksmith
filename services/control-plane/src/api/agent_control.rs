@@ -1,0 +1,542 @@
+//! What a person does about agents from the console (T8): the sessions the gateway reported,
+//! revoking them, blocking one agent, and the org-wide pause.
+//!
+//! Every write appends its ledger event in the same tenant transaction, so a change and its
+//! record commit together. Any member of the org may act (the same authorization as revoking a
+//! grant); the actor is the signed-in person, or the dev-auth service under the dev-only org
+//! header. The gateway enforces a revoke, block or pause on its next read of
+//! `GET /internal/v1/agent-access`, within 10 seconds.
+//!
+//! Ids, a kind, a slug, times, a call count and (for owners and admins) the caller's address and
+//! `User-Agent`: never a token, its `jti`, a secret value or an upstream address.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use time::format_description::well_known::Rfc3339;
+use time::{Duration, OffsetDateTime};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::extract::{ApiJson, ApiPath};
+use super::responses::{ReadErrors, WriteErrors};
+use super::utc;
+use crate::app::AppState;
+use crate::audit;
+use crate::auth::OrgBinding;
+use crate::db::sql::{self, Row};
+use crate::problem::ApiError;
+
+/// An agent token lives 15 minutes (`ls_agent_token::DEFAULT_TTL`). A session is live while it
+/// is not revoked and its token may still be valid: the gateway first saw the token less than a
+/// token's lifetime ago. The gateway reports a session only when the agent uses it, so "seen in
+/// the last few seconds" would hide an agent that is between calls.
+const TOKEN_SECONDS: i64 = 900;
+/// Ended sessions stay listed for a day, so a call made a while ago still shows which session
+/// made it.
+const RECENT_SECONDS: i64 = 24 * 60 * 60;
+/// Most sessions listed at once; an org with more sees the most recently active.
+const MAX_LISTED: i64 = 500;
+/// The longest timed block; longer is "until unblocked".
+const MAX_BLOCK: Duration = Duration::days(366);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionState {
+    /// Unrevoked, and its 15-minute token may still be valid.
+    Live,
+    /// Its token's lifetime has passed.
+    Expired,
+    Revoked,
+}
+
+/// One agent session as the gateway reported it: live, or ended in the last day.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AgentSession {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub agent_name: String,
+    /// `http`, `git`, `aws`, `pg` or `mcp`.
+    pub kind: String,
+    /// The secret id the session uses, or `agent` for the agent MCP endpoint.
+    pub slug: String,
+    pub state: SessionState,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub started_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub last_seen_at: OffsetDateTime,
+    /// When the session's token expires at the latest (when the gateway first saw it, plus a
+    /// token's lifetime).
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub expires_at: OffsetDateTime,
+    /// When it was revoked, or when its token expired; `null` while live.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime, required = true)]
+    pub ended_at: Option<OffsetDateTime>,
+    /// Calls the gateway counted in this session.
+    pub calls: i64,
+    /// The caller's address on the last call. `null` unless the reader is a workspace owner or
+    /// admin.
+    #[schema(required = true)]
+    pub ip: Option<String>,
+    /// The caller's `User-Agent` on the last call. `null` unless the reader is a workspace owner
+    /// or admin.
+    #[schema(required = true)]
+    pub user_agent: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AgentSessionList {
+    pub items: Vec<AgentSession>,
+}
+
+/// The org's sessions seen in the last day, most recently seen first.
+#[utoipa::path(
+    get,
+    path = "/v1/agent-sessions",
+    operation_id = "list_agent_sessions",
+    tag = "agents",
+    summary = "List agent sessions",
+    responses(
+        (status = 200, description = "OK", body = AgentSessionList),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn sessions(
+    State(state): State<AppState>,
+    org: OrgBinding,
+) -> Result<Json<AgentSessionList>, ApiError> {
+    let network = org.sees_network();
+    let items = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let rows = sql::query(
+                    "SELECT s.id, s.agent_id, a.name AS agent_name, s.kind, s.slug, s.started_at, \
+                     s.last_seen_at, s.revoked_at, s.calls, s.ip, s.user_agent, \
+                     s.started_at > now() - make_interval(secs => $1) AS live \
+                     FROM agent_sessions s \
+                     JOIN agents a ON a.org_id = s.org_id AND a.id = s.agent_id \
+                     WHERE s.last_seen_at > now() - make_interval(secs => $2) \
+                     ORDER BY s.last_seen_at DESC, s.id LIMIT $3",
+                )
+                .bind(TOKEN_SECONDS as f64)
+                .bind(RECENT_SECONDS as f64)
+                .bind(MAX_LISTED)
+                .fetch_all(c)
+                .await?;
+                rows.iter()
+                    .map(|r| {
+                        let started_at = utc(r, "started_at")?;
+                        let expires_at = started_at + Duration::seconds(TOKEN_SECONDS);
+                        let revoked_at = r
+                            .try_get::<Option<OffsetDateTime>, _>("revoked_at")?
+                            .map(|t| t.to_offset(time::UtcOffset::UTC));
+                        let (state, ended_at) = match revoked_at {
+                            Some(at) => (SessionState::Revoked, Some(at)),
+                            None if r.try_get("live")? => (SessionState::Live, None),
+                            None => (SessionState::Expired, Some(expires_at)),
+                        };
+                        let (ip, user_agent) = if network {
+                            (r.try_get("ip")?, r.try_get("user_agent")?)
+                        } else {
+                            (None, None)
+                        };
+                        Ok(AgentSession {
+                            id: r.try_get("id")?,
+                            agent_id: r.try_get("agent_id")?,
+                            agent_name: r.try_get("agent_name")?,
+                            kind: r.try_get("kind")?,
+                            slug: r.try_get("slug")?,
+                            state,
+                            started_at,
+                            last_seen_at: utc(r, "last_seen_at")?,
+                            expires_at,
+                            ended_at,
+                            calls: r.try_get("calls")?,
+                            ip,
+                            user_agent,
+                        })
+                    })
+                    .collect::<sql::Result<Vec<_>>>()
+                    .map_err(ApiError::from)
+            })
+        })
+        .await?;
+    Ok(Json(AgentSessionList { items }))
+}
+
+/// Revokes the session's token (live or expired: an expired token is refused anyway). Every
+/// session of that token (it may be in use for several kinds) is marked, so the console stops
+/// listing all of them as live. A session that is already revoked or unknown is a `404`.
+#[utoipa::path(
+    post,
+    path = "/v1/agent-sessions/{session_id}/revoke",
+    operation_id = "revoke_agent_session",
+    tag = "agents",
+    summary = "Revoke an agent session",
+    params(("session_id" = Uuid, Path, description = "Session id")),
+    responses(
+        (status = 204, description = "Revoked"),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn revoke(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(session_id): ApiPath<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let row = sql::query(
+                    "SELECT agent_id, token_jti FROM agent_sessions \
+                     WHERE id = $1 AND revoked_at IS NULL",
+                )
+                .bind(session_id)
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+                let agent_id: Uuid = row.try_get("agent_id")?;
+                let token_jti: Uuid = row.try_get("token_jti")?;
+                sql::query(
+                    "UPDATE agent_sessions SET revoked_at = now() \
+                     WHERE token_jti = $1 AND revoked_at IS NULL",
+                )
+                .bind(token_jti)
+                .execute(&mut *c)
+                .await?;
+                let event = audit::session_revoked(org.actor(), agent_id, session_id);
+                audit::append(c, org.org_id, &event).await?;
+                Ok::<_, ApiError>(StatusCode::NO_CONTENT)
+            })
+        })
+        .await
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RevokedSessions {
+    pub revoked: i64,
+}
+
+/// Revokes every live session of the org. The agents keep their grants, so a fresh token opens a
+/// new session.
+#[utoipa::path(
+    post,
+    path = "/v1/agent-sessions/revoke-all",
+    operation_id = "revoke_all_agent_sessions",
+    tag = "agents",
+    summary = "Revoke every live agent session",
+    responses(
+        (status = 200, description = "How many sessions were revoked", body = RevokedSessions),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn revoke_all(
+    State(state): State<AppState>,
+    org: OrgBinding,
+) -> Result<Json<RevokedSessions>, ApiError> {
+    let revoked = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let n = sql::query(
+                    "UPDATE agent_sessions SET revoked_at = now() \
+                     WHERE revoked_at IS NULL AND token_jti IN ( \
+                       SELECT token_jti FROM agent_sessions WHERE revoked_at IS NULL \
+                       AND started_at > now() - make_interval(secs => $1))",
+                )
+                .bind(TOKEN_SECONDS as f64)
+                .execute(&mut *c)
+                .await?
+                .rows_affected();
+                let revoked = i64::try_from(n).unwrap_or(i64::MAX);
+                let event = audit::sessions_revoked(org.actor(), org.org_id, revoked);
+                audit::append(c, org.org_id, &event).await?;
+                Ok::<_, ApiError>(revoked)
+            })
+        })
+        .await?;
+    Ok(Json(RevokedSessions { revoked }))
+}
+
+/// The org-wide pause of every agent.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AgentPause {
+    pub paused: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewAgentPause {
+    pub paused: bool,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/orgs/current/agent-pause",
+    operation_id = "get_agent_pause",
+    tag = "agents",
+    summary = "Whether every agent of the org is paused",
+    responses(
+        (status = 200, description = "OK", body = AgentPause),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn pause(
+    State(state): State<AppState>,
+    org: OrgBinding,
+) -> Result<Json<AgentPause>, ApiError> {
+    let paused = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let paused: Option<bool> =
+                    sql::query_scalar("SELECT agents_paused FROM orgs WHERE id = $1")
+                        .bind(org.org_id)
+                        .fetch_optional(c)
+                        .await?;
+                Ok::<_, ApiError>(paused.unwrap_or(false))
+            })
+        })
+        .await?;
+    Ok(Json(AgentPause { paused }))
+}
+
+/// Pauses or resumes every agent. Setting the current value records nothing.
+#[utoipa::path(
+    put,
+    path = "/v1/orgs/current/agent-pause",
+    operation_id = "set_agent_pause",
+    tag = "agents",
+    summary = "Pause or resume every agent of the org",
+    request_body = NewAgentPause,
+    responses(
+        (status = 200, description = "OK", body = AgentPause),
+        WriteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn set_pause(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiJson(input): ApiJson<NewAgentPause>,
+) -> Result<Json<AgentPause>, ApiError> {
+    let paused = input.paused;
+    state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let changed = sql::query(
+                    "UPDATE orgs SET agents_paused = $2, updated_at = now() \
+                     WHERE id = $1 AND agents_paused <> $2",
+                )
+                .bind(org.org_id)
+                .bind(paused)
+                .execute(&mut *c)
+                .await?
+                .rows_affected();
+                if changed > 0 {
+                    let event = audit::agents_paused(org.actor(), org.org_id, paused);
+                    audit::append(c, org.org_id, &event).await?;
+                }
+                Ok::<_, ApiError>(())
+            })
+        })
+        .await?;
+    Ok(Json(AgentPause { paused }))
+}
+
+/// How long a block lasts: an hour, a day, or until someone unblocks the agent.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+pub enum BlockDuration {
+    #[serde(rename = "1h")]
+    Hour,
+    #[serde(rename = "24h")]
+    Day,
+    #[serde(rename = "indefinite")]
+    Indefinite,
+}
+
+/// A block: a `duration`, or an `until` time of your own (in the future, at most a year away).
+/// Exactly one of the two.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewAgentBlock {
+    pub duration: Option<BlockDuration>,
+    /// RFC 3339, with an offset.
+    #[schema(format = DateTime)]
+    pub until: Option<String>,
+}
+
+/// An agent's block. While `blocked`, the gateway refuses its every request (its tokens already
+/// handed out included) within 10 seconds; it keeps its sign-in and resumes on its own at
+/// `until`. `until` is `null` for a block that lasts until someone unblocks the agent, and when
+/// it is not blocked.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AgentBlock {
+    pub blocked: bool,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime, required = true)]
+    pub until: Option<OffsetDateTime>,
+}
+
+/// What the block's end is set to.
+enum BlockEnd {
+    At(OffsetDateTime),
+    In(&'static str),
+    Never,
+}
+
+impl NewAgentBlock {
+    fn end(&self, now: OffsetDateTime) -> Result<BlockEnd, ApiError> {
+        match (self.duration, self.until.as_deref()) {
+            (Some(BlockDuration::Hour), None) => Ok(BlockEnd::In("1 hour")),
+            (Some(BlockDuration::Day), None) => Ok(BlockEnd::In("24 hours")),
+            (Some(BlockDuration::Indefinite), None) => Ok(BlockEnd::Never),
+            (None, Some(until)) => {
+                let at = OffsetDateTime::parse(until, &Rfc3339)
+                    .map_err(|_| ApiError::validation("`until` must be an RFC 3339 time"))?;
+                if at <= now || at - now > MAX_BLOCK {
+                    return Err(ApiError::validation(
+                        "`until` must be in the future and at most a year away",
+                    ));
+                }
+                Ok(BlockEnd::At(at))
+            }
+            _ => Err(ApiError::validation("give either `duration` or `until`")),
+        }
+    }
+}
+
+/// Blocks one agent for an hour, a day, until a time of the caller's choice, or until someone
+/// unblocks it. Its live sessions end. The agent keeps its sign-in: while blocked, the gateway
+/// answers its ended tokens "blocked", not "revoked", so an MCP client stays connected; when
+/// the block ends it gets a new token with its refresh token, with nothing to redo. Blocking
+/// again replaces the end of the block. An unknown agent is a `404`.
+#[utoipa::path(
+    put,
+    path = "/v1/agents/{agent_id}/block",
+    operation_id = "block_agent",
+    tag = "agents",
+    summary = "Block an agent",
+    params(("agent_id" = Uuid, Path, description = "Agent id")),
+    request_body = NewAgentBlock,
+    responses(
+        (status = 200, description = "OK", body = AgentBlock),
+        WriteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn block(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(agent_id): ApiPath<Uuid>,
+    ApiJson(input): ApiJson<NewAgentBlock>,
+) -> Result<Json<AgentBlock>, ApiError> {
+    let end = input.end(OffsetDateTime::now_utc())?;
+    let (at, interval) = match end {
+        BlockEnd::At(at) => (Some(at), None),
+        BlockEnd::In(interval) => (None, Some(interval)),
+        BlockEnd::Never => (None, None),
+    };
+    let until = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let row = sql::query(
+                    "UPDATE agents SET blocked_until = CASE \
+                       WHEN $2::timestamptz IS NOT NULL THEN $2 \
+                       WHEN $3::text IS NOT NULL THEN now() + $3::interval \
+                       ELSE 'infinity'::timestamptz END \
+                     WHERE id = $1 \
+                     RETURNING CASE WHEN isfinite(blocked_until) THEN blocked_until END AS until",
+                )
+                .bind(agent_id)
+                .bind(at)
+                .bind(interval)
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+                let until = row
+                    .try_get::<Option<OffsetDateTime>, _>("until")?
+                    .map(|t| t.to_offset(time::UtcOffset::UTC));
+                sql::query(
+                    "UPDATE agent_sessions SET revoked_at = now() \
+                     WHERE agent_id = $1 AND revoked_at IS NULL \
+                     AND started_at > now() - make_interval(secs => $2)",
+                )
+                .bind(agent_id)
+                .bind(TOKEN_SECONDS as f64)
+                .execute(&mut *c)
+                .await?;
+                let event = audit::agent_blocked(org.actor(), agent_id, true);
+                audit::append(c, org.org_id, &event).await?;
+                Ok::<_, ApiError>(until)
+            })
+        })
+        .await?;
+    Ok(Json(AgentBlock {
+        blocked: true,
+        until,
+    }))
+}
+
+/// Ends a block now. An agent that is not blocked records nothing.
+#[utoipa::path(
+    delete,
+    path = "/v1/agents/{agent_id}/block",
+    operation_id = "unblock_agent",
+    tag = "agents",
+    summary = "Unblock an agent",
+    params(("agent_id" = Uuid, Path, description = "Agent id")),
+    responses(
+        (status = 200, description = "OK", body = AgentBlock),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn unblock(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(agent_id): ApiPath<Uuid>,
+) -> Result<Json<AgentBlock>, ApiError> {
+    state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                super::exists_or_404(
+                    c,
+                    sql::query_scalar("SELECT 1 FROM agents WHERE id = $1").bind(agent_id),
+                )
+                .await?;
+                let changed = sql::query(
+                    "UPDATE agents SET blocked_until = NULL \
+                     WHERE id = $1 AND blocked_until > now()",
+                )
+                .bind(agent_id)
+                .execute(&mut *c)
+                .await?
+                .rows_affected();
+                if changed > 0 {
+                    let event = audit::agent_blocked(org.actor(), agent_id, false);
+                    audit::append(c, org.org_id, &event).await?;
+                }
+                Ok::<_, ApiError>(())
+            })
+        })
+        .await?;
+    Ok(Json(AgentBlock {
+        blocked: false,
+        until: None,
+    }))
+}

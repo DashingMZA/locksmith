@@ -93,6 +93,21 @@ impl OrgBinding {
     }
 }
 
+impl OrgBinding {
+    /// Who the ledger names for this request: the signed-in person, or the dev-auth service with
+    /// the dev header, which names no person.
+    pub fn actor(&self) -> ls_audit::Actor {
+        self.user
+            .map_or(crate::audit::DEV_AUTH_ACTOR, ls_audit::Actor::User)
+    }
+
+    /// Whether the reader may see addresses and User-Agents (personal data): a workspace owner or
+    /// admin, or the dev-only service under the dev org header (no person).
+    pub fn sees_network(&self) -> bool {
+        self.user.is_none() || matches!(self.role, Some(OrgRole::Owner | OrgRole::Admin))
+    }
+}
+
 impl From<OrgBinding> for crate::db::Scope {
     fn from(org: OrgBinding) -> Self {
         Self {

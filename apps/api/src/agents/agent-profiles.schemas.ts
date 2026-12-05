@@ -67,9 +67,3 @@ export const AgentProfile = z.object({
   }),
 });
 export type AgentProfile = z.infer<typeof AgentProfile>;
-
-export const AgentProfileList = z.object({
-  items: z.array(AgentProfile),
-  /** Whether addresses and User-Agents are shown to this reader (workspace owners and admins). */
-  network: z.boolean(),
-});

@@ -8,14 +8,14 @@ const NEST_ONLY_SEAL =
   "Nest-only (T7): the Rust service has no such route to compare; covered by apps/api sealed.test.ts";
 const RUST_DEFAULTS =
   "Served by Rust only since AR-7 (default environments): no second server to compare; covered by services/control-plane tests/projects.rs";
-const NEST_ONLY_SESSIONS =
-  "Nest-only (T8): the Rust service has no sessions or pause route to compare; covered by apps/api sessions.test.ts";
+const RUST_SESSIONS =
+  "Served by Rust only since AR-7 (sessions, revoke, pause): no second server to compare; covered by services/control-plane tests/agent_control.rs";
 const NEST_ONLY_NOTIFY =
   "Nest-only (N1): the Rust service has no notification route to compare; covered by apps/api notifications tests";
 const RUST_ICON =
   "Served by Rust only since AR-7 (workspace icon): no second server to compare; covered by services/control-plane tests/orgs.rs";
-const NEST_ONLY_AGENT_PROFILES =
-  "Nest-only (agent profiles and blocks): the Rust service has no such route to compare; covered by apps/api oauth.test.ts and sessions.test.ts";
+const RUST_AGENT_PROFILES =
+  "Served by Rust only since AR-7 (agent profiles and blocks): no second server to compare; covered by services/control-plane tests/agent_control.rs";
 const RUST_PROJECT_ROLES =
   "Served by Rust only since AR-7 (project roles seam): no second server to compare; covered by services/control-plane tests/projects.rs";
 const NEST_ONLY_BINDINGS =
@@ -50,17 +50,17 @@ export const EXCLUDED: Record<string, string> = {
   "GET /v1/notification-channels": NEST_ONLY_NOTIFY,
   "PUT /v1/notification-channels": NEST_ONLY_NOTIFY,
   "POST /v1/notification-channels/test": NEST_ONLY_NOTIFY,
-  "GET /v1/agent-sessions": NEST_ONLY_SESSIONS,
-  "POST /v1/agent-sessions/{session_id}/revoke": NEST_ONLY_SESSIONS,
-  "POST /v1/agent-sessions/revoke-all": NEST_ONLY_SESSIONS,
-  "GET /v1/orgs/current/agent-pause": NEST_ONLY_SESSIONS,
-  "PUT /v1/orgs/current/agent-pause": NEST_ONLY_SESSIONS,
+  "GET /v1/agent-sessions": RUST_SESSIONS,
+  "POST /v1/agent-sessions/{session_id}/revoke": RUST_SESSIONS,
+  "POST /v1/agent-sessions/revoke-all": RUST_SESSIONS,
+  "GET /v1/orgs/current/agent-pause": RUST_SESSIONS,
+  "PUT /v1/orgs/current/agent-pause": RUST_SESSIONS,
   "GET /v1/orgs/current/default-environments": RUST_DEFAULTS,
   "PUT /v1/orgs/current/default-environments": RUST_DEFAULTS,
   "GET /v1/orgs": RUST_ORG,
-  "GET /v1/agent-profiles": NEST_ONLY_AGENT_PROFILES,
-  "PUT /v1/agents/{agent_id}/block": NEST_ONLY_AGENT_PROFILES,
-  "DELETE /v1/agents/{agent_id}/block": NEST_ONLY_AGENT_PROFILES,
+  "GET /v1/agent-profiles": RUST_AGENT_PROFILES,
+  "PUT /v1/agents/{agent_id}/block": RUST_AGENT_PROFILES,
+  "DELETE /v1/agents/{agent_id}/block": RUST_AGENT_PROFILES,
   "GET /v1/orgs/current/members": RUST_MEMBERS,
   "PATCH /v1/orgs/current/members/{user_id}": RUST_MEMBERS,
   "DELETE /v1/orgs/current/members/{user_id}": RUST_MEMBERS,

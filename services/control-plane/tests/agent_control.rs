@@ -1,0 +1,543 @@
+//! Agent sessions, revoke, block, the org-wide pause and agent profiles as a person uses them
+//! from the console. Rows the gateway would report are planted as the superuser.
+
+mod common;
+
+use axum::http::StatusCode;
+use common::people::World;
+use ls_control_plane::db::sql;
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use uuid::Uuid;
+
+const SESSIONS: &str = "/v1/agent-sessions";
+const PAUSE: &str = "/v1/orgs/current/agent-pause";
+const MISSING: &str = "00000000-0000-4000-8000-000000000000";
+
+/// An org nobody belongs to (used with the dev header) with one agent.
+async fn org_with_agent(w: &World, name: &str) -> (Uuid, Uuid) {
+    let r = w
+        .anonymous()
+        .post("/v1/orgs", json!({ "name": name }))
+        .await;
+    let org: Uuid = r.expect(StatusCode::CREATED).body["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    (org, agent(w, org, &format!("{name}-agent")).await)
+}
+
+async fn agent(w: &World, org: Uuid, name: &str) -> Uuid {
+    let mut c = w.pg.admin().await;
+    sql::query_scalar(
+        "INSERT INTO agents (org_id, name, enrollment_hash) VALUES ($1, $2, '$argon2id$stub') \
+         RETURNING id",
+    )
+    .bind(org)
+    .bind(name)
+    .fetch_one(&mut c)
+    .await
+    .unwrap()
+}
+
+/// A session as the gateway would report it: last seen `ago` seconds ago, first seen `started`
+/// seconds ago.
+async fn session(
+    w: &World,
+    at: (Uuid, Uuid),
+    jti: Uuid,
+    kind: &str,
+    ago: f64,
+    started: f64,
+) -> Uuid {
+    let mut c = w.pg.admin().await;
+    sql::query_scalar(
+        "INSERT INTO agent_sessions (org_id, agent_id, token_jti, kind, slug, started_at, last_seen_at) \
+         VALUES ($1, $2, $3, $4, 'agent', now() - make_interval(secs => $6), \
+                 now() - make_interval(secs => $5)) RETURNING id",
+    )
+    .bind(at.0)
+    .bind(at.1)
+    .bind(jti)
+    .bind(kind)
+    .bind(ago)
+    .bind(started)
+    .fetch_one(&mut c)
+    .await
+    .unwrap()
+}
+
+async fn fresh(w: &World, at: (Uuid, Uuid), kind: &str) -> Uuid {
+    session(w, at, Uuid::new_v4(), kind, 0.0, 0.0).await
+}
+
+async fn listed(w: &World, org: Uuid) -> Vec<Value> {
+    let r = w.anonymous().dev(org).get(SESSIONS).await;
+    r.expect(StatusCode::OK).body["items"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// The ids of the listed sessions in `state`, sorted.
+fn ids(items: &[Value], state: &str) -> Vec<String> {
+    let mut ids: Vec<String> = items
+        .iter()
+        .filter(|s| s["state"] == state)
+        .map(|s| s["id"].as_str().unwrap().to_owned())
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn sorted(ids: &[Uuid]) -> Vec<String> {
+    let mut ids: Vec<String> = ids.iter().map(Uuid::to_string).collect();
+    ids.sort();
+    ids
+}
+
+fn time(v: &Value) -> OffsetDateTime {
+    OffsetDateTime::parse(v.as_str().unwrap(), &Rfc3339).unwrap()
+}
+
+/// The org's ledger as `(kind, actor, target, attrs)` without the type tags of the attributes.
+async fn events(w: &World, org: Uuid) -> Vec<(String, String, Option<String>, Value)> {
+    let ledger = w.ledger(org).await.into_iter();
+    ledger
+        .map(|(kind, actor, target, attrs)| {
+            let stored: serde_json::Map<String, Value> = serde_json::from_str(&attrs).unwrap();
+            let plain = stored.into_iter().map(|(name, tagged)| {
+                let value = tagged.as_object().and_then(|o| o.values().next().cloned());
+                (name, value.unwrap())
+            });
+            (kind, actor, target, Value::Object(plain.collect()))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn sessions_of_the_last_day_are_listed_as_live_expired_or_revoked_without_a_token_id() {
+    let w = World::start().await;
+    let x = org_with_agent(&w, "list-x").await;
+    let y = org_with_agent(&w, "list-y").await;
+    let live = fresh(&w, x, "mcp").await;
+    // Between calls for a few minutes, its token still valid: still live.
+    let idle = session(&w, x, Uuid::new_v4(), "http", 300.0, 400.0).await;
+    // Its 15-minute token has run out: ended.
+    let expired = session(&w, x, Uuid::new_v4(), "http", 600.0, 1200.0).await;
+    let revoked = fresh(&w, x, "mcp").await;
+    w.exec(
+        "UPDATE agent_sessions SET revoked_at = now() WHERE id = $1",
+        &[revoked],
+    )
+    .await;
+    // Last seen two days ago: not listed.
+    session(&w, x, Uuid::new_v4(), "http", 172_800.0, 172_800.0).await;
+    fresh(&w, y, "pg").await;
+
+    let items = listed(&w, x.0).await;
+    assert_eq!(items.len(), 4);
+    assert_eq!(ids(&items, "live"), sorted(&[live, idle]));
+    assert_eq!(ids(&items, "expired"), sorted(&[expired]));
+    assert_eq!(ids(&items, "revoked"), sorted(&[revoked]));
+    let find = |id: Uuid| items.iter().find(|s| s["id"] == id.to_string()).unwrap();
+    let first = find(live);
+    assert_eq!(first["agent_id"], x.1.to_string());
+    assert_eq!(first["agent_name"], "list-x-agent");
+    assert_eq!(first["kind"], "mcp");
+    assert_eq!(first["ended_at"], Value::Null);
+    let old = find(expired);
+    assert_eq!(old["ended_at"], old["expires_at"]);
+    let lifetime = time(&old["expires_at"]) - time(&old["started_at"]);
+    assert_eq!(lifetime.whole_seconds(), 900);
+    assert!(find(revoked)["ended_at"].is_string());
+    let mut keys: Vec<&str> = first
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "agent_id",
+            "agent_name",
+            "calls",
+            "ended_at",
+            "expires_at",
+            "id",
+            "ip",
+            "kind",
+            "last_seen_at",
+            "slug",
+            "started_at",
+            "state",
+            "user_agent"
+        ]
+    );
+    assert!(!serde_json::to_string(&items).unwrap().contains("jti"));
+    w.anonymous()
+        .get(SESSIONS)
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_call_count_is_shown_to_everyone_and_the_address_only_to_owners_and_admins() {
+    let w = World::start().await;
+    let bob = w.person("bob").await;
+    let carol = w.person("carol").await;
+    w.plant(bob.org, carol.id, "member").await;
+    let at = (bob.org, agent(&w, bob.org, "calls").await);
+    let id = fresh(&w, at, "http").await;
+    w.exec(
+        "UPDATE agent_sessions SET calls = 7, ip = '203.0.113.7', user_agent = 'claude-code/2.1' \
+         WHERE id = $1",
+        &[id],
+    )
+    .await;
+    let seen = json!({ "calls": 7, "ip": "203.0.113.7", "user_agent": "claude-code/2.1" });
+    let hidden = json!({ "calls": 7, "ip": null, "user_agent": null });
+    let pick = |r: common::people::Reply| {
+        let s = &r.expect(StatusCode::OK).body["items"][0];
+        json!({ "calls": s["calls"], "ip": s["ip"], "user_agent": s["user_agent"] })
+    };
+    // The dev service (no person) and the owner see the address; a member does not.
+    assert_eq!(pick(w.anonymous().dev(bob.org).get(SESSIONS).await), seen);
+    assert_eq!(pick(w.as_("bob").get(SESSIONS).await), seen);
+    assert_eq!(
+        pick(w.as_("carol").org(bob.org).get(SESSIONS).await),
+        hidden
+    );
+    w.plant(bob.org, carol.id, "admin").await;
+    assert_eq!(pick(w.as_("carol").org(bob.org).get(SESSIONS).await), seen);
+}
+
+#[tokio::test]
+async fn revoking_a_session_revokes_its_token_is_recorded_and_refuses_what_is_not_ours() {
+    let w = World::start().await;
+    let x = org_with_agent(&w, "rev-x").await;
+    let y = org_with_agent(&w, "rev-y").await;
+    let token = Uuid::new_v4();
+    let one = session(&w, x, token, "mcp", 0.0, 0.0).await;
+    // The same token, used for another kind.
+    session(&w, x, token, "http", 0.0, 0.0).await;
+    let keep = fresh(&w, x, "pg").await;
+    let theirs = fresh(&w, y, "mcp").await;
+
+    let revoke = async |id: &str| {
+        let path = format!("{SESSIONS}/{id}/revoke");
+        w.anonymous().dev(x.0).post(&path, Value::Null).await.status
+    };
+    assert_eq!(revoke(&theirs.to_string()).await, StatusCode::NOT_FOUND);
+    assert_eq!(revoke(MISSING).await, StatusCode::NOT_FOUND);
+    assert_eq!(revoke("not-a-uuid").await, StatusCode::NOT_FOUND);
+    assert_eq!(revoke(&one.to_string()).await, StatusCode::NO_CONTENT);
+    assert_eq!(revoke(&one.to_string()).await, StatusCode::NOT_FOUND);
+
+    let left = listed(&w, x.0).await;
+    assert_eq!(ids(&left, "live"), sorted(&[keep]));
+    // Both rows of the revoked token.
+    assert_eq!(ids(&left, "revoked").len(), 2);
+    assert_eq!(ids(&listed(&w, y.0).await, "live"), sorted(&[theirs]));
+    assert_eq!(
+        events(&w, x.0).await,
+        [(
+            "session.revoked".to_owned(),
+            "service:dev_auth".to_owned(),
+            Some(format!("agent:{}", x.1)),
+            json!({ "session_id": one }),
+        )]
+    );
+}
+
+#[tokio::test]
+async fn revoke_all_ends_every_live_session_of_the_org_and_records_the_count() {
+    let w = World::start().await;
+    let bob = w.person("bob").await;
+    let x = (bob.org, agent(&w, bob.org, "all").await);
+    let y = org_with_agent(&w, "all-y").await;
+    fresh(&w, x, "mcp").await;
+    // Idle, token still valid: live.
+    session(&w, x, Uuid::new_v4(), "http", 300.0, 400.0).await;
+    // Token run out: left alone.
+    let expired = session(&w, x, Uuid::new_v4(), "http", 600.0, 1200.0).await;
+    fresh(&w, y, "mcp").await;
+
+    let all = format!("{SESSIONS}/revoke-all");
+    let r = w.as_("bob").post(&all, Value::Null).await;
+    assert_eq!(r.expect(StatusCode::OK).body, json!({ "revoked": 2 }));
+    let left = listed(&w, x.0).await;
+    assert!(ids(&left, "live").is_empty());
+    assert_eq!(ids(&left, "revoked").len(), 2);
+    assert_eq!(ids(&left, "expired"), sorted(&[expired]));
+    assert_eq!(ids(&listed(&w, y.0).await, "live").len(), 1);
+    // The signed-in person is the actor.
+    let recorded: Vec<_> = events(&w, x.0).await;
+    let last = recorded.last().unwrap();
+    assert_eq!(
+        last,
+        &(
+            "session.revoked".to_owned(),
+            format!("user:{}", bob.id),
+            Some(format!("org:{}", bob.org)),
+            json!({ "sessions_revoked": 2 }),
+        )
+    );
+}
+
+#[tokio::test]
+async fn pausing_and_resuming_every_agent_is_recorded_once_per_change() {
+    let w = World::start().await;
+    let x = org_with_agent(&w, "pause-x").await;
+    let y = org_with_agent(&w, "pause-y").await;
+    let get = async |org: Uuid| w.anonymous().dev(org).get(PAUSE).await.body;
+    let put = async |body: Value| w.anonymous().dev(x.0).put(PAUSE, body).await;
+    assert_eq!(get(x.0).await, json!({ "paused": false }));
+    for _ in 0..2 {
+        let r = put(json!({ "paused": true })).await;
+        assert_eq!(r.expect(StatusCode::OK).body, json!({ "paused": true }));
+    }
+    assert_eq!(get(x.0).await, json!({ "paused": true }));
+    assert_eq!(get(y.0).await, json!({ "paused": false }));
+    assert_eq!(
+        w.count(
+            "agents",
+            x.0,
+            "(SELECT agents_paused FROM orgs WHERE id = $1)"
+        )
+        .await,
+        1
+    );
+    put(json!({ "paused": false })).await.expect(StatusCode::OK);
+    assert_eq!(
+        events(&w, x.0).await,
+        ["agents.paused", "agents.resumed"].map(|kind| (
+            kind.to_owned(),
+            "service:dev_auth".to_owned(),
+            Some(format!("org:{}", x.0)),
+            json!({}),
+        ))
+    );
+
+    for bad in [
+        json!({ "paused": "yes" }),
+        json!({ "paused": true, "x": 1 }),
+    ] {
+        put(bad).await.expect(StatusCode::BAD_REQUEST);
+    }
+    let nobody = w.anonymous().put(PAUSE, json!({ "paused": true })).await;
+    nobody.expect(StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn blocking_an_agent_ends_its_live_sessions_and_each_change_is_recorded() {
+    let w = World::start().await;
+    let x = org_with_agent(&w, "block-x").await;
+    let y = org_with_agent(&w, "block-y").await;
+    let live = fresh(&w, x, "mcp").await;
+    let other = fresh(&w, y, "mcp").await;
+    let path = format!("/v1/agents/{}/block", x.1);
+    let put = async |body: Value| w.anonymous().dev(x.0).put(&path, body).await;
+
+    let hour = put(json!({ "duration": "1h" }))
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(hour.body["blocked"], true);
+    let ends = (time(&hour.body["until"]) - OffsetDateTime::now_utc()).whole_minutes();
+    assert!((55..=65).contains(&ends), "{ends}");
+    assert_eq!(ids(&listed(&w, x.0).await, "revoked"), sorted(&[live]));
+    assert_eq!(ids(&listed(&w, y.0).await, "live"), sorted(&[other]));
+
+    let ever = put(json!({ "duration": "indefinite" })).await;
+    assert_eq!(
+        ever.expect(StatusCode::OK).body,
+        json!({ "blocked": true, "until": null })
+    );
+    assert_eq!(
+        w.count("agents", x.0, "blocked_until = 'infinity'").await,
+        1
+    );
+
+    for _ in 0..2 {
+        let r = w.anonymous().dev(x.0).delete(&path).await;
+        assert_eq!(
+            r.expect(StatusCode::OK).body,
+            json!({ "blocked": false, "until": null })
+        );
+    }
+    assert_eq!(
+        events(&w, x.0).await,
+        ["agent.blocked", "agent.blocked", "agent.unblocked"].map(|kind| (
+            kind.to_owned(),
+            "service:dev_auth".to_owned(),
+            Some(format!("agent:{}", x.1)),
+            json!({}),
+        ))
+    );
+
+    let theirs = format!("/v1/agents/{}/block", y.1);
+    let r = w
+        .anonymous()
+        .dev(x.0)
+        .put(&theirs, json!({ "duration": "1h" }));
+    r.await.expect(StatusCode::NOT_FOUND);
+    let missing = format!("/v1/agents/{MISSING}/block");
+    let r = w.anonymous().dev(x.0).delete(&missing).await;
+    r.expect(StatusCode::NOT_FOUND);
+    put(json!({ "duration": "2h" }))
+        .await
+        .expect(StatusCode::BAD_REQUEST);
+
+    // A time of one's own: in the future, at most a year away, and not together with a duration.
+    let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
+    let stamp = |t: OffsetDateTime| t.format(&Rfc3339).unwrap();
+    let at = now + time::Duration::hours(3);
+    let custom = put(json!({ "until": stamp(at) })).await;
+    assert_eq!(time(&custom.expect(StatusCode::OK).body["until"]), at);
+    for bad in [
+        json!({ "until": stamp(now - time::Duration::minutes(1)) }),
+        json!({ "until": stamp(now + time::Duration::days(400)) }),
+        json!({ "until": "tomorrow" }),
+        json!({ "duration": "1h", "until": stamp(at) }),
+        json!({}),
+    ] {
+        let r = put(bad).await.expect(StatusCode::BAD_REQUEST);
+        assert_eq!(r.body["type"], "urn:locksmith:problem:validation");
+    }
+    let nobody = w.anonymous().put(&path, json!({ "duration": "1h" })).await;
+    nobody.expect(StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_profile_says_who_connected_an_agent_from_what_and_hides_addresses_from_members() {
+    let w = World::start().await;
+    let bob = w.person("bob").await;
+    let carol = w.person("carol").await;
+    w.plant(bob.org, carol.id, "member").await;
+    let claude = agent(&w, bob.org, "Claude Code").await;
+    let ci = agent(&w, bob.org, "ci").await;
+    let old = agent(&w, bob.org, "Cursor 2").await;
+    {
+        let mut c = w.pg.admin().await;
+        sql::query(
+            "INSERT INTO agent_profiles (org_id, agent_id, connected_by, connected_at, \
+             connect_timezone, connect_user_agent, connect_ip, connect_location, \
+             oauth_client_name, oauth_redirect_uri, mcp_client_name, mcp_client_version, \
+             mcp_capabilities, mcp_user_agent, mcp_ip, mcp_initialized_at, first_seen_at, \
+             last_seen_at, calls, last_ip, last_user_agent) \
+             VALUES ($1, $2, $3, now(), 'Asia/Jerusalem', 'Mozilla/5.0 (test)', '203.0.113.9', \
+             'Tel Aviv, IL', 'Claude Code (locksmith)', 'http://localhost:53124/callback', \
+             'claude-code', '2.1.0', '{roots,sampling}', 'claude-code/2.1', '203.0.113.9', now(), \
+             now(), now(), 12, '203.0.113.10', 'claude-code/2.1')",
+        )
+        .bind(bob.org)
+        .bind(claude)
+        .bind(bob.id)
+        .execute(&mut c)
+        .await
+        .unwrap();
+        // An agent connected before profiles existed: its person comes from its sign-in code.
+        sql::query(
+            "INSERT INTO agent_oauth_codes (org_id, agent_id, code_hash, client_id, redirect_uri, \
+             code_challenge, created_by, expires_at) \
+             VALUES ($1, $2, repeat('a', 64), 'c', 'cursor://cb', repeat('A', 43), $3, now())",
+        )
+        .bind(bob.org)
+        .bind(old)
+        .bind(carol.id)
+        .execute(&mut c)
+        .await
+        .unwrap();
+    }
+    w.exec(
+        "UPDATE agents SET blocked_until = 'infinity' WHERE id = $1",
+        &[ci],
+    )
+    .await;
+
+    let mine = w.as_("bob").get("/v1/agent-profiles").await;
+    let mine = mine.expect(StatusCode::OK).body;
+    assert_eq!(mine["network"], true);
+    assert_eq!(mine["items"].as_array().unwrap().len(), 3);
+    // Listed by name, in the database's collation: found here by name.
+    let named = |list: &Value, name: &str| -> Value {
+        let items = list["items"].as_array().unwrap().iter();
+        items
+            .clone()
+            .find(|p| p["agent_name"] == name)
+            .unwrap()
+            .clone()
+    };
+    let p = &named(&mine, "Claude Code");
+    assert_eq!(p["agent_id"], claude.to_string());
+    assert_eq!(p["type"], "person");
+    assert_eq!(p["credential"], "oauth");
+    assert_eq!(
+        p["person"],
+        json!({ "user_id": bob.id, "email": "bob@acme.test" })
+    );
+    assert_eq!(p["product"], "Claude Code");
+    assert_eq!(p["logo"], "claude");
+    assert_eq!(p["mcp"]["name"], "claude-code");
+    assert_eq!(p["mcp"]["capabilities"], json!(["roots", "sampling"]));
+    assert_eq!(p["mcp"]["ip"], "203.0.113.9");
+    assert_eq!(
+        p["registration"],
+        json!({
+            "name": "Claude Code (locksmith)", "uri": null, "software_id": null,
+            "software_version": null, "returns_to": "this computer",
+        })
+    );
+    assert_eq!(p["connected"]["timezone"], "Asia/Jerusalem");
+    assert_eq!(p["connected"]["user_agent"], "Mozilla/5.0 (test)");
+    assert_eq!(p["connected"]["location"], "Tel Aviv, IL");
+    assert_eq!(p["block"], Value::Null);
+    assert_eq!(p["usage"]["calls"], 12);
+    assert_eq!(p["usage"]["last_ip"], "203.0.113.10");
+
+    let before = &named(&mine, "Cursor 2");
+    assert_eq!(before["type"], "person");
+    assert_eq!(before["person"]["user_id"], carol.id.to_string());
+    assert_eq!(before["product"], "Cursor");
+    assert_eq!(before["logo"], "cursor");
+    for part in ["mcp", "registration", "connected", "block"] {
+        assert_eq!(before[part], Value::Null, "{part}");
+    }
+    assert_eq!(before["usage"]["calls"], 0);
+
+    let service = &named(&mine, "ci");
+    assert_eq!(service["type"], "service");
+    assert_eq!(service["credential"], "enrollment_secret");
+    assert_eq!(service["person"], Value::Null);
+    assert_eq!(service["product"], Value::Null);
+    assert_eq!(service["block"], json!({ "until": null }));
+
+    // A member reads the same profiles without addresses, User-Agents or the location.
+    let theirs = w.as_("carol").org(bob.org).get("/v1/agent-profiles").await;
+    let theirs = theirs.expect(StatusCode::OK).body;
+    assert_eq!(theirs["network"], false);
+    let p = &named(&theirs, "Claude Code");
+    assert_eq!(p["product"], "Claude Code");
+    assert_eq!(p["connected"]["timezone"], "Asia/Jerusalem");
+    for (part, field) in [
+        ("mcp", "ip"),
+        ("mcp", "user_agent"),
+        ("connected", "ip"),
+        ("connected", "user_agent"),
+        ("connected", "location"),
+        ("usage", "last_ip"),
+        ("usage", "last_user_agent"),
+    ] {
+        assert_eq!(p[part][field], Value::Null, "{part}.{field}");
+    }
+    let text = serde_json::to_string(&theirs).unwrap();
+    assert!(!text.contains("203.0.113"), "{text}");
+    w.anonymous()
+        .get("/v1/agent-profiles")
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+}
