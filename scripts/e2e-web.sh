@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Browser end-to-end tests of the web console (apps/web/e2e) against the local stack: Postgres, OpenBao, the core
-# service and Keycloak from compose, plus the Rust control plane (:8080) and the NestJS API (:3100) started here.
-# The dev server routes each /v1 call to its owner by apps/api/route-table.json. Dev-only values from .env.example.
+# service and Keycloak from compose, plus the Rust API (`locksmith-api`, :8080) started here. The dev server sends
+# every /v1 call to it. Dev-only values from .env.example.
 # Usage: scripts/e2e-web.sh [playwright args...]   (`just e2e-web`)
 #        scripts/e2e-web.sh --prepare              (`just e2e-web-prepare`: fetch and build everything, run nothing)
 # After one --prepare (or one run) online, a run needs no network: each compose image is rebuilt only when its own
@@ -82,12 +82,7 @@ LOCKSMITH_BIND=127.0.0.1:8080 LOCKSMITH_MCP_RESOURCE_URL=http://127.0.0.1:8080/m
   LOCKSMITH_CORE_URL="http://127.0.0.1:${LOCKSMITH_CORE_PORT}" \
   target/debug/locksmith-api >"$logs/control-plane.log" 2>&1 &
 pids+=($!)
-wait_for http://127.0.0.1:8080/readyz "the control plane" "$logs/control-plane.log"
-
-(cd apps/api && JOBS_DATABASE_URL="$DATABASE_OWNER_URL" PORT=3100 LOCKSMITH_CORE_URL="http://127.0.0.1:${LOCKSMITH_CORE_PORT}" LOG_LEVEL=warn npm run -s start) \
-  >"$logs/api.log" 2>&1 &
-pids+=($!)
-wait_for http://127.0.0.1:3100/healthz "the NestJS API" "$logs/api.log"
+wait_for http://127.0.0.1:8080/readyz "the Rust API" "$logs/control-plane.log"
 
 cd apps/web
 npx playwright test "$@"

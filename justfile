@@ -1,6 +1,6 @@
 set positional-arguments
 
-ci: fmt lint test-rust test-web tree-check public-check migration-guard api-types-check
+ci: fmt lint test-rust test-web tree-check public-check migration-guard
 
 # Fast local check: fmt + lint only for files committed on this branch since `base`.
 # The full `just ci` runs in GitHub Actions on every PR.
@@ -67,14 +67,6 @@ apps-build-test:
 api-types:
     cargo test -p ls-ipc --features ts export_bindings
     npx --yes oxfmt@0.79.0 -c .oxfmtrc.json packages/api-types/src
-
-# Regenerate apps/api/src/db/types.ts: throwaway Postgres (docker), the Rust `locksmith-migrate`, kysely-codegen.
-api-types-db:
-    scripts/api-types.sh
-
-# Fail if apps/api/src/db/types.ts differs from the migrated schema (needs docker).
-api-types-check:
-    scripts/api-types.sh --check
 
 tree-check:
     scripts/tree-check.sh
@@ -257,21 +249,11 @@ api:
     export LOCKSMITH_CORE_URL="http://127.0.0.1:${LOCKSMITH_CORE_PORT}"
     cd "$root" && exec cargo run -q -p ls-control-plane --bin locksmith-api
 
-# B4 API contract suite: `just api-contract <url>` records a normalised transcript under target/api-contract/;
-# `just api-contract --diff <url-a> <url-b>` compares two servers (needs `just up` and `just api`).
-api-contract *args:
-    bash scripts/api-contract.sh {{args}}
-
-# NC-1: regenerate apps/api/openapi.nest.json from the zod registry, then check it (drift test).
-api-openapi:
-    npm run openapi:emit --workspace @locksmith/api
-    npm test --workspace @locksmith/api -- src/openapi
-
 # T1 sign-up, verify, sign-in (auth code + PKCE), reset and API calls against Keycloak (needs `just up` and `just api`).
 auth-e2e:
     python3 -I scripts/auth-e2e.py
 
-# Browser end-to-end tests of the web console (Playwright): brings up the stack it needs, starts both APIs, runs apps/web/e2e.
+# Browser end-to-end tests of the web console (Playwright): brings up the stack it needs, starts the API, runs apps/web/e2e.
 e2e-web *args:
     bash scripts/e2e-web.sh {{args}}
 

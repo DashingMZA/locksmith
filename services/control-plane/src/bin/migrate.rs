@@ -1,8 +1,8 @@
 //! `locksmith-migrate`: apply the embedded schema migrations once and exit.
 //!
-//! The Rust migrator stays the only thing that applies migrations (B1 design: `apps/api` only reads
-//! the schema). This binary lets tooling, such as `just api-types`, migrate a throwaway database
-//! without starting the API, and is the deploy-time step for deployments that start the API with
+//! The Rust migrator is the only thing that applies migrations. This binary lets tooling migrate a
+//! throwaway database without starting the API, and is the deploy-time step for deployments that
+//! start the API with
 //! `LOCKSMITH_MIGRATE_ON_START=0`. It logs no connection details.
 
 use std::process::ExitCode;

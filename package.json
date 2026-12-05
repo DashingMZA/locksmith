@@ -5,7 +5,6 @@
     "apps/*",
     "packages/*",
     "integrations/*",
-    "tests/api-contract",
     "design-system/ui",
     "design-system/docs",
     "design-system/mcp"

@@ -244,7 +244,7 @@ export const READERS = {
 
 /**
  * The platform beyond agents, at three sizes. Every line is in the repository today (apps/web's console,
- * apps/api, crates/smith-cli) unless its item says `planned`. Names, emails and times in the pictures are made up.
+ * services/control-plane, crates/smith-cli) unless its item says `planned`. Names, emails and times in the pictures are made up.
  */
 export const PLATFORM = {
   title: "One console for every secret, at every size",

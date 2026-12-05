@@ -21,7 +21,7 @@ Examples in code and docs use AWS's documented fake IDs (`123456789012`, `111122
 
 ## What may stay here
 
-- The seams paid features plug into, and their free defaults: `crates/ls-entitlements`, `apps/api/src/paid.ts`,
+- The seams paid features plug into, and their free defaults: `crates/ls-entitlements`, the `AppState` builders of `services/control-plane` (such as `with_project_access`),
   `apps/web/src/console/paid.ts`, and the kit's plan badge and upgrade notice. The names of paid features and
   the plan each needs may appear here; their code, prices and limits may not.
 - Design docs and decisions that describe behaviour, not identifiers.

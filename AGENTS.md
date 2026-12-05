@@ -13,7 +13,7 @@ Locksmith is an open-source secrets platform and credential gateway for AI codin
 |---|---|
 | `crates/` | Rust libraries and binaries |
 | `services/` | axum backends |
-| `apps/` | web, docs, desktop (Tauri), and `api` (the NestJS API, being removed: see below) |
+| `apps/` | web, docs, site, desktop (Tauri) |
 | `packages/` | shared TypeScript |
 | `integrations/` | thin agent plugins |
 | `design-system/` | the component kit, published as `@locksmith-hq/ui`, and its docs site. Owner-reviewed (CODEOWNERS): do not take work here unless the owner asks |
@@ -24,9 +24,9 @@ Locksmith is an open-source secrets platform and credential gateway for AI codin
 `scripts/tree-check.sh` enforces this layout.
 
 ## The backend is Rust only
-Services, the core and the API are written in Rust (owner decision AR-7, 2026-12-05). `apps/api` (NestJS) is being ported to `services/control-plane` route by route and then deleted.
-- Write no new backend code in TypeScript. A new route goes in `services/control-plane`, with its tests.
-- A port adds the Rust handler and its tests, flips the path to `rust` in `apps/api/route-table.json`, removes its entry from `apps/api/src/openapi/registry.ts`, and regenerates the documents: `UPDATE_OPENAPI=1 cargo test -p ls-control-plane --test openapi`, `just api-openapi`, then `npm run gen` in `packages/sdk`.
+Services, the core and the API are written in Rust (owner decision AR-7, 2026-12-05). The API is `locksmith-api` (crate `ls-control-plane`, in `services/control-plane`); it serves every route. The NestJS API (`apps/api`) is deleted.
+- Write no backend code in TypeScript. A new route goes in `services/control-plane`, with its tests.
+- `services/control-plane/openapi.json` is the API contract. After a route change regenerate it and the SDK types: `UPDATE_OPENAPI=1 cargo test -p ls-control-plane --test openapi`, then `npm run gen` in `packages/sdk`.
 - The console, the design system and the other web apps stay TypeScript.
 
 ## CI policy (GitHub Actions)
@@ -39,7 +39,7 @@ CI jobs call the same `just` recipes as `just ci`, so run `just quick` locally a
 
 ## Open and paid
 This repository is the free product, and it must build and run with nothing else. Paid features (pages, API modules, Rust code) live in the private `locksmith-cloud` repository and are never written here, not even behind a flag.
-- They plug in at three seams: `crates/ls-entitlements` (Rust: the open core asks, a private build injects), `apps/api/src/paid.ts` (NestJS modules) and `apps/web/src/console/paid.ts` (console pages). The `paid/` folders next to the last two are git-ignored and empty here.
+- They plug in at these seams: `crates/ls-entitlements` (the open core asks, a private build injects), the `AppState` builders of `services/control-plane` such as `with_project_access` (a private build of the API passes its own implementation), and `apps/web/src/console/paid.ts` (console pages). The `paid/` folder next to the last one is git-ignored and empty here.
 - Open code never imports from a `paid/` folder. A page whose plan is missing shows the kit's `UpgradeNotice`; an endpoint that is not in the build does not exist.
 - Unlock, export, read and write are not extension points.
 
@@ -48,7 +48,7 @@ This repository is the free product, and it must build and run with nothing else
 - Secrets live only in `secrecy`/`zeroize` types, with no Debug, Display or Clone.
 - Agents never receive secret values. Use relay, delegation, or short-lived scoped credentials.
 - Never block unlock or export because of licensing, billing or update failures.
-- Use Rust for anything that touches plaintext secrets, keys or proxies. The NestJS API never receives plaintext secrets or key bytes; it calls the Rust core.
+- Use Rust for anything that touches plaintext secrets, keys or proxies.
 - Any test that needs an AWS API (STS, S3, DynamoDB, SQS, Cognito, KMS...) runs against Floci (https://github.com/floci-io/floci, `floci` in compose, `localhost:4566`), never real AWS, moto or LocalStack.
 
 ## Data rules

@@ -232,7 +232,7 @@ export interface Client {
   /** The orgs the signed-in person belongs to. With the dev org header: that org alone, as owner. */
   listOrgs(): Promise<OrgMembership[]>;
   /**
-   * A request to a route this client has no typed method for: the routes a paid build adds (`apps/api/src/paid.ts`),
+   * A request to a route this client has no typed method for: the routes a paid build adds to the Rust API,
    * which the open contract does not describe. Same token, org header and error type as every other method.
    */
   send<T = unknown>(
