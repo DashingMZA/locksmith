@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Locksmith relay request</title>
+  <!--
+    A detail of docs/architecture.html, drawn with the diagram-design skill (default skin, 1280 wide).
+    To update: "/diagram-design:diagram-design update docs/architecture-relay-request.html: <what changed>".
+    Budget: 9 boxes, 12 arrows, 2 orange elements. Geometry sits on a 4px grid.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --color-link:    #2e5aa8;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1360px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.75rem;
+    }
+
+    .note { max-width: 70ch; font-size: 0.9rem; line-height: 1.5; color: var(--color-muted); margin-bottom: 1.5rem; }
+    .note a { color: var(--color-link); }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <h1>One relayed call: every check runs before the key is touched</h1>
+    <p class="note"><code>POST /v1/relay</code> on the gateway. A refusal at any check stops the call before the ciphertext is fetched, and a failed audit write stops it too. <a href="architecture.html">Back to the overview</a>.</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-relay-request-title architecture-relay-request-desc">
+        <title id="architecture-relay-request-title">Locksmith relay request</title>
+        <desc id="architecture-relay-request-desc">Sequence diagram of one relayed call: the agent sends a request with its agent token to the gateway, which reads grants and the binding from the control plane, checks the grant, origin and address, records the attempt in the audit ledger, fetches the ciphertext, unwraps the key through the KMS, calls the upstream API with the secret injected, records the outcome and returns a redacted response.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Lifelines -->
+        <line x1="144" y1="128" x2="144" y2="592" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="392" y1="128" x2="392" y2="592" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="640" y1="128" x2="640" y2="592" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="888" y1="128" x2="888" y2="592" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="1136" y1="128" x2="1136" y2="592" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <!-- Gateway holds control for the whole call -->
+        <rect x="388" y="180" width="8" height="392" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+        <!-- Messages, top to bottom -->
+        <path d="M 144,176 H 388" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 396,216 H 640" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 396,256 L 432,256 L 432,288 L 396,288" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 396,328 H 640" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 396,368 H 640" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 396,408 H 888" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 396,448 H 1136" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 1136,488 H 396" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <path d="M 396,528 H 640" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 388,568 H 144" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <!-- Message labels -->
+        <rect x="210" y="160" width="116" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="268" y="169" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RELAY + AGENT TOKEN</text>
+        <rect x="468" y="200" width="96" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="516" y="209" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">GRANTS · BINDING</text>
+        <rect x="444" y="266" width="136" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="512" y="275" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">GRANT? ORIGIN? ADDRESS?</text>
+        <rect x="472" y="312" width="88" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="516" y="321" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">AUDIT: ATTEMPT</text>
+        <rect x="468" y="352" width="96" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="516" y="361" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FETCH CIPHERTEXT</text>
+        <rect x="732" y="392" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="764" y="401" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UNWRAP KEY</text>
+        <rect x="964" y="432" width="96" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1012" y="441" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">REQUEST + SECRET</text>
+        <rect x="984" y="472" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1012" y="481" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RESPONSE</text>
+        <rect x="472" y="512" width="88" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="516" y="521" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">AUDIT: OUTCOME</text>
+        <rect x="216" y="552" width="104" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="268" y="561" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">REDACTED RESPONSE</text>
+        <!-- Node: AI coding agent -->
+        <rect x="64" y="72" width="160" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="64" y="72" width="160" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="72" y="80" width="36" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="90" y="89" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">AGENT</text>
+        <text x="144" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">AI coding agent</text>
+        <text x="144" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">holds a 15 min token</text>
+        <!-- Node: Gateway -->
+        <rect x="312" y="72" width="160" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="312" y="72" width="160" height="56" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="320" y="80" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="338" y="89" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">RELAY</text>
+        <text x="392" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Gateway</text>
+        <text x="392" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">services/gateway</text>
+        <!-- Node: Control plane API -->
+        <rect x="560" y="72" width="160" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="560" y="72" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="568" y="80" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="580" y="89" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="640" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Control plane API</text>
+        <text x="640" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">grants · ledger · blobs</text>
+        <!-- Node: Key management -->
+        <rect x="808" y="72" width="160" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="808" y="72" width="160" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="816" y="80" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="828" y="89" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">KMS</text>
+        <text x="888" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Key management</text>
+        <text x="888" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OpenBao transit</text>
+        <!-- Node: Upstream API -->
+        <rect x="1056" y="72" width="160" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="1056" y="72" width="160" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="1064" y="80" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="1076" y="89" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="1136" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Upstream API</text>
+        <text x="1136" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">the bound origin only</text>
+        <!-- Legend strip -->
+        <line x1="40" y1="620" x2="1240" y2="620" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="640" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+        <rect x="40" y="660" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="60" y="668" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Decrypts and injects</text>
+        <rect x="188" y="656" width="4" height="18" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+        <text x="200" y="668" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Gateway in control</text>
+        <line x1="320" y1="666" x2="348" y2="666" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="356" y="668" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Agent request</text>
+        <line x1="452" y1="666" x2="480" y2="666" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="488" y="668" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">The only call with the secret</text>
+        <line x1="656" y1="666" x2="684" y2="666" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="692" y="668" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Response</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
