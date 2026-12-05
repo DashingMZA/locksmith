@@ -1,18 +1,4 @@
-import {
-  DefaultEnvironments,
-  Environment,
-  EnvironmentParams,
-  EnvironmentPatch,
-  NewDefaultEnvironments,
-  NewEnvironment,
-  NewProject,
-  Paged,
-  PageQuerySchema,
-  Patch,
-  Project,
-  ProjectParams,
-  ProjectRoles,
-} from "../projects/projects.schemas.js";
+import { EnvironmentParams, Paged, PageQuerySchema, Patch } from "../projects/projects.schemas.js";
 import { AuditEventQuerySchema, AuditEventSchema, AuditStatusSchema } from "../audit/audit.schemas.js";
 import {
   NewWorkloadIdentity,
@@ -72,98 +58,6 @@ export const routes: RouteDef[] = [];
 
 const E = (...c: number[]) => Object.fromEntries(c.map((s) => [s, null]));
 const envPath = "/v1/projects/{project_id}/environments";
-const projectRoutes: RouteDef[] = [
-  defineRoute({
-    method: "GET",
-    path: "/v1/projects",
-    query: PageQuerySchema,
-    responses: { 200: Paged(Project), ...E(400, 401, 403, 404, 503) },
-  }),
-  defineRoute({
-    method: "POST",
-    path: "/v1/projects",
-    body: NewProject,
-    responses: { 201: Project, ...E(400, 401, 403, 409, 503) },
-  }),
-  defineRoute({
-    method: "GET",
-    path: "/v1/projects/{project_id}",
-    params: ProjectParams,
-    responses: { 200: Project, ...E(401, 403, 404, 503) },
-  }),
-  defineRoute({
-    method: "PATCH",
-    path: "/v1/projects/{project_id}",
-    params: ProjectParams,
-    body: Patch,
-    responses: { 200: Project, ...E(400, 401, 403, 404, 409, 503) },
-  }),
-  defineRoute({
-    method: "DELETE",
-    path: "/v1/projects/{project_id}",
-    params: ProjectParams,
-    responses: { 204: null, ...E(401, 403, 404, 409, 503) },
-  }),
-  defineRoute({
-    method: "GET",
-    path: envPath,
-    params: ProjectParams,
-    query: PageQuerySchema,
-    responses: { 200: Paged(Environment), ...E(400, 401, 403, 404, 503) },
-  }),
-  defineRoute({
-    method: "POST",
-    path: envPath,
-    params: ProjectParams,
-    body: NewEnvironment,
-    responses: { 201: Environment, ...E(400, 401, 403, 404, 409, 503) },
-  }),
-  defineRoute({
-    method: "GET",
-    path: `${envPath}/{environment_id}`,
-    params: EnvironmentParams,
-    responses: { 200: Environment, ...E(401, 403, 404, 503) },
-  }),
-  defineRoute({
-    method: "PATCH",
-    path: `${envPath}/{environment_id}`,
-    params: EnvironmentParams,
-    body: EnvironmentPatch,
-    responses: { 200: Environment, ...E(400, 401, 403, 404, 409, 503) },
-  }),
-  defineRoute({
-    method: "DELETE",
-    path: `${envPath}/{environment_id}`,
-    params: EnvironmentParams,
-    responses: { 204: null, ...E(401, 403, 404, 409, 503) },
-  }),
-];
-routes.push(...projectRoutes);
-
-// The environments a new project starts with (Doppler's "Default Environments"): Nest-only (NC-1).
-routes.push(
-  defineRoute({
-    method: "GET",
-    path: "/v1/orgs/current/default-environments",
-    responses: { 200: DefaultEnvironments, ...E(401, 403, 503) },
-  }),
-  defineRoute({
-    method: "PUT",
-    path: "/v1/orgs/current/default-environments",
-    body: NewDefaultEnvironments,
-    responses: { 200: DefaultEnvironments, ...E(400, 401, 403, 503) },
-  }),
-);
-
-// The caller's own project roles (groups and project roles seam): Nest-only (NC-1).
-routes.push(
-  defineRoute({
-    method: "GET",
-    path: "/v1/orgs/current/project-roles",
-    responses: { 200: ProjectRoles, ...E(401, 403, 503) },
-  }),
-);
-
 // t7 browser-sealed writes: Nest-only (the Rust control plane has no core client to provision seal keys).
 routes.push(
   defineRoute({

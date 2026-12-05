@@ -1,0 +1,184 @@
+//! The environments a new project starts with (Doppler's "Default Environments"): the list is
+//! copied into a project when it is created. Existing projects keep the environments they have.
+
+use std::collections::BTreeSet;
+
+use axum::Json;
+use axum::extract::State;
+use serde::{Deserialize, Serialize};
+use sqlx_postgres::PgConnection;
+use utoipa::ToSchema;
+
+use super::extract::ApiJson;
+use super::responses::{ReadErrors, WriteErrors};
+use super::validate_name;
+use crate::app::AppState;
+use crate::auth::{OrgBinding, OrgRole};
+use crate::db::sql::{self, Row};
+use crate::problem::ApiError;
+
+const MAX_DEFAULT_ENVIRONMENTS: usize = 20;
+
+/// One environment a new project starts with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct DefaultEnvironment {
+    pub name: String,
+    pub production: bool,
+}
+
+/// The workspace's list of environments for new projects, in the order they are created.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DefaultEnvironments {
+    pub items: Vec<DefaultEnvironment>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewDefaultEnvironment {
+    pub name: String,
+    #[serde(default)]
+    pub production: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewDefaultEnvironments {
+    pub items: Vec<NewDefaultEnvironment>,
+}
+
+/// What a workspace that has not set its own list gets (migration 0031 gave the same three to
+/// the projects made before).
+fn first_environments() -> Vec<DefaultEnvironment> {
+    [
+        ("development", false),
+        ("staging", false),
+        ("production", true),
+    ]
+    .into_iter()
+    .map(|(name, production)| DefaultEnvironment {
+        name: name.to_owned(),
+        production,
+    })
+    .collect()
+}
+
+/// The bound workspace's list, or the built-in one when it has not set its own.
+pub(super) async fn current(c: &mut PgConnection) -> Result<Vec<DefaultEnvironment>, ApiError> {
+    let rows = sql::query("SELECT name, production FROM default_environments ORDER BY position")
+        .fetch_all(c)
+        .await?;
+    if rows.is_empty() {
+        return Ok(first_environments());
+    }
+    rows.iter()
+        .map(|r| {
+            Ok(DefaultEnvironment {
+                name: r.try_get("name")?,
+                production: r.try_get("production")?,
+            })
+        })
+        .collect::<sql::Result<Vec<_>>>()
+        .map_err(ApiError::from)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/orgs/current/default-environments",
+    operation_id = "get_default_environments",
+    tag = "environments",
+    summary = "The environments a new project starts with",
+    responses(
+        (status = 200, description = "OK", body = DefaultEnvironments),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn get(
+    State(state): State<AppState>,
+    org: OrgBinding,
+) -> Result<Json<DefaultEnvironments>, ApiError> {
+    let items = state
+        .db()
+        .with_org(org, move |c| Box::pin(current(c)))
+        .await?;
+    Ok(Json(DefaultEnvironments { items }))
+}
+
+/// Replaces the workspace's list. Owners and admins only; with the dev org header there is no
+/// person, and so no role to check, as for every dev-auth write.
+#[utoipa::path(
+    put,
+    path = "/v1/orgs/current/default-environments",
+    operation_id = "set_default_environments",
+    tag = "environments",
+    summary = "Replace the environments a new project starts with",
+    request_body = NewDefaultEnvironments,
+    responses(
+        (status = 200, description = "OK", body = DefaultEnvironments),
+        WriteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn put(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiJson(input): ApiJson<NewDefaultEnvironments>,
+) -> Result<Json<DefaultEnvironments>, ApiError> {
+    if org.user.is_some() && !matches!(org.role, Some(OrgRole::Owner | OrgRole::Admin)) {
+        return Err(ApiError::forbidden());
+    }
+    if input.items.is_empty() {
+        return Err(ApiError::validation(
+            "`items` must hold at least one environment",
+        ));
+    }
+    if input.items.len() > MAX_DEFAULT_ENVIRONMENTS {
+        return Err(ApiError::validation(format!(
+            "`items` must hold at most {MAX_DEFAULT_ENVIRONMENTS} environments"
+        )));
+    }
+    let items: Vec<DefaultEnvironment> = input
+        .items
+        .into_iter()
+        .map(|i| DefaultEnvironment {
+            name: i.name.trim().to_owned(),
+            production: i.production,
+        })
+        .collect();
+    for item in &items {
+        validate_name(&item.name)?;
+    }
+    let names: BTreeSet<&str> = items.iter().map(|i| i.name.as_str()).collect();
+    if names.len() != items.len() {
+        return Err(ApiError::validation(
+            "each environment name must appear once",
+        ));
+    }
+    let stored = items.clone();
+    state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                // The replaced rows are kept in `deleted_rows` by the trigger, as for every
+                // product table.
+                sql::query("DELETE FROM default_environments")
+                    .execute(&mut *c)
+                    .await?;
+                for (position, item) in (0_i32..).zip(stored) {
+                    sql::query(
+                        "INSERT INTO default_environments (org_id, name, production, position) \
+                         VALUES ($1, $2, $3, $4)",
+                    )
+                    .bind(org.org_id)
+                    .bind(item.name)
+                    .bind(item.production)
+                    .bind(position)
+                    .execute(&mut *c)
+                    .await?;
+                }
+                Ok::<_, ApiError>(())
+            })
+        })
+        .await?;
+    Ok(Json(DefaultEnvironments { items }))
+}

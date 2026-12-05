@@ -1,4 +1,7 @@
-//! Projects: create, get, list, patch, delete.
+//! Projects: create, get, list, patch, delete, and the caller's own project roles.
+//!
+//! Each route asks the project access seam first ([`crate::project_access`]): reading needs
+//! `viewer`, changing the project needs `admin`.
 
 use axum::Json;
 use axum::extract::State;
@@ -9,6 +12,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::default_environments;
 use super::extract::{ApiJson, ApiPath, ApiQuery};
 use super::responses::{CreateErrors, DeleteErrors, ListErrors, ReadErrors, WriteErrors};
 use super::{
@@ -19,6 +23,7 @@ use crate::app::AppState;
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
 use crate::problem::ApiError;
+use crate::project_access::ProjectRole;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Project {
@@ -71,6 +76,7 @@ pub async fn create(
 ) -> Result<Response, ApiError> {
     validate_name(&input.name)?;
     validate_description(&input.description)?;
+    let access = state.access(org);
     let project = state
         .db()
         .with_org(org, move |c| {
@@ -82,9 +88,26 @@ pub async fn create(
                 .bind(org.org_id)
                 .bind(input.name)
                 .bind(input.description)
-                .fetch_one(c)
+                .fetch_one(&mut *c)
                 .await?;
-                Ok::<_, ApiError>(from_row(&row)?)
+                let project = from_row(&row)?;
+                // Every project starts with the workspace's environments, in the same
+                // transaction, so it can hold a secret at once. One insert each, in list order:
+                // uuidv7 ids keep that order, which is the order the console shows them in.
+                for env in default_environments::current(c).await? {
+                    sql::query(
+                        "INSERT INTO environments (org_id, project_id, name, production) \
+                         VALUES ($1, $2, $3, $4)",
+                    )
+                    .bind(org.org_id)
+                    .bind(project.id)
+                    .bind(env.name)
+                    .bind(env.production)
+                    .execute(&mut *c)
+                    .await?;
+                }
+                access.created(c, project.id).await?;
+                Ok::<_, ApiError>(project)
             })
         })
         .await?;
@@ -109,10 +132,12 @@ pub async fn get_one(
     org: OrgBinding,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> Result<Json<Project>, ApiError> {
+    let access = state.access(org);
     let row = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Viewer).await?;
                 let row = sql::query(concat!(
                     "SELECT ",
                     common_cols!(),
@@ -147,17 +172,22 @@ pub async fn list(
     ApiQuery(params): ApiQuery<PageParams>,
 ) -> Result<Json<Paged<Project>>, ApiError> {
     let page: Page = params.resolve()?;
+    let access = state.access(org);
     let rows = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                // `None` is every project of the workspace; an empty list is none of them.
+                let visible = access.scope(c).await?.visible();
                 let rows = sql::query(concat!(
                     "SELECT ",
                     common_cols!(),
-                    " FROM projects WHERE ($1::uuid IS NULL OR id > $1) ORDER BY id LIMIT $2"
+                    " FROM projects WHERE ($1::uuid IS NULL OR id > $1) \
+                     AND ($3::uuid[] IS NULL OR id = ANY($3)) ORDER BY id LIMIT $2"
                 ))
                 .bind(page.after)
                 .bind(page.fetch())
+                .bind(visible)
                 .fetch_all(c)
                 .await?;
                 all(&rows, from_row)
@@ -188,10 +218,12 @@ pub async fn patch(
     ApiJson(input): ApiJson<Patch>,
 ) -> Result<Json<Project>, ApiError> {
     input.validate()?;
+    let access = state.access(org);
     let row = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Admin).await?;
                 let row = sql::query(concat!(
                     "UPDATE projects SET name = COALESCE($2, name), \
                      description = COALESCE($3, description), updated_at = now() \
@@ -210,7 +242,8 @@ pub async fn patch(
     Ok(Json(row))
 }
 
-/// Deleting a project with environments (or secrets) is `409`: parents are RESTRICT-deleted.
+/// The project's empty environments go with it. One that still holds a secret makes it a `409`
+/// (parents are RESTRICT-deleted), and the transaction keeps everything as it was.
 #[utoipa::path(
     delete,
     path = "/v1/projects/{project_id}",
@@ -229,10 +262,16 @@ pub async fn delete(
     org: OrgBinding,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    let access = state.access(org);
     let status = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Admin).await?;
+                sql::query("DELETE FROM environments WHERE project_id = $1")
+                    .bind(project_id)
+                    .execute(&mut *c)
+                    .await?;
                 let n = sql::query("DELETE FROM projects WHERE id = $1")
                     .bind(project_id)
                     .execute(c)
@@ -243,4 +282,53 @@ pub async fn delete(
         })
         .await?;
     Ok(status)
+}
+
+/// One role on one project.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProjectRoleOn {
+    pub project_id: Uuid,
+    pub role: ProjectRole,
+}
+
+/// The caller's own reach: `everywhere` is the role they hold on every project of the workspace
+/// (null when they hold none), `projects` their roles on single projects. The higher of the two
+/// counts. The open build answers `admin` everywhere for every member.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProjectRoles {
+    #[schema(required = true)]
+    pub everywhere: Option<ProjectRole>,
+    pub projects: Vec<ProjectRoleOn>,
+}
+
+/// So the console shows only what the caller may do.
+#[utoipa::path(
+    get,
+    path = "/v1/orgs/current/project-roles",
+    operation_id = "get_project_roles",
+    tag = "projects",
+    summary = "The caller's project roles",
+    responses(
+        (status = 200, description = "OK", body = ProjectRoles),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn roles(
+    State(state): State<AppState>,
+    org: OrgBinding,
+) -> Result<Json<ProjectRoles>, ApiError> {
+    let access = state.access(org);
+    let scope = state
+        .db()
+        .with_org(org, move |c| Box::pin(async move { access.scope(c).await }))
+        .await?;
+    Ok(Json(ProjectRoles {
+        everywhere: scope.everywhere,
+        projects: scope
+            .projects
+            .into_iter()
+            .map(|(project_id, role)| ProjectRoleOn { project_id, role })
+            .collect(),
+    }))
 }

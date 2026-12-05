@@ -66,6 +66,11 @@ impl Reply {
 
 impl World {
     pub async fn start() -> Self {
+        Self::start_with(|state| state).await
+    }
+
+    /// As [`Self::start`], with the app state changed by `configure` before the app is built.
+    pub async fn start_with(configure: impl FnOnce(AppState) -> AppState) -> Self {
         let pg = super::Pg::migrated().await;
         // A deterministic throwaway P-256 key (test only).
         let signing = p256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
@@ -98,7 +103,7 @@ impl World {
         )
         .with_human_auth(human);
         Self {
-            app: app::build(state),
+            app: app::build(configure(state)),
             pg,
             signing,
             _issuer: issuer,

@@ -550,9 +550,16 @@ async fn mcp_each_read_tool_returns_the_persons_metadata_and_conforms_to_its_sch
     let project = &out["items"][0];
     assert_eq!(project["id"], a.project.to_string());
     assert_eq!(project["name"], "proj-a");
+    // The three a project starts with, then the one this person made.
+    let environments = project["environments"].as_array().unwrap();
+    let names: Vec<&str> = environments
+        .iter()
+        .filter_map(|e| e["name"].as_str())
+        .collect();
+    assert_eq!(names, ["development", "staging", "production", "prod"]);
     assert_eq!(
-        project["environments"],
-        json!([{"id": a.env.to_string(), "name": "prod"}])
+        environments[3],
+        json!({"id": a.env.to_string(), "name": "prod"})
     );
 
     let args = json!({"project_id": a.project, "environment_id": a.env});
