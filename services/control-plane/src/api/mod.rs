@@ -17,6 +17,7 @@ mod bindings;
 pub(crate) mod default_environments;
 pub(crate) mod environments;
 pub(crate) mod extract;
+mod gateway_bindings;
 mod internal;
 mod mcp;
 mod members;
@@ -71,6 +72,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(agent_control::revoke))
         .routes(routes!(agent_control::pause, agent_control::set_pause))
         .routes(routes!(agent_control::block, agent_control::unblock))
+        .routes(routes!(gateway_bindings::list, gateway_bindings::create))
+        .routes(routes!(gateway_bindings::replace, gateway_bindings::delete))
+        .routes(routes!(gateway_bindings::document))
+        .routes(routes!(gateway_bindings::pin))
         .routes(routes!(projects::roles))
         .routes(routes!(projects::create, projects::list))
         .routes(routes!(

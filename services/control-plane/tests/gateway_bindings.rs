@@ -1,0 +1,478 @@
+//! The org's gateway bindings: the console's routes and the shared gateway's read and pin.
+
+mod common;
+
+use axum::http::StatusCode;
+use common::people::{Call, ORG, World};
+use ls_control_plane::auth::ServiceToken;
+use ls_control_plane::db::sql;
+use secrecy::SecretString;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+// A test-only token value.
+const TOKEN: &str = "test-only-gateway-service-token-0123456789";
+const BINDINGS: &str = "/v1/gateway-bindings";
+const DOCUMENT: &str = "/internal/v1/gateway/org-bindings";
+const PIN: &str = "/internal/v1/gateway/org-bindings/pin";
+const MISSING: &str = "00000000-0000-4000-8000-000000000000";
+
+async fn world() -> World {
+    World::start_with(|s| s.with_service_token(ServiceToken::new(SecretString::from(TOKEN)))).await
+}
+
+struct Org {
+    id: Uuid,
+    s1: Uuid,
+    s2: Uuid,
+}
+
+/// An org nobody belongs to (used with the dev header) with a project, an environment and two
+/// secrets.
+async fn org_with_secrets(w: &World, name: &str) -> Org {
+    let r = w
+        .anonymous()
+        .post("/v1/orgs", json!({ "name": name }))
+        .await;
+    let id: Uuid = r.expect(StatusCode::CREATED).body["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    secrets_in(w, id).await
+}
+
+async fn secrets_in(w: &World, id: Uuid) -> Org {
+    let mut c = w.pg.admin().await;
+    let project: Uuid =
+        sql::query_scalar("INSERT INTO projects (org_id, name) VALUES ($1, 'p') RETURNING id")
+            .bind(id)
+            .fetch_one(&mut c)
+            .await
+            .unwrap();
+    let env: Uuid = sql::query_scalar(
+        "INSERT INTO environments (org_id, project_id, name) VALUES ($1, $2, 'e') RETURNING id",
+    )
+    .bind(id)
+    .bind(project)
+    .fetch_one(&mut c)
+    .await
+    .unwrap();
+    let mut made = Vec::new();
+    for name in ["one", "two"] {
+        let secret: Uuid = sql::query_scalar(
+            "INSERT INTO secrets (org_id, project_id, environment_id, name) \
+             VALUES ($1, $2, $3, $4) RETURNING id",
+        )
+        .bind(id)
+        .bind(project)
+        .bind(env)
+        .bind(name)
+        .fetch_one(&mut c)
+        .await
+        .unwrap();
+        made.push(secret);
+    }
+    Org {
+        id,
+        s1: made[0],
+        s2: made[1],
+    }
+}
+
+async fn agent(w: &World, org: Uuid, name: &str) -> Uuid {
+    let mut c = w.pg.admin().await;
+    sql::query_scalar(
+        "INSERT INTO agents (org_id, name, enrollment_hash) VALUES ($1, $2, '$argon2id$stub') \
+         RETURNING id",
+    )
+    .bind(org)
+    .bind(name)
+    .fetch_one(&mut c)
+    .await
+    .unwrap()
+}
+
+fn relay_spec(secret: impl std::fmt::Display) -> Value {
+    json!({
+        "secret_id": secret.to_string(), "origin": "https://api.stripe.com",
+        "header": "Authorization", "template": "Bearer {secret}",
+    })
+}
+
+fn relay(secret: impl std::fmt::Display) -> Value {
+    json!({ "kind": "http", "name": "stripe", "spec": relay_spec(secret) })
+}
+
+/// The gateway's call: the service token and the org it names.
+fn gateway(w: &World, org: Uuid) -> Call<'_> {
+    w.anonymous()
+        .header("authorization", &format!("Bearer {TOKEN}"))
+        .header(ORG, &org.to_string())
+}
+
+async fn listed(w: &World, org: Uuid) -> Vec<Value> {
+    let r = w.anonymous().dev(org).get(BINDINGS).await;
+    r.expect(StatusCode::OK).body["items"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// The org's ledger as `(kind, actor, target, attrs)` without the type tags of the attributes.
+async fn events(w: &World, org: Uuid) -> Vec<(String, String, Option<String>, Value)> {
+    let ledger = w.ledger(org).await.into_iter();
+    ledger
+        .map(|(kind, actor, target, attrs)| {
+            let stored: serde_json::Map<String, Value> = serde_json::from_str(&attrs).unwrap();
+            let plain = stored.into_iter().map(|(name, tagged)| {
+                let value = tagged.as_object().and_then(|o| o.values().next().cloned());
+                (name, value.unwrap())
+            });
+            (kind, actor, target, Value::Object(plain.collect()))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_binding_is_created_listed_replaced_and_deleted_with_a_ledger_event_each_time() {
+    let w = world().await;
+    let x = org_with_secrets(&w, "crud-x").await;
+    let call = || w.anonymous().dev(x.id);
+    let made = call().post(BINDINGS, relay(x.s1)).await;
+    let made = made.expect(StatusCode::CREATED).body;
+    assert_eq!(made["kind"], "http");
+    assert_eq!(made["name"], "stripe");
+    assert_eq!(made["spec"], relay_spec(x.s1));
+    assert_eq!(made["source"], "manual");
+    assert_eq!(made["pinned_by"], Value::Null);
+    let id = made["id"].as_str().unwrap();
+
+    let list = listed(&w, x.id).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["id"], id);
+
+    let mut spec = relay_spec(x.s2);
+    spec["template"] = json!("token {secret}");
+    let path = format!("{BINDINGS}/{id}");
+    let put = call()
+        .put(&path, json!({ "name": "stripe-live", "spec": spec }))
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(put.body["kind"], "http");
+    assert_eq!(put.body["name"], "stripe-live");
+    assert_eq!(put.body["spec"], spec);
+
+    call().delete(&path).await.expect(StatusCode::NO_CONTENT);
+    call().delete(&path).await.expect(StatusCode::NOT_FOUND);
+    assert!(listed(&w, x.id).await.is_empty());
+    // Nothing is deleted for real.
+    assert_eq!(
+        w.count("deleted_rows", x.id, "table_name = 'gateway_binding_defs'")
+            .await,
+        1
+    );
+
+    let recorded = events(&w, x.id).await;
+    let entry = |kind: &str, secret: Uuid| {
+        (
+            kind.to_owned(),
+            "service:dev_auth".to_owned(),
+            Some(format!("org:{}", x.id)),
+            json!({ "binding_id": id, "binding_kind": "http", "secret_id": secret }),
+        )
+    };
+    assert_eq!(
+        recorded,
+        [
+            entry("binding.created", x.s1),
+            entry("binding.updated", x.s2),
+            entry("binding.deleted", x.s2),
+        ]
+    );
+    // No event carries the origin, header or template.
+    let text = format!("{:?}", w.ledger(x.id).await);
+    for word in ["stripe.com", "Bearer", "Authorization"] {
+        assert!(!text.contains(word), "{word}");
+    }
+}
+
+#[tokio::test]
+async fn another_orgs_secret_a_second_binding_a_taken_name_and_bad_specs_are_refused() {
+    let w = world().await;
+    let x = org_with_secrets(&w, "refuse-x").await;
+    let y = org_with_secrets(&w, "refuse-y").await;
+    let post = async |body: Value| w.anonymous().dev(x.id).post(BINDINGS, body).await;
+
+    let theirs = post(relay(y.s1)).await.expect(StatusCode::BAD_REQUEST);
+    assert_eq!(
+        theirs.body["detail"],
+        "`spec.secret_id` is not a secret of this org"
+    );
+    post(relay(MISSING)).await.expect(StatusCode::BAD_REQUEST);
+    post(relay(x.s1)).await.expect(StatusCode::CREATED);
+    // The same secret in the same kind, then the same name.
+    let mut other = relay(x.s1);
+    other["name"] = json!("other");
+    post(other).await.expect(StatusCode::CONFLICT);
+    post(relay(x.s2)).await.expect(StatusCode::CONFLICT);
+
+    let bad_spec = |field: &str, value: Value| {
+        let mut spec = relay_spec(x.s2);
+        spec[field] = value;
+        json!({ "kind": "http", "name": "bad", "spec": spec })
+    };
+    for body in [
+        bad_spec("origin", json!("http://api.stripe.com")),
+        bad_spec("origin", json!("https://api.stripe.com/v1")),
+        bad_spec("template", json!("Bearer")),
+        bad_spec("template", json!("{secret}{secret}")),
+        bad_spec("header", json!("X Bad")),
+        bad_spec("allow_private_hosts", json!(true)),
+        json!({ "kind": "ftp", "name": "bad", "spec": relay_spec(x.s2) }),
+        json!({ "kind": "http", "name": "Bad Name", "spec": relay_spec(x.s2) }),
+        json!({ "kind": "http", "name": "bad", "spec": relay_spec(x.s2), "extra": 1 }),
+        json!({ "kind": "git", "name": "gh", "spec": {
+            "secret_id": x.s2, "host": "github.com", "repo_prefix": "acme",
+            "services": ["fetch"], "plain_http": true,
+        }}),
+    ] {
+        let r = post(body.clone()).await;
+        let r = r.expect(StatusCode::BAD_REQUEST);
+        assert_eq!(r.body["type"], "urn:locksmith:problem:validation", "{body}");
+    }
+    // The same secret may be bound once per kind.
+    let git = json!({ "kind": "git", "name": "gh", "spec": {
+        "secret_id": x.s1, "host": "github.com", "repo_prefix": "acme/app",
+        "services": ["fetch", "push"],
+    }});
+    post(git).await.expect(StatusCode::CREATED);
+    let kinds: Vec<String> = events(&w, x.id).await.into_iter().map(|e| e.0).collect();
+    assert_eq!(kinds, ["binding.created", "binding.created"]);
+}
+
+#[tokio::test]
+async fn another_orgs_binding_is_never_shown_or_changed() {
+    let w = world().await;
+    let x = org_with_secrets(&w, "iso-x").await;
+    let y = org_with_secrets(&w, "iso-y").await;
+    let theirs = w.anonymous().dev(y.id).post(BINDINGS, relay(y.s1)).await;
+    let theirs = theirs.expect(StatusCode::CREATED).body["id"].clone();
+    let path = format!("{BINDINGS}/{}", theirs.as_str().unwrap());
+    assert!(listed(&w, x.id).await.is_empty());
+    let mine = json!({ "name": "mine", "spec": relay_spec(x.s1) });
+    let put = w.anonymous().dev(x.id).put(&path, mine).await;
+    put.expect(StatusCode::NOT_FOUND);
+    let gone = w.anonymous().dev(x.id).delete(&path).await;
+    gone.expect(StatusCode::NOT_FOUND);
+    assert_eq!(listed(&w, y.id).await.len(), 1);
+    w.anonymous()
+        .get(BINDINGS)
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn only_an_owner_or_admin_changes_a_binding_and_any_member_reads_them() {
+    let w = world().await;
+    let bob = w.person("bob").await;
+    let carol = w.person("carol").await;
+    w.plant(bob.org, carol.id, "member").await;
+    let x = secrets_in(&w, bob.org).await;
+    let made = w.as_("bob").post(BINDINGS, relay(x.s1)).await;
+    let made = made.expect(StatusCode::CREATED).body["id"].clone();
+    let path = format!("{BINDINGS}/{}", made.as_str().unwrap());
+    let carol_ = || w.as_("carol").org(bob.org);
+
+    let read = carol_().get(BINDINGS).await.expect(StatusCode::OK);
+    assert_eq!(read.body["items"].as_array().unwrap().len(), 1);
+    let mut second = relay(x.s2);
+    second["name"] = json!("second");
+    let update = json!({ "name": "renamed", "spec": relay_spec(x.s1) });
+    for r in [
+        carol_().post(BINDINGS, second.clone()).await,
+        carol_().put(&path, update.clone()).await,
+        carol_().delete(&path).await,
+    ] {
+        let r = r.expect(StatusCode::FORBIDDEN);
+        assert_eq!(r.body["type"], "urn:locksmith:problem:forbidden");
+    }
+    w.plant(bob.org, carol.id, "admin").await;
+    carol_()
+        .post(BINDINGS, second)
+        .await
+        .expect(StatusCode::CREATED);
+    carol_().put(&path, update).await.expect(StatusCode::OK);
+    carol_().delete(&path).await.expect(StatusCode::NO_CONTENT);
+    // The signed-in person is the actor.
+    let recorded = events(&w, bob.org).await;
+    let changes: Vec<(&str, &str)> = recorded
+        .iter()
+        .filter(|e| e.0.starts_with("binding."))
+        .map(|e| (e.0.as_str(), e.1.as_str()))
+        .collect();
+    let (bob_, carol_id) = (format!("user:{}", bob.id), format!("user:{}", carol.id));
+    assert_eq!(
+        changes,
+        [
+            ("binding.created", bob_.as_str()),
+            ("binding.created", carol_id.as_str()),
+            ("binding.updated", carol_id.as_str()),
+            ("binding.deleted", carol_id.as_str()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_gateway_reads_the_named_orgs_bindings_as_its_document_and_nothing_else() {
+    let w = world().await;
+    let x = org_with_secrets(&w, "doc-x").await;
+    let y = org_with_secrets(&w, "doc-y").await;
+    let post = async |org: Uuid, body: Value| {
+        let r = w.anonymous().dev(org).post(BINDINGS, body).await;
+        r.expect(StatusCode::CREATED);
+    };
+    post(x.id, relay(x.s1)).await;
+    let mcp = json!({
+        "url": "https://mcp.linear.app/mcp", "secret_id": x.s2, "header": "Authorization",
+        "template": "Bearer {secret}", "tools": { "list_issues": "allow" },
+    });
+    post(
+        x.id,
+        json!({ "kind": "mcp", "name": "linear", "spec": mcp }),
+    )
+    .await;
+    let aws = json!({
+        "secret_id": x.s1, "role_arn": "arn:aws:iam::123456789012:role/deploy",
+        "region": "us-east-1",
+    });
+    post(
+        x.id,
+        json!({ "kind": "aws", "name": "deploy", "spec": aws }),
+    )
+    .await;
+    post(y.id, relay(y.s1)).await;
+
+    let r = gateway(&w, x.id).get(DOCUMENT).await.expect(StatusCode::OK);
+    let mut upstream = mcp.clone();
+    upstream["name"] = json!("linear");
+    assert_eq!(
+        r.body,
+        json!({
+            "org_id": x.id, "binding": [relay_spec(x.s1)], "git_binding": [],
+            "aws_binding": [aws], "mcp_upstream": [upstream],
+        })
+    );
+    assert!(!r.body.to_string().contains(&y.s1.to_string()));
+}
+
+#[tokio::test]
+async fn a_missing_or_wrong_token_a_bad_org_header_and_the_dev_header_are_all_401() {
+    let w = world().await;
+    let x = org_with_secrets(&w, "doc-auth").await;
+    let org = x.id.to_string();
+    for call in [
+        w.anonymous().header(ORG, &org),
+        w.anonymous()
+            .header("authorization", "Bearer wrong")
+            .header(ORG, &org),
+        w.anonymous()
+            .header("authorization", &format!("Bearer {TOKEN}")),
+        w.anonymous()
+            .header("authorization", &format!("Bearer {TOKEN}"))
+            .header(ORG, "not-a-uuid"),
+        w.anonymous().dev(x.id),
+    ] {
+        call.get(DOCUMENT).await.expect(StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test]
+async fn a_secret_with_no_binding_is_pinned_once_never_widened_and_the_first_pin_is_recorded() {
+    let w = world().await;
+    let x = org_with_secrets(&w, "pin-x").await;
+    let agent_id = agent(&w, x.id, "pin-agent").await;
+    let relayed = json!({
+        "secret_id": x.s1, "origin": "https://api.example.com",
+        "header": "Authorization", "template": "Bearer {secret}",
+    });
+    let mut first = relayed.clone();
+    first["agent_id"] = json!(agent_id);
+    let got = gateway(&w, x.id).post(PIN, first.clone()).await;
+    assert_eq!(got.expect(StatusCode::OK).body, relayed);
+    // A second first use elsewhere gets the stored pin back, unchanged.
+    let mut elsewhere = first.clone();
+    elsewhere["origin"] = json!("https://evil.example");
+    let again = gateway(&w, x.id).post(PIN, elsewhere).await;
+    assert_eq!(again.expect(StatusCode::OK).body, relayed);
+
+    let list = listed(&w, x.id).await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["kind"], "http");
+    assert_eq!(list[0]["source"], "first_use");
+    assert_eq!(list[0]["pinned_by"], agent_id.to_string());
+    assert_eq!(
+        list[0]["name"],
+        format!("api-example-com-{}", &x.s1.to_string()[..6])
+    );
+    assert_eq!(
+        events(&w, x.id).await,
+        [(
+            "binding.pinned".to_owned(),
+            format!("agent:{agent_id}"),
+            Some(format!("org:{}", x.id)),
+            json!({
+                "binding_id": list[0]["id"], "binding_kind": "http", "secret_id": x.s1,
+                "host": "api.example.com",
+            }),
+        )]
+    );
+    // An edit on the Bindings page makes it the person's.
+    let path = format!("{BINDINGS}/{}", list[0]["id"].as_str().unwrap());
+    let edit = json!({ "name": "api", "spec": relayed });
+    let edited = w.anonymous().dev(x.id).put(&path, edit).await;
+    let edited = edited.expect(StatusCode::OK).body;
+    assert_eq!(edited["source"], "manual");
+    assert_eq!(edited["pinned_by"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_pin_is_refused_for_another_kind_another_orgs_agent_or_secret_and_a_bad_origin() {
+    let w = world().await;
+    let x = org_with_secrets(&w, "pin-refuse-x").await;
+    let y = org_with_secrets(&w, "pin-refuse-y").await;
+    let mine = agent(&w, x.id, "pin-refuse-agent").await;
+    let theirs = agent(&w, y.id, "pin-refuse-theirs").await;
+    let git = json!({ "kind": "git", "name": "gh", "spec": {
+        "secret_id": x.s2, "host": "github.com", "repo_prefix": "acme", "services": ["fetch"],
+    }});
+    let made = w.anonymous().dev(x.id).post(BINDINGS, git).await;
+    made.expect(StatusCode::CREATED);
+    let body = |change: &dyn Fn(&mut Value)| {
+        let mut b = json!({
+            "agent_id": mine, "secret_id": x.s1, "origin": "https://api.github.com",
+            "header": "Authorization", "template": "Bearer {secret}",
+        });
+        change(&mut b);
+        b
+    };
+    let pin = async |b: Value| gateway(&w, x.id).post(PIN, b).await.status;
+    // Bound for git: no relay binding is added next to it.
+    let bound = body(&|b| b["secret_id"] = json!(x.s2));
+    assert_eq!(pin(bound).await, StatusCode::CONFLICT);
+    for bad in [
+        body(&|b| b["agent_id"] = json!(theirs)),
+        body(&|b| b["secret_id"] = json!(y.s1)),
+        body(&|b| b["origin"] = json!("http://api.example.com")),
+        body(&|b| b["agent_id"] = json!("not-a-uuid")),
+        body(&|b| b["extra"] = json!(1)),
+    ] {
+        assert_eq!(pin(bad.clone()).await, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let no_token = w.anonymous().header(ORG, &x.id.to_string());
+    let r = no_token.post(PIN, body(&|_| {})).await;
+    r.expect(StatusCode::UNAUTHORIZED);
+    let kinds: Vec<String> = events(&w, x.id).await.into_iter().map(|e| e.0).collect();
+    assert_eq!(kinds, ["binding.created"]);
+    assert_eq!(listed(&w, x.id).await.len(), 1);
+}

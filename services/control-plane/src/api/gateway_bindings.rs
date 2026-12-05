@@ -1,0 +1,639 @@
+//! The org's gateway bindings (GW-1): which secret may go to which upstream. The shared cloud
+//! gateway reads them through `GET /internal/v1/gateway/org-bindings` within 10 seconds of a
+//! change.
+//!
+//! Writes run in the request's tenant transaction and append their ledger event before it
+//! commits. Only an owner or admin may change a binding, since it decides where a secret may be
+//! sent; any member may read them (no binding holds a secret value).
+//!
+//! `/internal/v1/gateway/org-bindings` has its own path: `PUT /internal/v1/gateway/bindings` is
+//! a fixed-org gateway's inventory (`bindings.rs`).
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use ls_audit::{Code, Text, kind};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use sqlx_postgres::PgConnection;
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::extract::{ApiJson, ApiPath};
+use super::responses::{
+    CreateErrors, DeleteErrors, InternalReadErrors, InternalWriteErrors, ReadErrors, WriteErrors,
+};
+use super::utc;
+use crate::app::AppState;
+use crate::audit;
+use crate::auth::{OrgBinding, OrgRole, ServiceOrgBinding};
+use crate::db::sql::{self, PgRow, Row};
+use crate::gateway_binding_spec::{self as spec, BindingKind, HttpSpec};
+use crate::problem::{ApiError, Kind};
+
+/// Most bindings an org may have: the gateway reads them all on every refresh (at most 256 KB).
+const MAX_BINDINGS: i64 = 200;
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BindingSource {
+    /// Made or edited on the Bindings page.
+    Manual,
+    /// A known service's secret.
+    Catalog,
+    /// Pinned by the gateway to the first origin an agent relayed the secret to (GW-2).
+    FirstUse,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GatewayBinding {
+    pub id: Uuid,
+    pub kind: BindingKind,
+    pub name: String,
+    /// The kind's fields. A template holds the `{secret}` placeholder, never a secret.
+    #[schema(value_type = std::collections::HashMap<String, Value>)]
+    pub spec: Value,
+    pub source: BindingSource,
+    /// The agent whose relay set a `first_use` pin.
+    #[schema(required = true)]
+    pub pinned_by: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GatewayBindingList {
+    pub items: Vec<GatewayBinding>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewGatewayBinding {
+    pub kind: BindingKind,
+    /// Unique in the org; for `mcp` it is also the upstream's path segment.
+    #[schema(pattern = "^[a-z0-9][a-z0-9-]{0,31}$")]
+    pub name: String,
+    #[schema(value_type = std::collections::HashMap<String, Value>)]
+    pub spec: Map<String, Value>,
+}
+
+/// A replacement: the kind is fixed when the binding is made.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GatewayBindingUpdate {
+    #[schema(pattern = "^[a-z0-9][a-z0-9-]{0,31}$")]
+    pub name: String,
+    #[schema(value_type = std::collections::HashMap<String, Value>)]
+    pub spec: Map<String, Value>,
+}
+
+/// The columns of a binding; `spec` as text (this crate reads `jsonb` through its text form).
+macro_rules! columns {
+    () => {
+        "id, kind, name, spec::text AS spec, source, pinned_by, created_at, updated_at"
+    };
+}
+
+/// A stored `jsonb` column read as text.
+fn json_column<T: serde::de::DeserializeOwned>(r: &PgRow, column: &str) -> Result<T, ApiError> {
+    let text: String = r.try_get(column)?;
+    serde_json::from_str(&text).map_err(|_| ApiError::bare(Kind::Internal))
+}
+
+/// A value as the text of a `jsonb` parameter.
+fn json_param<T: Serialize>(value: &T) -> Result<String, ApiError> {
+    serde_json::to_string(value).map_err(|_| ApiError::bare(Kind::Internal))
+}
+
+fn stored_kind(r: &PgRow) -> Result<BindingKind, ApiError> {
+    let kind: String = r.try_get("kind")?;
+    BindingKind::parse(&kind).ok_or_else(|| ApiError::bare(Kind::Internal))
+}
+
+fn from_row(r: &PgRow) -> Result<GatewayBinding, ApiError> {
+    let source: String = r.try_get("source")?;
+    Ok(GatewayBinding {
+        id: r.try_get("id")?,
+        kind: stored_kind(r)?,
+        name: r.try_get("name")?,
+        spec: json_column(r, "spec")?,
+        source: match source.as_str() {
+            "catalog" => BindingSource::Catalog,
+            "first_use" => BindingSource::FirstUse,
+            _ => BindingSource::Manual,
+        },
+        pinned_by: r.try_get("pinned_by")?,
+        created_at: utc(r, "created_at")?,
+        updated_at: utc(r, "updated_at")?,
+    })
+}
+
+/// Owner or admin, as for every write that changes who can reach what. With the dev org header
+/// there is no person, and so no role to check.
+fn writer(org: &OrgBinding) -> Result<(), ApiError> {
+    if org.user.is_some() && !matches!(org.role, Some(OrgRole::Owner | OrgRole::Admin)) {
+        return Err(ApiError::forbidden());
+    }
+    Ok(())
+}
+
+/// The secret must be one of the org's (row-level security scopes the read). `field` is how the
+/// request names it.
+async fn require_secret(
+    c: &mut PgConnection,
+    secret_id: Uuid,
+    field: &str,
+) -> Result<(), ApiError> {
+    let found: Option<i32> = sql::query_scalar("SELECT 1 FROM secrets WHERE id = $1")
+        .bind(secret_id)
+        .fetch_optional(c)
+        .await?;
+    found
+        .map(|_| ())
+        .ok_or_else(|| ApiError::validation(format!("`{field}` is not a secret of this org")))
+}
+
+fn kind_text(kind: BindingKind) -> Result<Text, ApiError> {
+    Text::parse(kind.as_str()).map_err(|_| ApiError::bare(Kind::Internal))
+}
+
+async fn record(
+    c: &mut PgConnection,
+    event: Code,
+    org: OrgBinding,
+    binding_id: Uuid,
+    kind: BindingKind,
+    secret_id: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let event = audit::binding_changed(
+        event,
+        org.actor(),
+        org.org_id,
+        binding_id,
+        kind_text(kind)?,
+        secret_id,
+    );
+    audit::append(c, org.org_id, &event).await?;
+    Ok(())
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/gateway-bindings",
+    operation_id = "list_gateway_bindings",
+    tag = "gateway",
+    summary = "List the org's gateway bindings",
+    responses(
+        (status = 200, description = "By name", body = GatewayBindingList),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn list(
+    State(state): State<AppState>,
+    org: OrgBinding,
+) -> Result<Json<GatewayBindingList>, ApiError> {
+    let items = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let rows = sql::query(concat!(
+                    "SELECT ",
+                    columns!(),
+                    " FROM gateway_binding_defs ORDER BY name LIMIT $1"
+                ))
+                .bind(MAX_BINDINGS)
+                .fetch_all(c)
+                .await?;
+                rows.iter().map(from_row).collect::<Result<Vec<_>, _>>()
+            })
+        })
+        .await?;
+    Ok(Json(GatewayBindingList { items }))
+}
+
+/// A name or a secret already bound in that kind is a `409`.
+#[utoipa::path(
+    post,
+    path = "/v1/gateway-bindings",
+    operation_id = "create_gateway_binding",
+    tag = "gateway",
+    summary = "Create a gateway binding",
+    request_body = NewGatewayBinding,
+    responses(
+        (status = 201, description = "Created", body = GatewayBinding),
+        CreateErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn create(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiJson(input): ApiJson<NewGatewayBinding>,
+) -> Result<Response, ApiError> {
+    spec::name(&input.name)?;
+    let checked = spec::parse(input.kind, input.spec)?;
+    writer(&org)?;
+    let binding = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                require_secret(c, checked.secret_id, "spec.secret_id").await?;
+                let count: i64 = sql::query_scalar("SELECT count(*) FROM gateway_binding_defs")
+                    .fetch_one(&mut *c)
+                    .await?;
+                if count >= MAX_BINDINGS {
+                    return Err(ApiError::conflict(format!(
+                        "an org has at most {MAX_BINDINGS} bindings"
+                    )));
+                }
+                let row = sql::query(concat!(
+                    "INSERT INTO gateway_binding_defs (org_id, kind, name, spec, created_by) \
+                     VALUES ($1, $2, $3, $4::jsonb, $5) RETURNING ",
+                    columns!()
+                ))
+                .bind(org.org_id)
+                .bind(input.kind.as_str())
+                .bind(input.name)
+                .bind(json_param(&checked.json)?)
+                .bind(org.user)
+                .fetch_one(&mut *c)
+                .await?;
+                let binding = from_row(&row)?;
+                let secret = Some(checked.secret_id);
+                record(
+                    c,
+                    kind::BINDING_CREATED,
+                    org,
+                    binding.id,
+                    input.kind,
+                    secret,
+                )
+                .await?;
+                Ok(binding)
+            })
+        })
+        .await?;
+    Ok((StatusCode::CREATED, Json(binding)).into_response())
+}
+
+/// Replaces the name and spec; the kind stays. A person's edit makes any binding theirs, a
+/// catalog or first-use one included.
+#[utoipa::path(
+    put,
+    path = "/v1/gateway-bindings/{binding_id}",
+    operation_id = "replace_gateway_binding",
+    tag = "gateway",
+    summary = "Replace a gateway binding",
+    params(("binding_id" = Uuid, Path, description = "Binding id")),
+    request_body = GatewayBindingUpdate,
+    responses(
+        (status = 200, description = "OK", body = GatewayBinding),
+        WriteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn replace(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(binding_id): ApiPath<Uuid>,
+    ApiJson(input): ApiJson<GatewayBindingUpdate>,
+) -> Result<Json<GatewayBinding>, ApiError> {
+    spec::name(&input.name)?;
+    writer(&org)?;
+    let binding = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let current =
+                    sql::query("SELECT kind FROM gateway_binding_defs WHERE id = $1 FOR UPDATE")
+                        .bind(binding_id)
+                        .fetch_optional(&mut *c)
+                        .await?
+                        .ok_or_else(ApiError::not_found)?;
+                let kind = stored_kind(&current)?;
+                let checked = spec::parse(kind, input.spec)?;
+                require_secret(c, checked.secret_id, "spec.secret_id").await?;
+                let row = sql::query(concat!(
+                    "UPDATE gateway_binding_defs SET name = $2, spec = $3::jsonb, \
+                     source = 'manual', pinned_by = NULL, updated_at = now() \
+                     WHERE id = $1 RETURNING ",
+                    columns!()
+                ))
+                .bind(binding_id)
+                .bind(input.name)
+                .bind(json_param(&checked.json)?)
+                .fetch_one(&mut *c)
+                .await?;
+                let secret = Some(checked.secret_id);
+                record(c, kind::BINDING_UPDATED, org, binding_id, kind, secret).await?;
+                from_row(&row)
+            })
+        })
+        .await?;
+    Ok(Json(binding))
+}
+
+/// The row is kept in `deleted_rows` until the purge.
+#[utoipa::path(
+    delete,
+    path = "/v1/gateway-bindings/{binding_id}",
+    operation_id = "delete_gateway_binding",
+    tag = "gateway",
+    summary = "Delete a gateway binding",
+    params(("binding_id" = Uuid, Path, description = "Binding id")),
+    responses(
+        (status = 204, description = "Deleted"),
+        DeleteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn delete(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(binding_id): ApiPath<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    writer(&org)?;
+    state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let row = sql::query(
+                    "DELETE FROM gateway_binding_defs WHERE id = $1 \
+                     RETURNING kind, spec ->> 'secret_id' AS secret_id",
+                )
+                .bind(binding_id)
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+                let kind = stored_kind(&row)?;
+                let secret = row
+                    .try_get::<Option<String>, _>("secret_id")?
+                    .and_then(|s| spec::uuid_text(&s));
+                record(c, kind::BINDING_DELETED, org, binding_id, kind, secret).await?;
+                Ok::<_, ApiError>(StatusCode::NO_CONTENT)
+            })
+        })
+        .await
+}
+
+/// What the shared gateway reads: its bindings document, as JSON. Each row's spec was validated
+/// when written; an `mcp` row's name is the upstream's name.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrgBindingsDocument {
+    pub org_id: Uuid,
+    #[schema(value_type = Vec<std::collections::HashMap<String, Value>>)]
+    pub binding: Vec<Value>,
+    #[schema(value_type = Vec<std::collections::HashMap<String, Value>>)]
+    pub git_binding: Vec<Value>,
+    #[schema(value_type = Vec<std::collections::HashMap<String, Value>>)]
+    pub aws_binding: Vec<Value>,
+    #[schema(value_type = Vec<std::collections::HashMap<String, Value>>)]
+    pub mcp_upstream: Vec<Value>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/internal/v1/gateway/org-bindings",
+    operation_id = "get_org_bindings_document",
+    tag = "internal",
+    summary = "The org's bindings as the gateway's document (gateway only)",
+    params(
+        ("X-Locksmith-Org" = Uuid, Header, description = "The org whose bindings to read"),
+    ),
+    responses(
+        (status = 200, description = "OK", body = OrgBindingsDocument),
+        InternalReadErrors,
+    ),
+    security(("service_token" = []))
+)]
+pub async fn document(
+    State(state): State<AppState>,
+    org: ServiceOrgBinding,
+) -> Result<Json<OrgBindingsDocument>, ApiError> {
+    let org_id = org.org_id;
+    let doc = state
+        .db()
+        .with_org(org_id, move |c| {
+            Box::pin(async move {
+                let rows = sql::query(
+                    "SELECT kind, name, spec::text AS spec FROM gateway_binding_defs \
+                     ORDER BY id LIMIT $1",
+                )
+                .bind(MAX_BINDINGS)
+                .fetch_all(c)
+                .await?;
+                let mut doc = OrgBindingsDocument {
+                    org_id,
+                    binding: Vec::new(),
+                    git_binding: Vec::new(),
+                    aws_binding: Vec::new(),
+                    mcp_upstream: Vec::new(),
+                };
+                for r in &rows {
+                    let mut spec: Value = json_column(r, "spec")?;
+                    match stored_kind(r)? {
+                        BindingKind::Http => doc.binding.push(spec),
+                        BindingKind::Git => doc.git_binding.push(spec),
+                        BindingKind::Aws => doc.aws_binding.push(spec),
+                        BindingKind::Mcp => {
+                            if let Some(fields) = spec.as_object_mut() {
+                                let name: String = r.try_get("name")?;
+                                fields.insert("name".to_owned(), Value::String(name));
+                            }
+                            doc.mcp_upstream.push(spec);
+                        }
+                    }
+                }
+                Ok::<_, ApiError>(doc)
+            })
+        })
+        .await?;
+    Ok(Json(doc))
+}
+
+/// The shared gateway asks to pin a secret with no binding to the origin an agent relayed it to
+/// (GW-2).
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PinRequest {
+    pub agent_id: String,
+    pub secret_id: String,
+    /// `https://host[:port]`, no path.
+    pub origin: String,
+    pub header: String,
+    /// Holds `{secret}` exactly once.
+    pub template: String,
+}
+
+/// The secret's relay binding after the pin, as the gateway's document names its fields.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PinnedBinding {
+    pub secret_id: String,
+    pub origin: String,
+    pub header: String,
+    pub template: String,
+}
+
+/// The relay binding among a secret's bindings. A secret bound only for another kind is a `409`:
+/// the gateway never adds a relay binding next to it.
+async fn relay_of(
+    c: &mut PgConnection,
+    secret_id: Uuid,
+) -> Result<Option<PinnedBinding>, ApiError> {
+    let rows = sql::query(
+        "SELECT kind, spec::text AS spec FROM gateway_binding_defs \
+         WHERE spec ->> 'secret_id' = $1",
+    )
+    .bind(secret_id.to_string())
+    .fetch_all(c)
+    .await?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    for r in &rows {
+        if stored_kind(r)? == BindingKind::Http {
+            let s: HttpSpec = json_column(r, "spec")?;
+            return Ok(Some(PinnedBinding {
+                secret_id: s.secret_id,
+                origin: s.origin,
+                header: s.header,
+                template: s.template,
+            }));
+        }
+    }
+    Err(ApiError::conflict(
+        "the secret is bound for another kind, or the name is taken",
+    ))
+}
+
+/// A binding name from a host: its lowercase letters and digits, other runs as one hyphen, at
+/// most 24 characters, then the first characters of the secret's id.
+fn pin_name(host: &str, secret_id: Uuid) -> String {
+    let mut slug = String::new();
+    for ch in host.chars() {
+        if ch.is_ascii_lowercase() || ch.is_ascii_digit() {
+            slug.push(ch);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug: String = slug.trim_end_matches('-').chars().take(24).collect();
+    let slug = if slug.is_empty() { "host" } else { &slug };
+    let id = secret_id.to_string();
+    format!("{slug}-{}", &id[..6])
+}
+
+/// Pins a secret with no binding to the origin an agent relayed it to, and returns the secret's
+/// relay binding either way. Create-only: a secret with any binding keeps it (a relay binding is
+/// returned as it is; another kind is a `409`), so the gateway can never widen one. Concurrent
+/// pins from several gateway instances end with one row: the per-kind unique index decides.
+#[utoipa::path(
+    post,
+    path = "/internal/v1/gateway/org-bindings/pin",
+    operation_id = "pin_org_binding",
+    tag = "internal",
+    summary = "Pin a secret to the first origin an agent relayed it to (gateway only)",
+    params(
+        ("X-Locksmith-Org" = Uuid, Header, description = "The agent's org (the token's `org`)"),
+    ),
+    request_body = PinRequest,
+    responses(
+        (status = 200, description = "The secret's relay binding", body = PinnedBinding),
+        InternalWriteErrors,
+    ),
+    security(("service_token" = []))
+)]
+pub async fn pin(
+    State(state): State<AppState>,
+    org: ServiceOrgBinding,
+    ApiJson(input): ApiJson<PinRequest>,
+) -> Result<Json<PinnedBinding>, ApiError> {
+    let agent_id = spec::uuid_text(&input.agent_id)
+        .ok_or_else(|| ApiError::validation("`agent_id` must be a UUID"))?;
+    let relay = HttpSpec {
+        secret_id: input.secret_id,
+        origin: input.origin,
+        header: input.header,
+        template: input.template,
+    }
+    .checked("")?;
+    let host = spec::origin("origin", &relay.origin)?;
+    let secret_id =
+        spec::uuid_text(&relay.secret_id).ok_or_else(|| ApiError::bare(Kind::Internal))?;
+    let org_id = org.org_id;
+    let pinned = state
+        .db()
+        .with_org(org_id, move |c| {
+            Box::pin(async move {
+                require_secret(c, secret_id, "secret_id").await?;
+                let agent: Option<i32> = sql::query_scalar("SELECT 1 FROM agents WHERE id = $1")
+                    .bind(agent_id)
+                    .fetch_optional(&mut *c)
+                    .await?;
+                if agent.is_none() {
+                    return Err(ApiError::validation(
+                        "`agent_id` is not an agent of this org",
+                    ));
+                }
+                // A secret that has any binding keeps it.
+                if let Some(existing) = relay_of(c, secret_id).await? {
+                    return Ok(existing);
+                }
+                let made: Option<Uuid> = sql::query_scalar(
+                    "INSERT INTO gateway_binding_defs (org_id, kind, name, spec, source, pinned_by) \
+                     VALUES ($1, 'http', $2, $3::jsonb, 'first_use', $4) \
+                     ON CONFLICT DO NOTHING RETURNING id",
+                )
+                .bind(org_id)
+                .bind(pin_name(&host, secret_id))
+                .bind(json_param(&relay)?)
+                .bind(agent_id)
+                .fetch_optional(&mut *c)
+                .await?;
+                let pinned = relay_of(c, secret_id).await?.ok_or_else(|| {
+                    ApiError::conflict("the secret is bound for another kind, or the name is taken")
+                })?;
+                if let Some(binding_id) = made {
+                    let host =
+                        Text::parse(&host).map_err(|_| ApiError::bare(Kind::Internal))?;
+                    let event = audit::binding_pinned(
+                        agent_id,
+                        org_id,
+                        binding_id,
+                        kind_text(BindingKind::Http)?,
+                        secret_id,
+                        host,
+                    );
+                    audit::append(c, org_id, &event).await?;
+                }
+                Ok(pinned)
+            })
+        })
+        .await?;
+    Ok(Json(pinned))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pin_name;
+    use uuid::Uuid;
+
+    #[test]
+    fn a_pin_is_named_after_its_host_and_secret() {
+        let id = Uuid::parse_str("0199abcd-0000-7000-8000-000000000000").unwrap();
+        assert_eq!(pin_name("api.example.com", id), "api-example-com-0199ab");
+        assert_eq!(
+            pin_name("a-very-long-subdomain.of.some.example.org", id),
+            "a-very-long-subdomain-of-0199ab"
+        );
+        assert_eq!(pin_name("[::1]", id), "1-0199ab");
+        assert_eq!(pin_name("...", id), "host-0199ab");
+    }
+}

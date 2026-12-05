@@ -17,16 +17,6 @@ import {
   NotificationTestResult,
 } from "../notifications/notifications.schemas.js";
 import {
-  GatewayBinding,
-  GatewayBindingList,
-  GatewayBindingParams,
-  GatewayBindingUpdate,
-  NewGatewayBinding,
-  OrgBindingsDocument,
-  PinnedBinding,
-  PinRequest,
-} from "../gateway-bindings/gateway-bindings.schemas.js";
-import {
   AuthorizeRequest,
   AuthorizeResult,
   ClientRegistration,
@@ -61,45 +51,6 @@ routes.push(
     params: SecretParams,
     body: NewSealedVersion,
     responses: { 201: SecretVersion, ...E(400, 401, 403, 404, 409, 503) },
-  }),
-);
-
-// GW-1 gateway bindings as org data, and the shared gateway's read of them. Nest-only (NC-1, AR-2).
-routes.push(
-  defineRoute({
-    method: "GET",
-    path: "/v1/gateway-bindings",
-    responses: { 200: GatewayBindingList, ...E(401, 403, 503) },
-  }),
-  defineRoute({
-    method: "POST",
-    path: "/v1/gateway-bindings",
-    body: NewGatewayBinding,
-    responses: { 201: GatewayBinding, ...E(400, 401, 403, 409, 503) },
-  }),
-  defineRoute({
-    method: "PUT",
-    path: "/v1/gateway-bindings/{binding_id}",
-    params: GatewayBindingParams,
-    body: GatewayBindingUpdate,
-    responses: { 200: GatewayBinding, ...E(400, 401, 403, 404, 409, 503) },
-  }),
-  defineRoute({
-    method: "DELETE",
-    path: "/v1/gateway-bindings/{binding_id}",
-    params: GatewayBindingParams,
-    responses: { 204: null, ...E(401, 403, 404, 503) },
-  }),
-  defineRoute({
-    method: "GET",
-    path: "/internal/v1/gateway/org-bindings",
-    responses: { 200: OrgBindingsDocument, ...E(401, 503) },
-  }),
-  defineRoute({
-    method: "POST",
-    path: "/internal/v1/gateway/org-bindings/pin",
-    body: PinRequest,
-    responses: { 200: PinnedBinding, ...E(400, 401, 409, 503) },
   }),
 );
 
