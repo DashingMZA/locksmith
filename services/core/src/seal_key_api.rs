@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 
 use crate::app::AppState;
 use crate::audit_api::problem;
+use crate::kms::DekKeyWrapper;
 
 /// The seal-signing seed is not 32 bytes of standard base64. Carries nothing of the input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +125,94 @@ fn no_signer() -> Response {
     )
 }
 
+/// A seal key the core made: public data and the KMS-wrapped private half, never the key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealKey {
+    pub key_id: Uuid,
+    /// X25519 public key.
+    pub public_key: [u8; 32],
+    /// The private half as the KMS wrapped it.
+    pub wrapped_private_key: Vec<u8>,
+    pub wrap_key_id: String,
+    /// Ed25519 over `(org, environment, key id, public key)`.
+    pub signature: [u8; 64],
+    pub signing_key_id: String,
+}
+
+/// Why no key was made. Carries nothing of the key or of the KMS answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProvisionError {
+    /// The operating system gave no randomness.
+    KeyGeneration,
+    /// The KMS did not wrap the private half.
+    Kms,
+}
+
+/// Makes seal keys: the signing key and the wrap-only KMS, behind one operation.
+///
+/// This is how a process that holds the core (`locksmith-server`) provisions without HTTP. It
+/// gives out what the route gives out and nothing more: there is no way from here to the
+/// signing key or to the KMS handle. No `Debug`, `Display` or `Clone`.
+pub struct SealKeyProvisioner {
+    signer: Arc<SealSigner>,
+    kms: Arc<dyn DekKeyWrapper>,
+}
+
+impl SealKeyProvisioner {
+    pub fn new(signer: Arc<SealSigner>, kms: Arc<dyn DekKeyWrapper>) -> Self {
+        Self { signer, kms }
+    }
+
+    /// The public verifying key, pinned into client builds.
+    pub fn verifying_key(&self) -> [u8; 32] {
+        self.signer.verifying_key()
+    }
+
+    pub fn signing_key_id(&self) -> &str {
+        self.signer.id()
+    }
+
+    /// A fresh X25519 key pair for one environment: the private half wrapped under
+    /// `(org, environment, version 0, dek-wrap)` and zeroized, the public half signed.
+    pub async fn provision(
+        &self,
+        org_id: Uuid,
+        environment_id: Uuid,
+    ) -> Result<SealKey, ProvisionError> {
+        let private = SecretKey32::random().map_err(|_| ProvisionError::KeyGeneration)?;
+        let key_id = Uuid::new_v4();
+        let public =
+            SealPrivateKey::from_secret(SecretKey32::from_bytes(*private.expose())).public_key();
+        let binding = Binding {
+            org_id: *org_id.as_bytes(),
+            secret_id: *environment_id.as_bytes(),
+            version: 0,
+            purpose: Purpose::DekWrap,
+        };
+        let held = DataKey::from_parts(KeyId(*key_id.as_bytes()), private);
+        let wrapped = self.kms.wrap(&held, &binding).await;
+        drop(held);
+        let wrapped = wrapped.map_err(|e| {
+            tracing::warn!(error = %e, "KMS refused to wrap a seal key");
+            ProvisionError::Kms
+        })?;
+        let msg = seal_key_message(
+            org_id.as_bytes(),
+            environment_id.as_bytes(),
+            &KeyId(*key_id.as_bytes()),
+            &public,
+        );
+        Ok(SealKey {
+            key_id,
+            public_key: public.to_bytes(),
+            wrapped_private_key: wrapped.as_bytes().to_vec(),
+            wrap_key_id: wrapped.key_id().to_string(),
+            signature: self.signer.sign(&msg),
+            signing_key_id: self.signer.id().to_owned(),
+        })
+    }
+}
+
 pub async fn provision(State(state): State<AppState>, body: Bytes) -> Response {
     let Ok(req) = serde_json::from_slice::<ProvisionRequest>(&body) else {
         return problem(StatusCode::BAD_REQUEST, "malformed request");
@@ -137,48 +226,25 @@ pub async fn provision(State(state): State<AppState>, body: Bytes) -> Response {
             "key management not configured",
         );
     };
-    let Ok(private) = SecretKey32::random() else {
-        return problem(
+    let keys = SealKeyProvisioner::new(signer.clone(), kms.clone());
+    match keys.provision(req.org_id, req.environment_id).await {
+        Ok(key) => no_store(ProvisionResponse {
+            key_id: key.key_id,
+            public_key: B64.encode(key.public_key),
+            wrapped_private_key: B64.encode(&key.wrapped_private_key),
+            wrap_key_id: key.wrap_key_id,
+            signature: B64.encode(key.signature),
+            signing_key_id: key.signing_key_id,
+        }),
+        Err(ProvisionError::KeyGeneration) => problem(
             StatusCode::SERVICE_UNAVAILABLE,
             "key generation unavailable",
-        );
-    };
-    let key_id = Uuid::new_v4();
-    let public =
-        SealPrivateKey::from_secret(SecretKey32::from_bytes(*private.expose())).public_key();
-    let binding = Binding {
-        org_id: *req.org_id.as_bytes(),
-        secret_id: *req.environment_id.as_bytes(),
-        version: 0,
-        purpose: Purpose::DekWrap,
-    };
-    let held = DataKey::from_parts(KeyId(*key_id.as_bytes()), private);
-    let wrapped = kms.wrap(&held, &binding).await;
-    drop(held);
-    let wrapped = match wrapped {
-        Ok(w) => w,
-        Err(e) => {
-            tracing::warn!(error = %e, "KMS refused to wrap a seal key");
-            return problem(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "key management unavailable",
-            );
-        }
-    };
-    let msg = seal_key_message(
-        req.org_id.as_bytes(),
-        req.environment_id.as_bytes(),
-        &KeyId(*key_id.as_bytes()),
-        &public,
-    );
-    no_store(ProvisionResponse {
-        key_id,
-        public_key: B64.encode(public.to_bytes()),
-        wrapped_private_key: B64.encode(wrapped.as_bytes()),
-        wrap_key_id: wrapped.key_id().to_string(),
-        signature: B64.encode(signer.sign(&msg)),
-        signing_key_id: signer.id().to_owned(),
-    })
+        ),
+        Err(ProvisionError::Kms) => problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "key management unavailable",
+        ),
+    }
 }
 
 pub async fn verifying_key(State(state): State<AppState>) -> Response {

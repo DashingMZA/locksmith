@@ -16,7 +16,7 @@ pub(crate) mod audit;
 mod bindings;
 pub(crate) mod default_environments;
 pub(crate) mod environments;
-pub(crate) mod extract;
+pub mod extract;
 mod gateway_bindings;
 mod internal;
 mod mcp;

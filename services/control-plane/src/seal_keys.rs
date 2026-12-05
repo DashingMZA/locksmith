@@ -6,7 +6,8 @@
 //! cannot sign a key of its own, so a key it made up would fail every client's signature check.
 //!
 //! [`SealKeySource`] is that dependency. [`CoreSealKeys`] asks the core over HTTP with the
-//! service token. Nothing here logs or returns a token or a response body: a failure is a
+//! service token; `locksmith-server` holds the core in the same process and passes a source
+//! that calls it directly ([`crate::server::Embedded`]). Nothing here logs or returns a token or a response body: a failure is a
 //! static label.
 
 use std::future::Future;
@@ -88,24 +89,32 @@ fn fixed<const N: usize>(s: &str) -> Option<[u8; N]> {
     B64.decode(s.as_bytes()).ok()?.try_into().ok()
 }
 
-impl Wire {
+impl ProvisionedSealKey {
     /// The checks the table's constraints would otherwise fail on, made before any write.
-    fn checked(self) -> Option<ProvisionedSealKey> {
-        let wrapped = B64.decode(self.wrapped_private_key.as_bytes()).ok()?;
-        if !(21..=1044).contains(&wrapped.len())
+    /// Every source passes its answer through here, whatever way it reached the core.
+    pub fn checked(self) -> Result<Self, SealKeyError> {
+        if !(21..=1044).contains(&self.wrapped_private_key.len())
             || self.wrap_key_id.trim().is_empty()
             || self.signing_key_id.trim().is_empty()
         {
-            return None;
+            return Err(SealKeyError::Malformed);
         }
-        Some(ProvisionedSealKey {
+        Ok(self)
+    }
+}
+
+impl Wire {
+    fn checked(self) -> Option<ProvisionedSealKey> {
+        ProvisionedSealKey {
             key_id: self.key_id,
             public_key: fixed(&self.public_key)?,
-            wrapped_private_key: wrapped,
+            wrapped_private_key: B64.decode(self.wrapped_private_key.as_bytes()).ok()?,
             wrap_key_id: self.wrap_key_id,
             signature: fixed(&self.signature)?,
             signing_key_id: self.signing_key_id,
-        })
+        }
+        .checked()
+        .ok()
     }
 }
 
