@@ -16,7 +16,31 @@ permissions:
   contents: read
 
 jobs:
+  # Which jobs this pull request needs (.github/affected.yml). Everything else (main, nightly, manual) runs it all.
+  # A job that is not needed is skipped, and a skipped required check counts as passed.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      desktop: ${{ github.event_name != 'pull_request' || steps.f.outputs.desktop == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          sparse-checkout: .github
+      - uses: dorny/paths-filter@v3
+        id: f
+        if: github.event_name == 'pull_request'
+        with:
+          filters: .github/affected.yml
+          predicate-quantifier: every
+
   macos:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -43,6 +67,8 @@ jobs:
         run: npm exec -- tauri build --debug --bundles app --config '{"bundle":{"active":true}}'
 
   windows-check:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-2022
     timeout-minutes: 20
     steps:

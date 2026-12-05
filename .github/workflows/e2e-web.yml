@@ -16,7 +16,31 @@ permissions:
   contents: read
 
 jobs:
+  # Which jobs this pull request needs (.github/affected.yml). Everything else (main, nightly, manual) runs it all.
+  # A job that is not needed is skipped, and a skipped required check counts as passed.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      e2e: ${{ github.event_name != 'pull_request' || steps.f.outputs.e2e == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          sparse-checkout: .github
+      - uses: dorny/paths-filter@v3
+        id: f
+        if: github.event_name == 'pull_request'
+        with:
+          filters: .github/affected.yml
+          predicate-quantifier: every
+
   e2e-web:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

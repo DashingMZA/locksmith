@@ -1,0 +1,51 @@
+# Which CI jobs a pull request needs, by the files it changes (read by dorny/paths-filter in the `changes` job of
+# ci.yml, ci-platforms.yml, e2e-web.yml and adversarial.yml). The step runs with `predicate-quantifier: every`, so a
+# file counts for a job only when it matches every line: each filter is "everything except" the parts that cannot
+# affect that job. A file nobody listed (a new folder, a workflow, the justfile) therefore runs every job.
+# Pushes to main, the nightly run and manual runs never read this file: they run everything.
+#
+# Pages and pictures under docs/ and the Markdown files at the root affect no job. docs/schemas/*.json and Markdown
+# elsewhere (apps/docs content, plugin skills, adversarial prompts) are inputs, so they are not excluded by type.
+
+# Rust workspace: fmt, clippy, cargo-deny, tests.
+rust:
+  - '**'
+  - '!apps/{web,site,docs,keycloak-theme}/**'
+  - '!design-system/**'
+  - '!packages/**'
+  - '!docs/**/*.{md,html,svg,png}'
+  - '!*.md'
+
+# TypeScript: lint, build, tests. services/control-plane/openapi.json stays in (packages/sdk is generated from it).
+web:
+  - '**'
+  - '!crates/**'
+  - '!services/**/*.{rs,sql,toml}'
+  - '!tests/**'
+  - '!docs/**'
+  - '!*.md'
+
+# Desktop app (Tauri: Rust and the kit) and the macOS and Windows jobs.
+desktop:
+  - '**'
+  - '!apps/{web,site,docs,keycloak-theme}/**'
+  - '!docs/**/*.{md,html,svg,png}'
+  - '!*.md'
+
+# Console end-to-end tests (the API, the core, Keycloak and the web console).
+e2e:
+  - '**'
+  - '!apps/{site,docs,desktop}/**'
+  - '!integrations/**'
+  - '!tests/{adversarial,kit}/**'
+  - '!docs/**/*.{md,html,svg,png}'
+  - '!*.md'
+
+# Adversarial cases (the Rust binaries, the agent plugins and tests/adversarial).
+adversarial:
+  - '**'
+  - '!apps/**'
+  - '!design-system/**'
+  - '!packages/**'
+  - '!docs/**/*.{md,html,svg,png}'
+  - '!*.md'
