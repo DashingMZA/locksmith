@@ -2050,7 +2050,8 @@ async fn gateway_events_are_tagged_with_their_session_and_listed_by_it() {
     };
     let http = find(jti, "http");
     assert_eq!((http.3.as_str(), http.4), (secret.to_string().as_str(), 1));
-    let (http, mcp_session, other_session) = (http.0, find(jti, "mcp").0, find(other_jti, "http").0);
+    let (http, mcp_session, other_session) =
+        (http.0, find(jti, "mcp").0, find(other_jti, "http").0);
 
     let tagged = |e: Uuid| {
         let rows = f.records(a);
@@ -2071,10 +2072,24 @@ async fn gateway_events_are_tagged_with_their_session_and_listed_by_it() {
     assert_intact(&f.records(a).await);
 
     // The session page: its header, and exactly its events, newest first.
-    let r = dev(&f.app, "GET", &format!("/v1/agent-sessions/{http}"), a, None).await;
+    let r = dev(
+        &f.app,
+        "GET",
+        &format!("/v1/agent-sessions/{http}"),
+        a,
+        None,
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
     assert_eq!(r.body["kind"], "http");
-    let r = dev(&f.app, "GET", &format!("/v1/audit/events?session={http}"), a, None).await;
+    let r = dev(
+        &f.app,
+        "GET",
+        &format!("/v1/audit/events?session={http}"),
+        a,
+        None,
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
     let listed: Vec<Uuid> = r.body["items"]
         .as_array()
@@ -2084,8 +2099,18 @@ async fn gateway_events_are_tagged_with_their_session_and_listed_by_it() {
         .collect();
     assert_eq!(listed, vec![outcome, first]);
     for j in [jti, other_jti] {
-        assert!(!r.raw.contains(&j.to_string()), "a token id reached the API");
+        assert!(
+            !r.raw.contains(&j.to_string()),
+            "a token id reached the API"
+        );
     }
-    let r = dev(&f.app, "GET", "/v1/audit/events?session=not-a-uuid", a, None).await;
+    let r = dev(
+        &f.app,
+        "GET",
+        "/v1/audit/events?session=not-a-uuid",
+        a,
+        None,
+    )
+    .await;
     assert_problem(&r, StatusCode::BAD_REQUEST, "validation");
 }

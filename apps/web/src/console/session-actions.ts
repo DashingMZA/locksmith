@@ -128,7 +128,7 @@ export function foldAttempts(actions: readonly Action[]): Action[] {
 }
 
 /** `no_grant` → `No grant`. */
-export const words = (code: string) => {
+const words = (code: string) => {
   const s = code.replace(/[._]/g, " ");
   return s.charAt(0).toUpperCase() + s.slice(1);
 };

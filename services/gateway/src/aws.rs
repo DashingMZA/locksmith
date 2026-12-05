@@ -29,8 +29,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::auth::AgentIdentity;
 use crate::audit::{AuditError, AwsEvent, AwsEventKind, Outcome};
+use crate::auth::AgentIdentity;
 use crate::aws_policy::{
     AwsBinding, MIN_DURATION_SECS, PolicyError, clamp_duration, render_session_policy,
 };

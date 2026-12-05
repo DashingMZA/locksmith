@@ -1073,7 +1073,15 @@ pub async fn append_agent_mcp_call(
         .db()
         .with_org(org_id, move |c| {
             Box::pin(async move {
-                tag_event(c, org_id, agent_id, jti, Some(SessionUse::mcp()), &mut event).await?;
+                tag_event(
+                    c,
+                    org_id,
+                    agent_id,
+                    jti,
+                    Some(SessionUse::mcp()),
+                    &mut event,
+                )
+                .await?;
                 crate::audit::append(c, org_id, &event).await
             })
         })
@@ -1356,7 +1364,15 @@ pub async fn append_mcp_upstream_call(
         .db()
         .with_org(org_id, move |c| {
             Box::pin(async move {
-                tag_event(c, org_id, agent_id, jti, Some(SessionUse::mcp()), &mut event).await?;
+                tag_event(
+                    c,
+                    org_id,
+                    agent_id,
+                    jti,
+                    Some(SessionUse::mcp()),
+                    &mut event,
+                )
+                .await?;
                 match attempt_id {
                     Some(a) => crate::audit::append_outcome_once(c, org_id, a, &event).await,
                     None => crate::audit::append(c, org_id, &event)

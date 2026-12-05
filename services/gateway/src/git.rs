@@ -20,8 +20,8 @@ use url::Url;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::auth::AgentIdentity;
 use crate::audit::{EventKind, Method as AuditMethod, Outcome, RelayEvent};
+use crate::auth::AgentIdentity;
 use crate::config::Binding;
 use crate::decrypt::{DecryptError, MaterialError};
 use crate::egress::{self, EgressError};
@@ -428,7 +428,13 @@ fn git_event(
 }
 
 /// Record a refusal as `git.denied` (one try: the call is refused either way).
-async fn deny(relay: &Relay, agent: &AgentIdentity, binding: &GitBinding, post: bool, why: Outcome) {
+async fn deny(
+    relay: &Relay,
+    agent: &AgentIdentity,
+    binding: &GitBinding,
+    post: bool,
+    why: Outcome,
+) {
     let ev = git_event(EventKind::GitDenied(why), agent, binding, post, None);
     if relay.audit().append(ev).await.is_err() {
         tracing::error!("git denied event not appended");
