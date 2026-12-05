@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import { Toaster } from "@locksmith-hq/ui/sonner";
 import { Spinner } from "@locksmith-hq/ui/spinner";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
+import { pageKey } from "./page-key";
 import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn, type IconName } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
@@ -301,8 +302,6 @@ const Word = () => <Wordmark size={18} />;
 
 /** Loading state: the small mark, its dial turning one notch at a time while the bolts draw in and out (all CSS). */
 const Loader = () => <KitLoader className="page-loader" />;
-// The pages whose tabs are part of the page: moving between them keeps the heading and the tabs in place.
-const TABBED = new Set(["members", "mcp", "notifications"]);
 
 /** Picks who the console is working for: one person, or an organization with members and teams. */
 /** Said where a workspace would be added once the plan's limit is reached, with the way past it. */
@@ -443,10 +442,9 @@ export function Console() {
     });
   // shortcut: the console has no data to wait for, so every page change waits a fixed second to show the loading state (?load=5000 tries a slow one).
   const where = route.join("/");
-  // On a page with tabs of its own, a change of tab reloads only what is under the tabs (TabLoader), not the page.
-  // Beyond the page itself (the toggle of environments, a filter), a change of route is not a new page either:
-  // a project page is secrets/<project>/<tab>, an Agent Gateway page access/<tab>.
-  const whole = TABBED.has(route[0] ?? "") ? route[0]! : route.slice(0, route[0] === "access" ? 2 : 3).join("/");
+  // On a page with tabs of its own, a change of tab reloads only what is under the tabs (TabLoader), not the page;
+  // the toggle of environments or a filter is not a new page either (pageKey).
+  const whole = pageKey(route);
   const [loaded, setLoaded] = useState({ whole: "", where: "" });
   useEffect(() => {
     const t = setTimeout(
