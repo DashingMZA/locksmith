@@ -1,6 +1,5 @@
 // Every console page that is not built into Console.tsx, keyed "<space>/<tab>" (see `spaces` in ../data.ts).
 import type { Pages } from "../kit";
-import { pages as gateway } from "./gateway";
 import { pages as lobby } from "./lobby";
 import { pages as lifecycle } from "./lifecycle";
 import { pages as access } from "./access";
@@ -13,7 +12,6 @@ import { pages as platform } from "./platform";
 import { paid } from "../paid";
 
 const PAGES: Pages = {
-  ...gateway,
   ...lobby,
   ...lifecycle,
   ...access,

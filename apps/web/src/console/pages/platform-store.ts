@@ -94,8 +94,8 @@ export const useNotices = createStore<Notice[]>([
     "info",
     "Agent Gateway",
     "A request from codex-billing to pastebin.example was blocked",
-    "The host is not on the allowed list, so the gateway did not send it. No secret left the gateway.",
-    "#/access/hosts",
+    "The secret has no binding for that host, so the gateway did not send it. No secret left the gateway.",
+    "#/access/activity/blocked",
   ),
   n(
     "n8",
@@ -194,7 +194,7 @@ export const META: Record<string, NoticeMeta> = {
   },
   n6: { action: "Grant access", sent: [okTo("inapp", "Tomer Levy, Dana Okafor"), okTo("slack", "#security channel")] },
   n13: {
-    action: "Open allowed hosts",
+    action: "See blocked attempts",
     sent: [okTo("inapp", "Tomer Levy, Dana Okafor"), okTo("slack", "#security channel")],
   },
   n8: { action: "Reconnect GitHub", sent: [okTo("inapp", "Ravi Menon"), okTo("email", "ravi@acme.example")] },
