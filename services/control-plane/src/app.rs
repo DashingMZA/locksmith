@@ -28,6 +28,7 @@ use crate::db::Database;
 use crate::issuer_admin::IssuerAdmin;
 use crate::kms::DekWrapper;
 use crate::mcp_endpoint::{self, McpEndpoint};
+use crate::notify::mailer::Mailer;
 use crate::problem::ApiError;
 use crate::project_access::{Access, OpenAccess, ProjectAccessSource};
 use crate::readiness::Readiness;
@@ -54,6 +55,7 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
         (name = "health", description = "Liveness and readiness"),
         (name = "auth", description = "Sign-in and sign-out markers for the audit ledger; human bearer token only"),
         (name = "orgs"), (name = "projects"), (name = "environments"), (name = "secrets"),
+        (name = "notifications", description = "The caller's inbox, and the org's notification rules and channels (owners and admins)"),
         (name = "agents", description = "Agent identities, their relay grants, agent tokens and the token-signing JWKS"),
         (name = "workload-identities", description = "Workload identity trust policies and the exchange of an external OIDC token for an agent token"),
         (name = "internal", description = "Service-to-service routes for the gateway; service token only, never exposed to users or agents"),
@@ -132,6 +134,7 @@ pub struct AppState {
     project_access: Arc<dyn ProjectAccessSource>,
     seal_keys: Option<Arc<dyn SealKeySource>>,
     agent_oauth: Option<Arc<AgentOAuth>>,
+    mailer: Option<Arc<dyn Mailer>>,
 }
 
 impl AppState {
@@ -153,6 +156,7 @@ impl AppState {
             project_access: Arc::new(OpenAccess),
             seal_keys: None,
             agent_oauth: None,
+            mailer: None,
         }
     }
 
@@ -294,6 +298,23 @@ impl AppState {
     /// The agent sign-in's addresses, if configured.
     pub fn agent_oauth(&self) -> Option<&AgentOAuth> {
         self.agent_oauth.as_deref()
+    }
+
+    /// Send notification email with `mailer` (N1). Without one there is no email channel: no
+    /// email delivery is written and the console says email is not available.
+    pub fn with_mailer(mut self, mailer: Arc<dyn Mailer>) -> Self {
+        self.mailer = Some(mailer);
+        self
+    }
+
+    /// The mail transport, if one is configured.
+    pub fn mailer(&self) -> Option<&Arc<dyn Mailer>> {
+        self.mailer.as_ref()
+    }
+
+    /// The console's origin (`LOCKSMITH_CONSOLE_URL`), for the links in notification email.
+    pub fn console_url(&self) -> Option<&str> {
+        self.agent_oauth.as_deref().map(|o| o.console_url.as_str())
     }
 
     /// The database, reachable only through tenant transactions ([`Database::with_org`]).

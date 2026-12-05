@@ -1,0 +1,421 @@
+//! Notifications (N1): what is worth telling an owner about, who is told, and the words.
+//!
+//! [`fanout`] turns committed ledger rows into inbox rows and pending deliveries, [`delivery`]
+//! sends the pending email through a [`mailer`], [`email`] writes that email, and the handlers
+//! are in `api::notifications`. Everything a notification says comes from the allow-listed
+//! [`Payload`]: typed ledger columns and names looked up by id, never a copy of an event body,
+//! so no secret value can reach an inbox or an email.
+
+pub mod delivery;
+pub mod email;
+pub mod fanout;
+pub mod mailer;
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::db::Database;
+use crate::db::sql;
+
+/// The closed set of notifiable events (N1 decision 2), named after the audit kinds they come
+/// from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub enum Kind {
+    #[serde(rename = "relay.denied")]
+    RelayDenied,
+    #[serde(rename = "git.denied")]
+    GitDenied,
+    #[serde(rename = "grant.revoked")]
+    GrantRevoked,
+    #[serde(rename = "agent.deleted")]
+    AgentDeleted,
+    #[serde(rename = "honey.triggered")]
+    HoneyTriggered,
+    #[serde(rename = "agents.paused")]
+    AgentsPaused,
+    #[serde(rename = "agents.resumed")]
+    AgentsResumed,
+    #[serde(rename = "session.revoked")]
+    SessionRevoked,
+    /// An owner's test email; no rule names it, so the fan-out never writes one.
+    #[serde(rename = "notification.test")]
+    Test,
+}
+
+impl Kind {
+    pub const ALL: [Self; 9] = [
+        Self::RelayDenied,
+        Self::GitDenied,
+        Self::GrantRevoked,
+        Self::AgentDeleted,
+        Self::HoneyTriggered,
+        Self::AgentsPaused,
+        Self::AgentsResumed,
+        Self::SessionRevoked,
+        Self::Test,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::RelayDenied => "relay.denied",
+            Self::GitDenied => "git.denied",
+            Self::GrantRevoked => "grant.revoked",
+            Self::AgentDeleted => "agent.deleted",
+            Self::HoneyTriggered => "honey.triggered",
+            Self::AgentsPaused => "agents.paused",
+            Self::AgentsResumed => "agents.resumed",
+            Self::SessionRevoked => "session.revoked",
+            Self::Test => "notification.test",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == s)
+    }
+
+    /// Where the console shows this kind (a route without the `#`).
+    pub fn link(self) -> &'static str {
+        match self {
+            Self::AgentsPaused | Self::AgentsResumed | Self::AgentDeleted => "/access/agents",
+            Self::SessionRevoked => "/access/sessions",
+            Self::GrantRevoked | Self::RelayDenied | Self::GitDenied => "/access/grants",
+            Self::HoneyTriggered => "/access/activity",
+            Self::Test => "/notifications",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    Inbox,
+    Email,
+    Slack,
+}
+
+impl Channel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Inbox => "inbox",
+            Self::Email => "email",
+            Self::Slack => "slack",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Inbox, Self::Email, Self::Slack]
+            .into_iter()
+            .find(|c| c.as_str() == s)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ActorType {
+    User,
+    Agent,
+    Service,
+}
+
+/// Who acted: a person (their email), an agent (its name) or Locksmith itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PayloadActor {
+    #[serde(rename = "type")]
+    pub kind: ActorType,
+    pub id: String,
+    pub name: String,
+}
+
+/// The allow-listed payload (N1 decision 6). Adding a field is a reviewed act: a stored payload
+/// with any other field is not shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Payload {
+    pub kind: Kind,
+    pub actor: Option<PayloadActor>,
+    /// What it acted on, by name (an agent's name), or null when the org itself was the target.
+    pub object_name: Option<String>,
+    /// How many sessions a revoke-all ended.
+    pub count: Option<u64>,
+    /// RFC 3339, UTC.
+    pub occurred_at: String,
+    /// A console route (`#/...` without the hash), never an external URL.
+    pub link: String,
+}
+
+/// How urgent an item reads: `urgent` needs someone now, `action` may need someone, `info` is
+/// for the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Info,
+    Action,
+    Urgent,
+}
+
+/// The words of a notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Described {
+    pub title: String,
+    pub body: String,
+    pub level: Level,
+    /// The product area it belongs to, for the console's icon.
+    pub product: &'static str,
+}
+
+const GATEWAY: &str = "Agent Gateway";
+
+/// The words of a notification, from its payload only. Used for the inbox and every email, so
+/// both say the same thing.
+pub fn describe(p: &Payload) -> Described {
+    let who = match &p.actor {
+        Some(a) if a.kind == ActorType::Service => "Locksmith",
+        Some(a) => a.name.as_str(),
+        None => "Someone",
+    };
+    let agent = p.object_name.as_deref().unwrap_or("an agent");
+    let acting_agent = |otherwise: &'static str| match &p.actor {
+        Some(a) if a.kind == ActorType::Agent => a.name.as_str(),
+        _ => otherwise,
+    };
+    let words = |title: String, body: String, level, product| Described {
+        title,
+        body,
+        level,
+        product,
+    };
+    match p.kind {
+        Kind::AgentsPaused => words(
+            "All agents are paused".into(),
+            format!(
+                "{who} paused every agent in this workspace. Locksmith refuses all of their requests until someone resumes them."
+            ),
+            Level::Urgent,
+            GATEWAY,
+        ),
+        Kind::AgentsResumed => words(
+            "Agents are running again".into(),
+            format!("{who} resumed the agents in this workspace. Their grants apply again."),
+            Level::Info,
+            GATEWAY,
+        ),
+        Kind::SessionRevoked if p.object_name.is_some() => words(
+            format!("A session of {agent} was revoked"),
+            format!(
+                "{who} ended one live session of {agent}. Its token is refused from now on; the agent keeps its grants."
+            ),
+            Level::Action,
+            GATEWAY,
+        ),
+        Kind::SessionRevoked => words(
+            "Every live agent session was revoked".into(),
+            format!(
+                "{who} ended {} live {}. Agents keep their grants and can start new sessions.",
+                p.count.unwrap_or(0),
+                if p.count == Some(1) {
+                    "session"
+                } else {
+                    "sessions"
+                }
+            ),
+            Level::Action,
+            GATEWAY,
+        ),
+        Kind::AgentDeleted => words(
+            format!("{} was deleted", p.object_name.as_deref().unwrap_or("An agent")),
+            format!("{who} deleted the agent. Its tokens and grants no longer work."),
+            Level::Info,
+            GATEWAY,
+        ),
+        Kind::GrantRevoked => words(
+            format!("A grant of {agent} was revoked"),
+            format!(
+                "{who} revoked one of its grants. Requests that relied on it are refused from now on."
+            ),
+            Level::Info,
+            GATEWAY,
+        ),
+        Kind::RelayDenied => words(
+            format!("A request from {} was blocked", acting_agent("an agent")),
+            "The gateway refused it, so no secret left Locksmith. Check the agent's grants if it should have worked.".into(),
+            Level::Action,
+            GATEWAY,
+        ),
+        Kind::GitDenied => words(
+            format!("A git request from {} was blocked", acting_agent("an agent")),
+            "The gateway refused it, so no credential left Locksmith. Check the agent's grants if it should have worked.".into(),
+            Level::Action,
+            GATEWAY,
+        ),
+        Kind::Test => words(
+            "Email alerts work".into(),
+            "This is the test you asked for. Security alerts for this workspace will reach this address.".into(),
+            Level::Info,
+            "Organization",
+        ),
+        Kind::HoneyTriggered => words(
+            "A honey token was used".into(),
+            format!(
+                "{} used a decoy secret{}. Treat it as a leak: whoever holds it should not.",
+                acting_agent("Someone"),
+                p.object_name
+                    .as_deref()
+                    .map(|n| format!(" ({n})"))
+                    .unwrap_or_default()
+            ),
+            Level::Urgent,
+            "Security",
+        ),
+    }
+}
+
+/// A time as the console's JavaScript wrote it: `2026-12-03T10:00:00.000Z`.
+pub fn iso_millis(at: time::OffsetDateTime) -> String {
+    let at = at.to_offset(time::UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        at.year(),
+        u8::from(at.month()),
+        at.day(),
+        at.hour(),
+        at.minute(),
+        at.second(),
+        at.millisecond()
+    )
+}
+
+/// Brings one org up to date: fan-out, then the email that is due. Never fails: a failure is
+/// logged by name inside each step.
+pub async fn catch_up(
+    db: &Database,
+    org_id: Uuid,
+    mailer: Option<&Arc<dyn mailer::Mailer>>,
+    console_url: Option<&str>,
+) {
+    fanout::run_org(db, org_id, mailer.is_some()).await;
+    if let Some(mailer) = mailer {
+        delivery::deliver_org(db, org_id, mailer.as_ref(), console_url).await;
+    }
+}
+
+/// One pass over every org: what a long-running server does every minute, so email goes out
+/// while nobody has the console open. (Where the process sleeps between requests, the console's
+/// inbox reads do the same per org.)
+pub async fn run_all(
+    db: &Database,
+    mailer: Option<&Arc<dyn mailer::Mailer>>,
+    console_url: Option<&str>,
+) {
+    // The cursor table is listable with no org bound (migration 0020); everything else needs one.
+    let orgs: Result<Vec<Uuid>, sql::Error> = db
+        .without_org(|c| {
+            Box::pin(async move {
+                sql::query_scalar("SELECT org_id FROM notification_cursors ORDER BY org_id")
+                    .fetch_all(c)
+                    .await
+            })
+        })
+        .await;
+    match orgs {
+        Ok(orgs) => {
+            for org_id in orgs {
+                catch_up(db, org_id, mailer, console_url).await;
+            }
+        }
+        Err(_) => tracing::error!("notify: could not list the orgs"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn payload(kind: Kind) -> Payload {
+        Payload {
+            kind,
+            actor: Some(PayloadActor {
+                kind: ActorType::User,
+                id: "u1".into(),
+                name: "dana@acme.test".into(),
+            }),
+            object_name: None,
+            count: None,
+            occurred_at: "2026-12-03T10:00:00.000Z".into(),
+            link: kind.link().into(),
+        }
+    }
+
+    #[test]
+    fn kinds_and_channels_round_trip_as_the_strings_the_tables_hold() {
+        for k in Kind::ALL {
+            assert_eq!(Kind::parse(k.as_str()), Some(k));
+            assert_eq!(serde_json::to_value(k).unwrap(), k.as_str());
+        }
+        assert_eq!(Kind::parse("secret.read"), None);
+        assert_eq!(Channel::parse("email"), Some(Channel::Email));
+        assert_eq!(Channel::parse("sms"), None);
+    }
+
+    #[test]
+    fn says_who_did_what() {
+        let d = describe(&payload(Kind::AgentsPaused));
+        assert_eq!(d.title, "All agents are paused");
+        assert!(d.body.starts_with("dana@acme.test paused every agent"));
+        assert_eq!((d.level, d.product), (Level::Urgent, "Agent Gateway"));
+
+        let mut one = payload(Kind::SessionRevoked);
+        one.object_name = Some("claude-laptop".into());
+        assert_eq!(
+            describe(&one).title,
+            "A session of claude-laptop was revoked"
+        );
+        let mut all = payload(Kind::SessionRevoked);
+        all.count = Some(1);
+        assert!(describe(&all).body.contains("ended 1 live session."));
+        all.count = None;
+        assert!(describe(&all).body.contains("ended 0 live sessions."));
+
+        let mut honey = payload(Kind::HoneyTriggered);
+        assert!(
+            describe(&honey)
+                .body
+                .starts_with("Someone used a decoy secret.")
+        );
+        honey.actor.as_mut().unwrap().kind = ActorType::Agent;
+        honey.object_name = Some("PROD_KEY".into());
+        assert!(
+            describe(&honey)
+                .body
+                .starts_with("dana@acme.test used a decoy secret (PROD_KEY).")
+        );
+
+        let mut service = payload(Kind::AgentsResumed);
+        service.actor.as_mut().unwrap().kind = ActorType::Service;
+        assert!(describe(&service).body.starts_with("Locksmith resumed"));
+        service.actor = None;
+        assert!(describe(&service).body.starts_with("Someone resumed"));
+        assert_eq!(
+            describe(&payload(Kind::RelayDenied)).title,
+            "A request from an agent was blocked"
+        );
+        assert_eq!(describe(&payload(Kind::Test)).product, "Organization");
+    }
+
+    #[test]
+    fn a_stored_payload_with_a_field_outside_the_allow_list_is_refused() {
+        let mut v = serde_json::to_value(payload(Kind::AgentsPaused)).unwrap();
+        assert!(serde_json::from_value::<Payload>(v.clone()).is_ok());
+        v["note"] = "anything".into();
+        assert!(serde_json::from_value::<Payload>(v).is_err());
+    }
+
+    #[test]
+    fn times_are_written_with_milliseconds() {
+        let at =
+            time::OffsetDateTime::from_unix_timestamp_nanos(1_796_292_000_123_456_789).unwrap();
+        assert_eq!(iso_millis(at), "2026-12-03T10:00:00.123Z");
+    }
+}

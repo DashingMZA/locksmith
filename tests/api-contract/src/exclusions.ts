@@ -10,8 +10,8 @@ const RUST_DEFAULTS =
   "Served by Rust only since AR-7 (default environments): no second server to compare; covered by services/control-plane tests/projects.rs";
 const RUST_SESSIONS =
   "Served by Rust only since AR-7 (sessions, revoke, pause): no second server to compare; covered by services/control-plane tests/agent_control.rs";
-const NEST_ONLY_NOTIFY =
-  "Nest-only (N1): the Rust service has no notification route to compare; covered by apps/api notifications tests";
+const RUST_NOTIFY =
+  "Served by Rust only since AR-7 (N1 notifications): no second server to compare; covered by services/control-plane tests/notifications.rs";
 const RUST_ICON =
   "Served by Rust only since AR-7 (workspace icon): no second server to compare; covered by services/control-plane tests/orgs.rs";
 const RUST_AGENT_PROFILES =
@@ -42,14 +42,14 @@ export const EXCLUDED: Record<string, string> = {
   "PUT /v1/orgs/current/icon": RUST_ICON,
   "POST /internal/v1/audit/agent-refusals":
     "Gateway-only (T8): a service-token route the console never calls; covered by services/control-plane tests/audit.rs",
-  "GET /v1/notifications": NEST_ONLY_NOTIFY,
-  "POST /v1/notifications/{id}/read": NEST_ONLY_NOTIFY,
-  "POST /v1/notifications/read-all": NEST_ONLY_NOTIFY,
-  "GET /v1/notification-rules": NEST_ONLY_NOTIFY,
-  "PUT /v1/notification-rules": NEST_ONLY_NOTIFY,
-  "GET /v1/notification-channels": NEST_ONLY_NOTIFY,
-  "PUT /v1/notification-channels": NEST_ONLY_NOTIFY,
-  "POST /v1/notification-channels/test": NEST_ONLY_NOTIFY,
+  "GET /v1/notifications": RUST_NOTIFY,
+  "POST /v1/notifications/{id}/read": RUST_NOTIFY,
+  "POST /v1/notifications/read-all": RUST_NOTIFY,
+  "GET /v1/notification-rules": RUST_NOTIFY,
+  "PUT /v1/notification-rules": RUST_NOTIFY,
+  "GET /v1/notification-channels": RUST_NOTIFY,
+  "PUT /v1/notification-channels": RUST_NOTIFY,
+  "POST /v1/notification-channels/test": RUST_NOTIFY,
   "GET /v1/agent-sessions": RUST_SESSIONS,
   "POST /v1/agent-sessions/{session_id}/revoke": RUST_SESSIONS,
   "POST /v1/agent-sessions/revoke-all": RUST_SESSIONS,

@@ -6,15 +6,6 @@ import {
   WorkloadIdentitySchema,
 } from "../workload-identities/workload-identities.schemas.js";
 import { NewSecret, Secret, SecretParams, SecretVersion, SecretVersionListSchema } from "../secrets/secrets.schemas.js";
-import {
-  NewNotificationChannels,
-  NotificationChannels,
-  NotificationPage,
-  NotificationParams,
-  NotificationQuery,
-  NotificationRules,
-  NotificationTestResult,
-} from "../notifications/notifications.schemas.js";
 import { defineRoute, type RouteDef } from "./build.js";
 
 /**
@@ -26,54 +17,6 @@ export const routes: RouteDef[] = [];
 
 const E = (...c: number[]) => Object.fromEntries(c.map((s) => [s, null]));
 const envPath = "/v1/projects/{project_id}/environments";
-// N1 notifications: the inbox, rules and channels. Nest-only (NC-1).
-routes.push(
-  defineRoute({
-    method: "GET",
-    path: "/v1/notifications",
-    query: NotificationQuery,
-    responses: { 200: NotificationPage, ...E(400, 401, 403, 503) },
-  }),
-  defineRoute({
-    method: "POST",
-    path: "/v1/notifications/{id}/read",
-    params: NotificationParams,
-    responses: { 204: null, ...E(401, 403, 404, 503) },
-  }),
-  defineRoute({
-    method: "POST",
-    path: "/v1/notifications/read-all",
-    responses: { 204: null, ...E(401, 403, 503) },
-  }),
-  defineRoute({
-    method: "GET",
-    path: "/v1/notification-rules",
-    responses: { 200: NotificationRules, ...E(401, 403, 503) },
-  }),
-  defineRoute({
-    method: "PUT",
-    path: "/v1/notification-rules",
-    body: NotificationRules,
-    responses: { 200: NotificationRules, ...E(400, 401, 403, 422, 503) },
-  }),
-  defineRoute({
-    method: "GET",
-    path: "/v1/notification-channels",
-    responses: { 200: NotificationChannels, ...E(401, 403, 503) },
-  }),
-  defineRoute({
-    method: "PUT",
-    path: "/v1/notification-channels",
-    body: NewNotificationChannels,
-    responses: { 200: NotificationChannels, ...E(400, 401, 403, 503) },
-  }),
-  defineRoute({
-    method: "POST",
-    path: "/v1/notification-channels/test",
-    responses: { 200: NotificationTestResult, ...E(401, 403, 503) },
-  }),
-);
-
 /**
  * Workload identity routes (task 6.5 slice). NOT yet in `routes`: the route table still marks them `rust` until
  * a contract diff against the Rust service has been run. Their shape is held to the frozen openapi.json by

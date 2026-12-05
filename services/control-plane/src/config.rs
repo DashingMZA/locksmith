@@ -15,6 +15,7 @@ use crate::auth::abuse::{
 use crate::auth::human::HumanAuthConfig;
 use crate::auth::issuers::IssuerAccess;
 use crate::issuer_admin::IssuerAdminConfig;
+use crate::notify::mailer::{MailConfig, QueueConfig, SmtpConfig};
 use crate::seal_keys::CoreConfig;
 
 pub const ENV_DATABASE_URL: &str = "DATABASE_URL";
@@ -85,6 +86,25 @@ pub const ENV_OAUTH_ISSUER: &str = "LOCKSMITH_OAUTH_ISSUER";
 pub const ENV_CORE_URL: &str = "LOCKSMITH_CORE_URL";
 /// The service token this API presents to the core. Required with [`ENV_CORE_URL`].
 pub const ENV_CORE_SERVICE_TOKEN: &str = "LOCKSMITH_CORE_SERVICE_TOKEN";
+/// The SMTP relay for notification email (N1): Mailpit locally, any relay in a self-hosted
+/// install. Set with [`ENV_SMTP_PORT`] and [`ENV_SMTP_FROM`]; it wins over the mail queue.
+pub const ENV_SMTP_HOST: &str = "SMTP_HOST";
+pub const ENV_SMTP_PORT: &str = "SMTP_PORT";
+/// The sender, e.g. `Locksmith <alerts@example.com>`.
+pub const ENV_SMTP_FROM: &str = "SMTP_FROM";
+/// `1`: TLS from the first byte (port 465).
+pub const ENV_SMTP_SECURE: &str = "SMTP_SECURE";
+pub const ENV_SMTP_USER: &str = "SMTP_USER";
+/// Secret value: never logged.
+pub const ENV_SMTP_PASSWORD: &str = "SMTP_PASSWORD";
+/// The SQS queue a mailer function reads (Locksmith Cloud). Needs the AWS keys the process runs
+/// with ([`ENV_AWS_ACCESS_KEY_ID`], [`ENV_AWS_SECRET_ACCESS_KEY`]), which Lambda sets.
+pub const ENV_MAIL_QUEUE_URL: &str = "LOCKSMITH_MAIL_QUEUE_URL";
+pub const ENV_AWS_ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
+/// Secret value: never logged.
+pub const ENV_AWS_SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
+/// Secret value: never logged.
+pub const ENV_AWS_SESSION_TOKEN: &str = "AWS_SESSION_TOKEN";
 pub const ENV_ISSUER_ADMIN_URL: &str = "LOCKSMITH_ISSUER_ADMIN_URL";
 /// The realm whose users and clients the admin client manages.
 pub const ENV_ISSUER_ADMIN_REALM: &str = "LOCKSMITH_ISSUER_ADMIN_REALM";
@@ -181,6 +201,9 @@ pub struct Config {
     /// The agent sign-in for MCP clients (c1). `None` when `LOCKSMITH_CONSOLE_URL` is unset.
     /// Public values only.
     pub agent_oauth: Option<AgentOAuth>,
+    /// The mail transport for notification email (N1): SMTP, else the queue. `None`: no email
+    /// channel.
+    pub mail: Option<MailConfig>,
     /// The web console's origins allowed by CORS (`LOCKSMITH_WEB_ORIGINS`). Public values only.
     pub web_origins: Vec<String>,
 }
@@ -352,6 +375,7 @@ impl Config {
         let issuer_admin = issuer_admin_from(&get, human_auth.is_some())?;
         let core = core_from(&get)?;
         let agent_oauth = agent_oauth_from(&get)?;
+        let mail = mail_from(&get)?;
 
         let workload_issuers = IssuerAccess {
             allow_private_hosts: match get(ENV_WORKLOAD_ALLOW_PRIVATE_ISSUERS).as_deref() {
@@ -417,6 +441,7 @@ impl Config {
             issuer_admin,
             core,
             agent_oauth,
+            mail,
             web_origins,
         })
     }
@@ -467,6 +492,54 @@ fn agent_oauth_from(
         return Err(ConfigError::Invalid(ENV_OAUTH_ISSUER));
     }
     Ok(Some(AgentOAuth::new(&console, issuer.as_deref())))
+}
+
+/// The mail transport: SMTP when `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` are all set, else the
+/// queue when `LOCKSMITH_MAIL_QUEUE_URL` is set (it then needs the AWS keys), else none.
+fn mail_from(get: &impl Fn(&str) -> Option<String>) -> Result<Option<MailConfig>, ConfigError> {
+    let value = |var: &'static str| {
+        get(var)
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    let secret = |var: &'static str| value(var).map(SecretString::from);
+    if let (Some(host), Some(port), Some(from)) = (
+        value(ENV_SMTP_HOST),
+        value(ENV_SMTP_PORT),
+        value(ENV_SMTP_FROM),
+    ) {
+        return Ok(Some(MailConfig::Smtp(SmtpConfig {
+            host,
+            port: port
+                .parse()
+                .ok()
+                .filter(|p| *p != 0)
+                .ok_or(ConfigError::Invalid(ENV_SMTP_PORT))?,
+            from,
+            secure: match value(ENV_SMTP_SECURE).as_deref() {
+                None | Some("0") => false,
+                Some("1") => true,
+                Some(_) => return Err(ConfigError::Invalid(ENV_SMTP_SECURE)),
+            },
+            user: value(ENV_SMTP_USER),
+            password: secret(ENV_SMTP_PASSWORD),
+        })));
+    }
+    let Some(queue_url) = value(ENV_MAIL_QUEUE_URL) else {
+        return Ok(None);
+    };
+    if !is_http_url(&queue_url) {
+        return Err(ConfigError::Invalid(ENV_MAIL_QUEUE_URL));
+    }
+    Ok(Some(MailConfig::Queue(QueueConfig {
+        queue_url,
+        region: value(ENV_AWS_REGION),
+        access_key_id: value(ENV_AWS_ACCESS_KEY_ID)
+            .ok_or(ConfigError::Missing(ENV_AWS_ACCESS_KEY_ID))?,
+        secret_access_key: secret(ENV_AWS_SECRET_ACCESS_KEY)
+            .ok_or(ConfigError::Missing(ENV_AWS_SECRET_ACCESS_KEY))?,
+        session_token: secret(ENV_AWS_SESSION_TOKEN),
+    })))
 }
 
 /// `LOCKSMITH_CORE_URL` with `LOCKSMITH_CORE_SERVICE_TOKEN`, or neither (an unset or empty URL
@@ -732,6 +805,75 @@ mod tests {
         for (var, bad) in [(ENV_CONSOLE_URL, "console"), (ENV_OAUTH_ISSUER, "gw")] {
             let err = Config::from_lookup(lookup(&with(&[console, (var, bad)])));
             assert_eq!(err.err().unwrap(), ConfigError::Invalid(var));
+        }
+    }
+
+    #[test]
+    fn mail_prefers_smtp_then_the_queue_else_none() {
+        let mail = |extra: &[(&'static str, &'static str)]| {
+            Config::from_lookup(lookup(&with(extra))).map(|c| c.mail)
+        };
+        assert!(mail(&[]).ok().unwrap().is_none());
+        let smtp = [
+            (ENV_SMTP_HOST, "localhost"),
+            (ENV_SMTP_PORT, "1025"),
+            (ENV_SMTP_FROM, "Locksmith <alerts@locksmith.test>"),
+        ];
+        let queue = [
+            (
+                ENV_MAIL_QUEUE_URL,
+                "https://sqs.us-east-1.amazonaws.com/1/mail",
+            ),
+            (ENV_AWS_ACCESS_KEY_ID, "AKIDEXAMPLE"),
+            (ENV_AWS_SECRET_ACCESS_KEY, "test-only"),
+        ];
+        match mail(&smtp).ok().unwrap() {
+            Some(MailConfig::Smtp(c)) => {
+                assert_eq!(
+                    (c.host.as_str(), c.port, c.secure),
+                    ("localhost", 1025, false)
+                );
+                assert!(c.user.is_none() && c.password.is_none());
+            }
+            _ => panic!("expected SMTP"),
+        }
+        match mail(&queue).ok().unwrap() {
+            Some(MailConfig::Queue(c)) => {
+                assert_eq!(c.access_key_id, "AKIDEXAMPLE");
+                assert!(c.region.is_none() && c.session_token.is_none());
+            }
+            _ => panic!("expected the queue"),
+        }
+        // SMTP wins when both are set; half an SMTP configuration is not one.
+        let both: Vec<_> = smtp.iter().chain(&queue).copied().collect();
+        assert!(matches!(
+            mail(&both).ok().unwrap(),
+            Some(MailConfig::Smtp(_))
+        ));
+        assert!(mail(&smtp[..2]).ok().unwrap().is_none());
+        for (extra, err) in [
+            (
+                vec![smtp[0], (ENV_SMTP_PORT, "smtp"), smtp[2]],
+                ConfigError::Invalid(ENV_SMTP_PORT),
+            ),
+            (
+                smtp.iter()
+                    .copied()
+                    .chain([(ENV_SMTP_SECURE, "yes")])
+                    .collect(),
+                ConfigError::Invalid(ENV_SMTP_SECURE),
+            ),
+            (
+                vec![(ENV_MAIL_QUEUE_URL, "mail")],
+                ConfigError::Invalid(ENV_MAIL_QUEUE_URL),
+            ),
+            (
+                queue[..2].to_vec(),
+                ConfigError::Missing(ENV_AWS_SECRET_ACCESS_KEY),
+            ),
+            (vec![queue[0]], ConfigError::Missing(ENV_AWS_ACCESS_KEY_ID)),
+        ] {
+            assert_eq!(mail(&extra).err(), Some(err));
         }
     }
 

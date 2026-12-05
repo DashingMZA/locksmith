@@ -1,0 +1,606 @@
+//! Notifications (N1) against a real Postgres as the app role (row-level security applies):
+//! fan-out from committed ledger rows, the inbox, rules and channels, and email delivery through
+//! a stand-in mailer. The SMTP and queue mailers themselves are in `tests/mailer.rs`.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+
+use axum::http::StatusCode;
+use common::people::{Person, World};
+use ls_audit::{Actor, Attrs, Event, Text, attr, kind, outcome};
+use ls_control_plane::app::AgentOAuth;
+use ls_control_plane::audit;
+use ls_control_plane::db::sql;
+use ls_control_plane::notify::delivery::MAX_ATTEMPTS;
+use ls_control_plane::notify::mailer::{MailError, MailFuture, Mailer, OutboundMail};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const CANARY: &str = "canary-9f2c-not-a-secret-but-must-not-leak";
+
+/// A mailer that keeps what it was given, and can be told to fail.
+#[derive(Default)]
+struct Outbox {
+    sent: Mutex<Vec<OutboundMail>>,
+    fail: Mutex<Option<MailError>>,
+}
+
+impl Outbox {
+    fn sent(&self) -> Vec<OutboundMail> {
+        self.sent.lock().unwrap().clone()
+    }
+}
+
+impl Mailer for Outbox {
+    fn kind(&self) -> &'static str {
+        "test"
+    }
+
+    fn send<'a>(&'a self, mail: &'a OutboundMail) -> MailFuture<'a> {
+        Box::pin(async move {
+            if let Some(e) = *self.fail.lock().unwrap() {
+                return Err(e);
+            }
+            self.sent.lock().unwrap().push(mail.clone());
+            Ok(())
+        })
+    }
+}
+
+struct Setup {
+    w: World,
+    outbox: Arc<Outbox>,
+    bob: Person,
+    alice: Person,
+}
+
+/// The app with a mailer and a console address; Bob and Alice each own their personal org.
+async fn setup() -> Setup {
+    let outbox = Arc::new(Outbox::default());
+    let mailer = outbox.clone();
+    let w = World::start_with(|s| {
+        s.with_mailer(mailer)
+            .with_agent_oauth(AgentOAuth::new("https://console.example.test", None))
+    })
+    .await;
+    let bob = w.person("bob").await;
+    let alice = w.person("alice").await;
+    Setup {
+        w,
+        outbox,
+        bob,
+        alice,
+    }
+}
+
+/// Appends a ledger event as the API does, in its own committed transaction.
+async fn ledger(w: &World, org: Uuid, event: Event) {
+    w.pg.app_db(Default::default())
+        .with_org(org, move |c| {
+            Box::pin(async move { audit::append(c, org, &event).await.map(|_| ()) })
+        })
+        .await
+        .map_err(|e: sql::Error| e)
+        .unwrap();
+}
+
+fn paused(who: &Person, org: Uuid) -> Event {
+    audit::agents_paused(Actor::User(who.id), org, true)
+}
+
+async fn inbox(w: &World, who: &str) -> Value {
+    w.as_(who)
+        .get("/v1/notifications")
+        .await
+        .expect(StatusCode::OK)
+        .body
+}
+
+fn items(page: &Value) -> &Vec<Value> {
+    page["items"].as_array().unwrap()
+}
+
+fn has_kind(page: &Value, kind: &str) -> bool {
+    items(page).iter().any(|i| i["kind"] == kind)
+}
+
+/// The org's email deliveries as `(state, attempts, last_error_code)`, oldest first.
+async fn deliveries(w: &World, org: Uuid) -> Vec<(String, i32, Option<String>)> {
+    let mut c = w.pg.admin().await;
+    sql::query_as(
+        "SELECT state, attempts, last_error_code FROM notification_deliveries \
+         WHERE org_id = $1 AND channel = 'email' ORDER BY created_at, id",
+    )
+    .bind(org)
+    .fetch_all(&mut c)
+    .await
+    .unwrap()
+}
+
+fn kinds(ledger: &[(String, String, Option<String>, String)], kind: &str) -> usize {
+    ledger.iter().filter(|e| e.0 == kind).count()
+}
+
+#[tokio::test]
+async fn a_pause_reaches_the_owners_inbox_and_email_with_the_same_words_and_nobody_else() {
+    let Setup { w, outbox, bob, .. } = setup().await;
+    let carol = w.person("carol").await;
+    w.plant(bob.org, carol.id, "member").await;
+
+    let mut event = paused(&bob, bob.org);
+    event.attrs = Attrs::new().text(attr::CLAIMS, Text::parse(CANARY).unwrap());
+    ledger(&w, bob.org, event).await;
+
+    let page = inbox(&w, "bob").await;
+    let item = items(&page)
+        .iter()
+        .find(|i| i["kind"] == "agents.paused")
+        .unwrap();
+    assert_eq!(item["title"], "All agents are paused");
+    assert!(
+        item["body"]
+            .as_str()
+            .unwrap()
+            .contains("bob@acme.test paused every agent")
+    );
+    assert_eq!(item["level"], "urgent");
+    assert_eq!(item["product"], "Agent Gateway");
+    assert_eq!(item["payload"]["link"], "/access/agents");
+    assert_eq!(item["payload"]["actor"]["type"], "user");
+    assert_eq!(item["read_at"], Value::Null);
+    assert!(page["unread_count"].as_i64().unwrap() >= 1);
+
+    // The member sees nothing; the email went to the owner only, once.
+    let hers = w
+        .as_("carol")
+        .org(bob.org)
+        .get("/v1/notifications")
+        .await
+        .expect(StatusCode::OK)
+        .body;
+    assert!(!has_kind(&hers, "agents.paused"));
+    let sent = outbox.sent();
+    assert_eq!(
+        sent.iter().map(|m| m.to.as_str()).collect::<Vec<_>>(),
+        ["bob@acme.test"]
+    );
+    let mail = &sent[0];
+    assert_eq!(mail.subject, "Action needed: All agents are paused");
+    assert!(mail.html.contains("All agents are paused"));
+    assert!(mail.html.contains("cid:locksmith-logo-light"));
+    assert!(
+        mail.text
+            .contains("https://console.example.test/#/access/agents")
+    );
+    assert_eq!(
+        mail.inline
+            .iter()
+            .map(|i| i.content_id.as_str())
+            .collect::<Vec<_>>(),
+        ["locksmith-logo-light", "locksmith-logo-dark"]
+    );
+    let last = deliveries(&w, bob.org).await.pop().unwrap();
+    assert_eq!((last.0.as_str(), last.1), ("sent", 1));
+
+    // Nothing outside the allow-list reached the inbox, the email or the stored row.
+    let stored: String = {
+        let mut c = w.pg.admin().await;
+        sql::query_scalar(
+            "SELECT payload::text FROM notifications WHERE org_id = $1 ORDER BY created_at DESC",
+        )
+        .bind(bob.org)
+        .fetch_one(&mut c)
+        .await
+        .unwrap()
+    };
+    for text in [&page.to_string(), &mail.html, &mail.text, &stored] {
+        assert!(!text.contains(CANARY));
+    }
+}
+
+#[tokio::test]
+async fn ignores_kinds_that_are_not_notifiable_and_never_writes_an_item_twice() {
+    let Setup { w, outbox, bob, .. } = setup().await;
+    let before = items(&inbox(&w, "bob").await).len();
+    ledger(&w, bob.org, audit::org_renamed(bob.id, bob.org)).await;
+    ledger(
+        &w,
+        bob.org,
+        audit::agents_paused(Actor::User(bob.id), bob.org, false),
+    )
+    .await;
+    let once = inbox(&w, "bob").await;
+    let twice = inbox(&w, "bob").await;
+    assert_eq!(items(&once).len(), before + 1);
+    assert_eq!(items(&twice).len(), before + 1);
+    assert_eq!(items(&once)[0]["kind"], "agents.resumed");
+    // A resume is inbox only by default.
+    assert!(outbox.sent().is_empty());
+}
+
+#[tokio::test]
+async fn names_the_agent_of_a_one_session_revoke_and_counts_a_revoke_all() {
+    let Setup { w, bob, .. } = setup().await;
+    let agent = Uuid::now_v7();
+    w.exec(
+        "INSERT INTO agents (org_id, id, name, enrollment_hash) \
+         VALUES ($1, $2, 'claude-laptop', '$argon2id$stub')",
+        &[bob.org, agent],
+    )
+    .await;
+    let actor = Actor::User(bob.id);
+    ledger(&w, bob.org, audit::session_revoked(actor, agent, agent)).await;
+    ledger(&w, bob.org, audit::sessions_revoked(actor, bob.org, 3)).await;
+    let page = inbox(&w, "bob").await;
+    let (all, single) = (&items(&page)[0], &items(&page)[1]);
+    assert_eq!(single["title"], "A session of claude-laptop was revoked");
+    assert_eq!(single["level"], "action");
+    assert_eq!(all["title"], "Every live agent session was revoked");
+    assert!(
+        all["body"]
+            .as_str()
+            .unwrap()
+            .contains("ended 3 live sessions")
+    );
+    assert_eq!(all["payload"]["count"], 3);
+}
+
+#[tokio::test]
+async fn keeps_each_orgs_items_to_itself() {
+    let Setup { w, bob, alice, .. } = setup().await;
+    ledger(&w, alice.org, paused(&alice, alice.org)).await;
+    ledger(&w, bob.org, paused(&bob, bob.org)).await;
+    let mine = inbox(&w, "alice").await;
+    assert_eq!(items(&mine).len(), 1);
+    let id = items(&mine)[0]["id"].as_str().unwrap().to_owned();
+    assert!(items(&inbox(&w, "bob").await).iter().all(|i| i["id"] != id));
+    // Bob cannot mark Alice's item read: it does not exist for him.
+    w.as_("bob")
+        .post(&format!("/v1/notifications/{id}/read"), Value::Null)
+        .await
+        .expect(StatusCode::NOT_FOUND);
+    w.as_("bob")
+        .post("/v1/notifications/not-an-id/read", Value::Null)
+        .await
+        .expect(StatusCode::NOT_FOUND);
+    // The dev org header names no person, so it has no inbox.
+    w.anonymous()
+        .dev(alice.org)
+        .get("/v1/notifications")
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn marks_one_or_all_read_for_the_caller_only() {
+    let Setup { w, bob, .. } = setup().await;
+    for on in [false, true, false] {
+        ledger(
+            &w,
+            bob.org,
+            audit::agents_paused(Actor::User(bob.id), bob.org, on),
+        )
+        .await;
+    }
+    let page = inbox(&w, "bob").await;
+    let unread = page["unread_count"].as_i64().unwrap();
+    assert_eq!(unread, 3);
+    let id = items(&page)[0]["id"].as_str().unwrap();
+    for _ in 0..2 {
+        // Marking it read again changes nothing.
+        w.as_("bob")
+            .post(&format!("/v1/notifications/{id}/read"), Value::Null)
+            .await
+            .expect(StatusCode::NO_CONTENT);
+    }
+    let after = inbox(&w, "bob").await;
+    assert_eq!(after["unread_count"], unread - 1);
+    assert!(items(&after)[0]["read_at"].is_string());
+    let only = w
+        .as_("bob")
+        .get("/v1/notifications?unread=true")
+        .await
+        .expect(StatusCode::OK)
+        .body;
+    assert_eq!(items(&only).len(), 2);
+    w.as_("bob")
+        .post("/v1/notifications/read-all", Value::Null)
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    assert_eq!(inbox(&w, "bob").await["unread_count"], 0);
+    let only = w
+        .as_("bob")
+        .get("/v1/notifications?unread=true")
+        .await
+        .expect(StatusCode::OK)
+        .body;
+    assert_eq!(only["items"], json!([]));
+    w.as_("bob")
+        .get("/v1/notifications?unread=maybe")
+        .await
+        .expect(StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn only_owners_and_admins_read_or_change_rules_and_channels() {
+    let Setup { w, bob, .. } = setup().await;
+    let carol = w.person("carol").await;
+    w.plant(bob.org, carol.id, "member").await;
+    let hers = || w.as_("carol").org(bob.org);
+    hers()
+        .get("/v1/notification-rules")
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    hers()
+        .put(
+            "/v1/notification-channels",
+            json!({ "email": { "enabled": false } }),
+        )
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    hers()
+        .post("/v1/notification-channels/test", Value::Null)
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    let rules = w
+        .as_("bob")
+        .get("/v1/notification-rules")
+        .await
+        .expect(StatusCode::OK)
+        .body;
+    let rules = rules["rules"].as_array().unwrap();
+    assert!(
+        rules.contains(&json!({ "kind": "agents.paused", "channel": "email", "enabled": true }))
+    );
+    assert!(
+        rules.contains(&json!({ "kind": "agents.resumed", "channel": "email", "enabled": false }))
+    );
+    // An admin may too.
+    w.plant(bob.org, carol.id, "admin").await;
+    hers()
+        .get("/v1/notification-rules")
+        .await
+        .expect(StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_rule_switched_off_stops_that_email_and_records_one_ledger_event() {
+    let Setup { w, outbox, bob, .. } = setup().await;
+    let off =
+        json!({ "rules": [{ "kind": "agents.paused", "channel": "email", "enabled": false }] });
+    let reply = w
+        .as_("bob")
+        .put("/v1/notification-rules", off.clone())
+        .await
+        .expect(StatusCode::OK);
+    assert!(
+        reply.body["rules"]
+            .as_array()
+            .unwrap()
+            .contains(&off["rules"][0])
+    );
+    let log = w.ledger(bob.org).await;
+    assert_eq!(kinds(&log, "notification.rules_changed"), 1);
+    let (_, actor, target, attrs) = log.last().unwrap();
+    assert_eq!(actor, &format!("user:{}", bob.id));
+    assert_eq!(target.as_deref(), Some(format!("org:{}", bob.org).as_str()));
+    assert_eq!(attrs, "{}");
+    // The same state again records nothing.
+    w.as_("bob")
+        .put("/v1/notification-rules", off)
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(
+        kinds(&w.ledger(bob.org).await, "notification.rules_changed"),
+        1
+    );
+
+    ledger(&w, bob.org, paused(&bob, bob.org)).await;
+    assert_eq!(items(&inbox(&w, "bob").await)[0]["kind"], "agents.paused");
+    assert!(outbox.sent().is_empty());
+
+    let put = |body: Value| w.as_("bob").put("/v1/notification-rules", body);
+    put(json!({ "rules": [{ "kind": "agents.paused", "channel": "slack", "enabled": true }] }))
+        .await
+        .expect(StatusCode::UNPROCESSABLE_ENTITY);
+    for bad in [
+        json!({ "rules": [{ "kind": "secret.read", "channel": "email", "enabled": true }] }),
+        json!({ "rules": [{ "kind": "agents.paused", "channel": "email" }] }),
+        json!({ "rules": [], "more": 1 }),
+    ] {
+        put(bad).await.expect(StatusCode::BAD_REQUEST);
+    }
+}
+
+#[tokio::test]
+async fn email_off_and_on_for_the_whole_org_and_a_test_email() {
+    let Setup { w, outbox, bob, .. } = setup().await;
+    let put = |on: bool| {
+        w.as_("bob").put(
+            "/v1/notification-channels",
+            json!({ "email": { "enabled": on } }),
+        )
+    };
+    let off = put(false).await.expect(StatusCode::OK).body;
+    assert_eq!(
+        off["email"],
+        json!({ "available": true, "enabled": false, "delivery_failed": false })
+    );
+    let on = put(true).await.expect(StatusCode::OK).body;
+    assert_eq!(on["email"]["enabled"], true);
+    assert_eq!(on["slack"], json!({ "configured": false }));
+    assert_eq!(
+        kinds(&w.ledger(bob.org).await, "notification.rules_changed"),
+        2
+    );
+    // On again changes nothing, so it records nothing.
+    put(true).await.expect(StatusCode::OK);
+    assert_eq!(
+        kinds(&w.ledger(bob.org).await, "notification.rules_changed"),
+        2
+    );
+
+    let test = w
+        .as_("bob")
+        .post("/v1/notification-channels/test", Value::Null)
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(test.body, json!({ "state": "queued" }));
+    let page = inbox(&w, "bob").await;
+    // A test belongs in the mailbox, not in the inbox's unread count.
+    assert_eq!(page["unread_count"], 0);
+    let mail = outbox.sent().pop().unwrap();
+    assert_eq!(mail.to, "bob@acme.test");
+    assert_eq!(mail.subject, "Email alerts work");
+    assert!(
+        mail.text
+            .contains("https://console.example.test/#/notifications")
+    );
+}
+
+#[tokio::test]
+async fn without_a_mail_transport_there_is_no_email_channel_and_no_email_row() {
+    let w = World::start().await;
+    let alice = w.person("alice").await;
+    let channels = w
+        .as_("alice")
+        .get("/v1/notification-channels")
+        .await
+        .expect(StatusCode::OK)
+        .body;
+    assert_eq!(channels["email"]["available"], false);
+    let test = w
+        .as_("alice")
+        .post("/v1/notification-channels/test", Value::Null)
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(test.body, json!({ "state": "unavailable" }));
+    ledger(&w, alice.org, paused(&alice, alice.org)).await;
+    assert!(has_kind(&inbox(&w, "alice").await, "agents.paused"));
+    assert!(deliveries(&w, alice.org).await.is_empty());
+}
+
+#[tokio::test]
+async fn retries_with_backoff_then_fails_once_with_a_fixed_slug_and_one_ledger_event() {
+    let Setup {
+        w, outbox, alice, ..
+    } = setup().await;
+    *outbox.fail.lock().unwrap() = Some(MailError::UNREACHABLE);
+    ledger(&w, alice.org, paused(&alice, alice.org)).await;
+    for attempt in 1..=MAX_ATTEMPTS {
+        inbox(&w, "alice").await;
+        // Not due again until the backoff passes: a second read tries nothing.
+        inbox(&w, "alice").await;
+        let last = deliveries(&w, alice.org).await.pop().unwrap();
+        assert_eq!(last.1, attempt);
+        w.exec(
+            "UPDATE notification_deliveries SET next_attempt_at = now() \
+             WHERE org_id = $1 AND state = 'pending'",
+            &[alice.org],
+        )
+        .await;
+    }
+    assert_eq!(
+        deliveries(&w, alice.org).await.pop().unwrap(),
+        (
+            "failed".to_owned(),
+            MAX_ATTEMPTS,
+            Some("email.unreachable".to_owned())
+        )
+    );
+    let failed = |log: &[(String, String, Option<String>, String)]| {
+        log.iter()
+            .filter(|e| e.0 == "notification.delivery_failed")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let log = failed(&w.ledger(alice.org).await);
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].1, "service:control_plane");
+    assert_eq!(
+        serde_json::from_str::<Value>(&log[0].3).unwrap(),
+        json!({ "channel": { "code": "email" }, "reason": { "code": "unreachable" } })
+    );
+    // Nothing more is tried, and the owner sees the failure.
+    inbox(&w, "alice").await;
+    assert_eq!(failed(&w.ledger(alice.org).await).len(), 1);
+    let channels = w
+        .as_("alice")
+        .get("/v1/notification-channels")
+        .await
+        .expect(StatusCode::OK)
+        .body;
+    assert_eq!(channels["email"]["delivery_failed"], true);
+    // The failure is recorded with the error outcome.
+    let outcome_of: String = {
+        let mut c = w.pg.admin().await;
+        sql::query_scalar("SELECT outcome FROM audit_events WHERE org_id = $1 AND kind = $2")
+            .bind(alice.org)
+            .bind(kind::NOTIFICATION_DELIVERY_FAILED.as_str())
+            .fetch_one(&mut c)
+            .await
+            .unwrap()
+    };
+    assert_eq!(outcome_of, outcome::ERROR.as_str());
+}
+
+#[tokio::test]
+async fn a_refusal_that_cannot_change_fails_at_once() {
+    let Setup {
+        w, outbox, alice, ..
+    } = setup().await;
+    *outbox.fail.lock().unwrap() = Some(MailError::REJECTED);
+    ledger(&w, alice.org, paused(&alice, alice.org)).await;
+    inbox(&w, "alice").await;
+    assert_eq!(
+        deliveries(&w, alice.org).await.pop().unwrap(),
+        ("failed".to_owned(), 1, Some("email.rejected".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn a_recipient_without_a_verified_address_gets_no_email() {
+    let Setup {
+        w, outbox, alice, ..
+    } = setup().await;
+    w.exec(
+        "UPDATE users SET email_verified = false WHERE id = $1",
+        &[alice.id],
+    )
+    .await;
+    ledger(&w, alice.org, paused(&alice, alice.org)).await;
+    assert!(has_kind(&inbox(&w, "alice").await, "agents.paused"));
+    assert!(outbox.sent().is_empty());
+    assert_eq!(
+        deliveries(&w, alice.org).await.pop().unwrap(),
+        (
+            "failed".to_owned(),
+            1,
+            Some("email.no_recipient".to_owned())
+        )
+    );
+}
+
+#[tokio::test]
+async fn the_background_pass_delivers_for_every_org_without_anyone_reading() {
+    let Setup {
+        w,
+        outbox,
+        bob,
+        alice,
+    } = setup().await;
+    ledger(&w, bob.org, paused(&bob, bob.org)).await;
+    ledger(&w, alice.org, paused(&alice, alice.org)).await;
+    let db = w.pg.app_db(Default::default());
+    let mailer: Arc<dyn Mailer> = outbox.clone();
+    ls_control_plane::notify::run_all(&db, Some(&mailer), Some("https://console.example.test"))
+        .await;
+    let mut to: Vec<String> = outbox.sent().into_iter().map(|m| m.to).collect();
+    to.sort();
+    assert_eq!(to, ["alice@acme.test", "bob@acme.test"]);
+    // A second pass sends nothing again.
+    ls_control_plane::notify::run_all(&db, Some(&mailer), Some("https://console.example.test"))
+        .await;
+    assert_eq!(outbox.sent().len(), 2);
+}

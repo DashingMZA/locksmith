@@ -20,6 +20,7 @@ pub mod mcp_endpoint;
 pub mod mcp_store;
 pub mod mcp_tools;
 pub mod migrate;
+pub mod notify;
 pub mod oauth_clients;
 pub mod problem;
 pub mod project_access;
