@@ -32,6 +32,9 @@ pub struct Environment {
     pub description: String,
     /// Tagged production: guarded in the console. Not tied to the environment's name or place.
     pub production: bool,
+    /// Restricted: only the workspace's owners and admins, the project's admins and those
+    /// granted it reach its secrets (PK-3).
+    pub restricted: bool,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
@@ -83,6 +86,7 @@ fn from_row(r: &sql::PgRow) -> sql::Result<Environment> {
         name: r.try_get("name")?,
         description: r.try_get("description")?,
         production: r.try_get("production")?,
+        restricted: r.try_get("restricted")?,
         created_at: utc(r, "created_at")?,
         updated_at: utc(r, "updated_at")?,
     })
@@ -124,7 +128,7 @@ pub async fn create(
                 plans::room(c, org.org_id, Counted::EnvironmentsIn(project_id)).await?;
                 let row = sql::query(concat!(
                     "INSERT INTO environments (org_id, project_id, name, description, production) \
-                     VALUES ($1, $2, $3, $4, $5) RETURNING project_id, production, ",
+                     VALUES ($1, $2, $3, $4, $5) RETURNING project_id, production, restricted, ",
                     common_cols!()
                 ))
                 .bind(org.org_id)
@@ -167,9 +171,15 @@ pub async fn get_one(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                access.require(c, project_id, ProjectRole::Viewer).await?;
+                let reach = access.require_open(c, project_id).await?;
+                // Through grants only, just the granted environments exist (PK-2).
+                if reach.granted_only(project_id)
+                    && reach.granted_in(project_id, environment_id).is_none()
+                {
+                    return Err(ApiError::not_found());
+                }
                 let row = sql::query(concat!(
-                    "SELECT project_id, production, ",
+                    "SELECT project_id, production, restricted, ",
                     common_cols!(),
                     " FROM environments WHERE id = $1 AND project_id = $2"
                 ))
@@ -209,21 +219,26 @@ pub async fn list(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                access.require(c, project_id, ProjectRole::Viewer).await?;
+                let reach = access.require_open(c, project_id).await?;
+                // Through grants only, just the granted environments are listed (PK-2).
+                let only: Option<Vec<Uuid>> = reach
+                    .granted_only(project_id)
+                    .then(|| reach.granted_targets(project_id).0);
                 exists_or_404(
                     c,
                     sql::query_scalar("SELECT 1 FROM projects WHERE id = $1").bind(project_id),
                 )
                 .await?;
                 let rows = sql::query(concat!(
-                    "SELECT project_id, production, ",
+                    "SELECT project_id, production, restricted, ",
                     common_cols!(),
                     " FROM environments WHERE project_id = $1 AND ($2::uuid IS NULL OR id > $2) \
-                     ORDER BY id LIMIT $3"
+                     AND ($4::uuid[] IS NULL OR id = ANY($4)) ORDER BY id LIMIT $3"
                 ))
                 .bind(project_id)
                 .bind(page.after)
                 .bind(page.fetch())
+                .bind(only)
                 .fetch_all(c)
                 .await?;
                 all(&rows, from_row)
@@ -263,7 +278,7 @@ pub async fn patch(
                 let row = sql::query(concat!(
                     "UPDATE environments SET name = COALESCE($3, name), \
                      description = COALESCE($4, description), production = COALESCE($5, production), \
-                     updated_at = now() WHERE id = $1 AND project_id = $2 RETURNING project_id, production, ",
+                     updated_at = now() WHERE id = $1 AND project_id = $2 RETURNING project_id, production, restricted, ",
                     common_cols!()
                 ))
                 .bind(environment_id)

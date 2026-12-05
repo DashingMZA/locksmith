@@ -81,6 +81,139 @@ impl ProjectScope {
     }
 }
 
+/// A key or a whole environment given to the caller, to them or to one of their groups (PK-1,
+/// PK-2). Unexpired only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Granted {
+    pub project_id: Uuid,
+    pub environment_id: Uuid,
+    /// `None`: every secret of the environment, new ones included.
+    pub secret_id: Option<Uuid>,
+    /// Also writes new versions (PK-4).
+    pub can_write: bool,
+}
+
+/// A caller's whole reach: project roles, and grants that add to them (never take away).
+#[derive(Debug, Clone, Default)]
+pub struct Reach {
+    pub scope: ProjectScope,
+    pub grants: Vec<Granted>,
+}
+
+impl Reach {
+    /// Whether the caller may open the project: a role on it, or a grant in it.
+    pub fn opens(&self, project_id: Uuid) -> bool {
+        self.scope.role_on(project_id).is_some()
+            || self.grants.iter().any(|g| g.project_id == project_id)
+    }
+
+    /// `404` unless the caller may open the project.
+    pub fn require_open(&self, project_id: Uuid) -> Result<(), ApiError> {
+        if self.opens(project_id) {
+            Ok(())
+        } else {
+            Err(ApiError::not_found())
+        }
+    }
+
+    /// Whether the caller opens the project only through grants (no role on it): they then see
+    /// only the granted environments and secrets.
+    pub fn granted_only(&self, project_id: Uuid) -> bool {
+        self.scope.role_on(project_id).is_none() && self.opens(project_id)
+    }
+
+    /// The projects the caller may open: `None` for all of them.
+    pub fn visible(&self) -> Option<Vec<Uuid>> {
+        let mut ids = self.scope.visible()?;
+        for g in &self.grants {
+            if !ids.contains(&g.project_id) {
+                ids.push(g.project_id);
+            }
+        }
+        Some(ids)
+    }
+
+    /// The grant on one secret (directly or through its whole environment): `Some(can_write)`,
+    /// the stronger of several.
+    pub fn granted(&self, project_id: Uuid, environment_id: Uuid, secret_id: Uuid) -> Option<bool> {
+        self.grants
+            .iter()
+            .filter(|g| {
+                g.project_id == project_id
+                    && g.environment_id == environment_id
+                    && g.secret_id.is_none_or(|s| s == secret_id)
+            })
+            .map(|g| g.can_write)
+            .max()
+    }
+
+    /// The grant on a whole environment: `Some(can_write)`.
+    pub fn granted_environment(&self, project_id: Uuid, environment_id: Uuid) -> Option<bool> {
+        self.grants
+            .iter()
+            .filter(|g| {
+                g.project_id == project_id
+                    && g.environment_id == environment_id
+                    && g.secret_id.is_none()
+            })
+            .map(|g| g.can_write)
+            .max()
+    }
+
+    /// Whether any grant reaches into the environment, and whether one of them writes.
+    pub fn granted_in(&self, project_id: Uuid, environment_id: Uuid) -> Option<bool> {
+        self.grants
+            .iter()
+            .filter(|g| g.project_id == project_id && g.environment_id == environment_id)
+            .map(|g| g.can_write)
+            .max()
+    }
+
+    /// For a caller who opens the project through grants only: the environments they reach and
+    /// the single secrets granted (an environment grant shows every secret in it).
+    pub fn granted_targets(&self, project_id: Uuid) -> (Vec<Uuid>, Vec<Uuid>, Vec<Uuid>) {
+        let mut environments = Vec::new();
+        let mut whole = Vec::new();
+        let mut secrets = Vec::new();
+        for g in self.grants.iter().filter(|g| g.project_id == project_id) {
+            if !environments.contains(&g.environment_id) {
+                environments.push(g.environment_id);
+            }
+            match g.secret_id {
+                Some(s) => secrets.push(s),
+                None => whole.push(g.environment_id),
+            }
+        }
+        (environments, whole, secrets)
+    }
+}
+
+/// The unexpired grants of one person, to them or to one of their groups.
+pub async fn grants_of(c: &mut PgConnection, user: Option<Uuid>) -> Result<Vec<Granted>, ApiError> {
+    let Some(user) = user else {
+        return Ok(Vec::new());
+    };
+    let rows: Vec<(Uuid, Uuid, Option<Uuid>, bool)> = crate::db::sql::query_as(
+        "SELECT project_id, environment_id, secret_id, can_write FROM access_grants \
+         WHERE (expires_at IS NULL OR expires_at > now()) \
+         AND (user_id = $1 OR group_id IN (SELECT group_id FROM group_members WHERE user_id = $1))",
+    )
+    .bind(user)
+    .fetch_all(c)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(project_id, environment_id, secret_id, can_write)| Granted {
+                project_id,
+                environment_id,
+                secret_id,
+                can_write,
+            },
+        )
+        .collect())
+}
+
 pub type AccessFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
 
 /// Where project roles come from. Both methods run in the request's tenant transaction.
@@ -152,6 +285,61 @@ impl Access {
         self.source.scope(c, self.caller).await
     }
 
+    /// The caller's roles and grants.
+    pub async fn reach(&self, c: &mut PgConnection) -> Result<Reach, ApiError> {
+        let scope = self.scope(c).await?;
+        let grants = grants_of(c, self.caller.user).await?;
+        Ok(Reach { scope, grants })
+    }
+
+    /// `404` unless the caller may open the project, by a role or a grant. Returns their reach.
+    pub async fn require_open(
+        &self,
+        c: &mut PgConnection,
+        project_id: Uuid,
+    ) -> Result<Reach, ApiError> {
+        let reach = self.reach(c).await?;
+        reach.require_open(project_id)?;
+        Ok(reach)
+    }
+
+    /// Writing one secret (a new version, its name): see [`crate::policy::check_write`].
+    pub async fn require_secret_write(
+        &self,
+        c: &mut PgConnection,
+        project_id: Uuid,
+        environment_id: Uuid,
+        secret_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let reach = self.reach(c).await?;
+        let facts = crate::policy::secret_facts(c, project_id, environment_id, secret_id)
+            .await?
+            .filter(|_| reach.opens(project_id))
+            .ok_or_else(ApiError::not_found)?;
+        crate::policy::check_write(c, &self.caller, &reach, &facts).await
+    }
+
+    /// Writing in one environment (a new secret; with `any_secret`, fetching its seal key, which
+    /// a grant to write one secret of it also allows): see [`crate::policy::check_environment_write`].
+    pub async fn require_environment_write(
+        &self,
+        c: &mut PgConnection,
+        project_id: Uuid,
+        environment_id: Uuid,
+        any_secret: bool,
+    ) -> Result<(), ApiError> {
+        let reach = self.reach(c).await?;
+        crate::policy::check_environment_write(
+            c,
+            &self.caller,
+            &reach,
+            project_id,
+            environment_id,
+            any_secret,
+        )
+        .await
+    }
+
     /// See [`ProjectScope::require`].
     pub async fn require(
         &self,
@@ -160,27 +348,6 @@ impl Access {
         need: ProjectRole,
     ) -> Result<ProjectRole, ApiError> {
         self.scope(c).await?.require(project_id, need)
-    }
-
-    /// [`Self::require`] for an action on one environment: writing (`developer` and up) in a
-    /// production-tagged environment also needs the caller to reach production
-    /// ([`crate::policy::reaches_production`]), else `403 policy-denied`.
-    pub async fn require_in(
-        &self,
-        c: &mut PgConnection,
-        project_id: Uuid,
-        environment_id: Uuid,
-        need: ProjectRole,
-    ) -> Result<ProjectRole, ApiError> {
-        let scope = self.scope(c).await?;
-        let role = scope.require(project_id, need)?;
-        if need >= ProjectRole::Developer
-            && crate::policy::is_production(c, project_id, environment_id).await?
-            && !crate::policy::reaches_production(c, &self.caller, &scope, project_id).await?
-        {
-            return Err(crate::policy::production_protected());
-        }
-        Ok(role)
     }
 
     pub async fn created(&self, c: &mut PgConnection, project_id: Uuid) -> Result<(), ApiError> {

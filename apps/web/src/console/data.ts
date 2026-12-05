@@ -32,6 +32,28 @@ export interface ProductionGrant {
   reason: string;
 }
 
+/**
+ * One key, or every secret of one environment, given to a person or a group (PK-1 to PK-7). It adds to their project
+ * role, and every agent the person connected follows it.
+ */
+export interface PersonGrant {
+  id: string;
+  /** The member's email, or the group's id (groups are Team). */
+  who: string;
+  group: boolean;
+  project: string;
+  env: string;
+  /** The one secret's id; null for every secret of the environment, new ones included. */
+  secret: string | null;
+  /** Also writes new versions; otherwise they see it and their agents use it. */
+  canWrite: boolean;
+  /** Unix seconds, or null until removed. */
+  expires: number | null;
+  given: number;
+  /** Whether the viewer may renew or change it (they manage its project). */
+  canManage: boolean;
+}
+
 const m = 60,
   h = 3600,
   d = 86400;
@@ -93,6 +115,8 @@ export interface Secret {
   updated: number;
   lastUsed: number | null;
   grants: Grant[];
+  /** Only the workspace's owners and admins, the project's admins and those granted it reach it (PK-3). */
+  restricted?: boolean;
 }
 export interface Agent {
   name: string;
@@ -538,6 +562,37 @@ export const members: Member[] = [
   { name: "Ravi Menon", email: "ravi@acme.example", role: "Member", team: "Platform", seen: NOW - 3 * h },
   { name: "Lea Fischer", email: "lea@acme.example", role: "Member", team: "Billing", seen: NOW - 2 * d },
   { name: "Sam Ito", email: "sam@acme.example", role: "Member", team: "Platform", seen: NOW - 6 * d },
+];
+
+const keyOf = (project: string, env: string, name: string) =>
+  secrets.find((x) => x.project === project && x.env === env && x.name === name)?.id ?? null;
+
+/** Keys and environments given to people (PK-1). Sample rows; the API's list replaces them when connected. */
+export const personGrants: PersonGrant[] = [
+  {
+    id: "pg-1",
+    who: "lea@acme.example",
+    group: false,
+    project: "acme-api",
+    env: "production",
+    secret: keyOf("acme-api", "production", "STRIPE_SECRET_KEY"),
+    canWrite: false,
+    expires: NOW + 30 * d,
+    given: NOW - 2 * d,
+    canManage: true,
+  },
+  {
+    id: "pg-2",
+    who: "sam@acme.example",
+    group: false,
+    project: "billing",
+    env: "staging",
+    secret: null,
+    canWrite: true,
+    expires: null,
+    given: NOW - 9 * d,
+    canManage: true,
+  },
 ];
 
 // Each product is its own space: these are the sidebar items you get inside it. First item is the landing page.

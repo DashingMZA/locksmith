@@ -91,3 +91,21 @@ test("bulk revoke removes every ticked grant after a confirmation", async () => 
   await waitFor(() => expect(screen.getAllByRole("checkbox", { name: /^Select (?!all rows)/ })).toHaveLength(1));
   expect(screen.queryByRole("checkbox", { name: /ci-deploy/ })).toBeNull();
 });
+
+test("the People tab lists keys given to people, and Give access gives a person a key with a preview", async () => {
+  location.hash = "#/access/grants/~people";
+  render(<Page start={sample()} />);
+  expect(screen.getByText("Lea Fischer")).toBeTruthy();
+  expect(screen.getByText("All secrets")).toBeTruthy();
+  expect(screen.getByText("Use and change")).toBeTruthy();
+  const before = screen.getAllByRole("row").length;
+
+  fireEvent.click(screen.getByRole("button", { name: "Give access" }));
+  const sheet = await screen.findByRole("dialog");
+  expect(
+    within(sheet).getByText("Tomer Levy will be able to use DB_URL in shop/dev, and so will any agent they connect."),
+  ).toBeTruthy();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Give access" }));
+  await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(before + 1));
+  expect(screen.getByText("Tomer Levy")).toBeTruthy();
+});
