@@ -10,41 +10,111 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-/// A paid capability. Add a variant only together with the code that checks it.
+/// A paid capability, by the stable key stored in a plan's `features` (the `plans` table of the
+/// API). Which plan includes which feature is data, not code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Feature {
+    Groups,
+    Approvals,
+    NotificationChannels,
     SamlSso,
-    Scim,
     SecretRotation,
+    PointInTimeRecovery,
+    IpAllowlist,
+    Scim,
+    CustomRoles,
+    ApprovalPolicies,
     DynamicSecrets,
     AuditStreaming,
+    OwnKey,
+    DedicatedDatabase,
     SubOrganizations,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 6] = [
+    pub const ALL: [Feature; 15] = [
+        Feature::Groups,
+        Feature::Approvals,
+        Feature::NotificationChannels,
         Feature::SamlSso,
-        Feature::Scim,
         Feature::SecretRotation,
+        Feature::PointInTimeRecovery,
+        Feature::IpAllowlist,
+        Feature::Scim,
+        Feature::CustomRoles,
+        Feature::ApprovalPolicies,
         Feature::DynamicSecrets,
         Feature::AuditStreaming,
+        Feature::OwnKey,
+        Feature::DedicatedDatabase,
         Feature::SubOrganizations,
     ];
 
-    /// Stable wire name, used in license files and error messages.
+    /// Stable wire name, used in plan rows, license files and error messages.
     pub fn key(self) -> &'static str {
         match self {
+            Feature::Groups => "groups",
+            Feature::Approvals => "approvals",
+            Feature::NotificationChannels => "notification_channels",
             Feature::SamlSso => "saml_sso",
-            Feature::Scim => "scim",
             Feature::SecretRotation => "secret_rotation",
+            Feature::PointInTimeRecovery => "point_in_time_recovery",
+            Feature::IpAllowlist => "ip_allowlist",
+            Feature::Scim => "scim",
+            Feature::CustomRoles => "custom_roles",
+            Feature::ApprovalPolicies => "approval_policies",
             Feature::DynamicSecrets => "dynamic_secrets",
             Feature::AuditStreaming => "audit_streaming",
+            Feature::OwnKey => "own_key",
+            Feature::DedicatedDatabase => "dedicated_database",
             Feature::SubOrganizations => "sub_organizations",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Feature> {
         Feature::ALL.into_iter().find(|f| f.key() == key)
+    }
+}
+
+/// What a plan may cap, by the stable key stored in a plan's `limits`. A plan with no number
+/// for a limit is unlimited. A limit only refuses creating one more: nothing that exists is
+/// removed, locked or hidden.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Limit {
+    Users,
+    Projects,
+    EnvironmentsPerProject,
+    Agents,
+    WorkloadIdentities,
+    RelayedRequestsPerMonth,
+    AuditDays,
+}
+
+impl Limit {
+    pub const ALL: [Limit; 7] = [
+        Limit::Users,
+        Limit::Projects,
+        Limit::EnvironmentsPerProject,
+        Limit::Agents,
+        Limit::WorkloadIdentities,
+        Limit::RelayedRequestsPerMonth,
+        Limit::AuditDays,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Limit::Users => "users",
+            Limit::Projects => "projects",
+            Limit::EnvironmentsPerProject => "environments_per_project",
+            Limit::Agents => "agents",
+            Limit::WorkloadIdentities => "workload_identities",
+            Limit::RelayedRequestsPerMonth => "relayed_requests_per_month",
+            Limit::AuditDays => "audit_days",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Limit> {
+        Limit::ALL.into_iter().find(|l| l.key() == key)
     }
 }
 
@@ -200,6 +270,16 @@ mod tests {
             assert!(seen.insert(f.key()));
         }
         assert_eq!(Feature::from_key("nope"), None);
+    }
+
+    #[test]
+    fn limit_keys_round_trip_and_are_unique() {
+        let mut seen = BTreeSet::new();
+        for l in Limit::ALL {
+            assert_eq!(Limit::from_key(l.key()), Some(l));
+            assert!(seen.insert(l.key()));
+        }
+        assert_eq!(Limit::from_key("nope"), None);
     }
 
     #[test]

@@ -671,6 +671,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The bound workspace's plan, its features, limits and usage */
+        get: operations["get_entitlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/gateway-bindings": {
         parameters: {
             query?: never;
@@ -1898,6 +1915,28 @@ export interface components {
             delivery_failed: boolean;
             enabled: boolean;
         };
+        /** @description A workspace's plan and what it includes. */
+        Entitlements: {
+            /**
+             * Format: date-time
+             * @description When the plan ends; after it the workspace is on Free.
+             */
+            ends_at: string | null;
+            /** @description The paid features the plan includes, by key. */
+            features: string[];
+            limits: components["schemas"]["Limits"];
+            plan: components["schemas"]["Plan"];
+            /**
+             * Format: int32
+             * @description The seats bought, for a plan sold per seat. When set, it is the user limit.
+             */
+            seats: number | null;
+            source: components["schemas"]["Source"];
+        };
+        /** @description The bound workspace's plan, what it includes, and what the workspace uses. */
+        EntitlementsResponse: components["schemas"]["Entitlements"] & {
+            usage: components["schemas"]["Usage"];
+        };
         Environment: {
             /** Format: date-time */
             created_at: string;
@@ -2032,6 +2071,23 @@ export interface components {
          * @enum {string}
          */
         Level: "info" | "action" | "urgent";
+        /** @description One entry per limit key. Null is unlimited. */
+        Limits: {
+            /** Format: int64 */
+            agents: number | null;
+            /** Format: int64 */
+            audit_days: number | null;
+            /** Format: int64 */
+            environments_per_project: number | null;
+            /** Format: int64 */
+            projects: number | null;
+            /** Format: int64 */
+            relayed_requests_per_month: number | null;
+            /** Format: int64 */
+            users: number | null;
+            /** Format: int64 */
+            workload_identities: number | null;
+        };
         /**
          * @description The outcome of an agent MCP call.
          * @enum {string}
@@ -2810,6 +2866,17 @@ export interface components {
             secret_id: string;
             template: string;
         };
+        /** @description A plan of the catalog. */
+        Plan: {
+            /** @description `free`, `team` or `enterprise`. */
+            id: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description Higher includes more.
+             */
+            rank: number;
+        };
         /** @description The JSON body of an error response. */
         Problem: {
             detail?: string | null;
@@ -3118,6 +3185,11 @@ export interface components {
         SlackChannel: {
             configured: boolean;
         };
+        /**
+         * @description Who set the workspace's plan. `default` when the workspace has no plan of its own (Free).
+         * @enum {string}
+         */
+        Source: "default" | "assigned" | "trial" | "billing";
         /** @enum {string} */
         TestState: "queued" | "unavailable";
         /**
@@ -3129,6 +3201,20 @@ export interface components {
         ToolRule: {
             decision: components["schemas"]["ToolDecision"];
             name: string;
+        };
+        /** @description How many the workspace has now, for the limits the API counts. */
+        Usage: {
+            /** Format: int64 */
+            agents: number;
+            /** Format: int64 */
+            projects: number;
+            /**
+             * Format: int64
+             * @description Members, and invites still open.
+             */
+            users: number;
+            /** Format: int64 */
+            workload_identities: number;
         };
         /**
          * @description A trust policy. The `handle` is the non-secret routing value a workload sends to the
@@ -5704,6 +5790,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BindingList"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_entitlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntitlementsResponse"];
                 };
             };
             /** @description Missing or invalid org binding */

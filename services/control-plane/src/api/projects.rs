@@ -22,6 +22,7 @@ use super::{
 use crate::app::AppState;
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
+use crate::plans::{self, Counted};
 use crate::problem::ApiError;
 use crate::project_access::ProjectRole;
 
@@ -81,6 +82,7 @@ pub async fn create(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                plans::room(c, org.org_id, Counted::Projects).await?;
                 let row = sql::query(concat!(
                     "INSERT INTO projects (org_id, name, description) VALUES ($1, $2, $3) RETURNING ",
                     common_cols!()
@@ -94,7 +96,14 @@ pub async fn create(
                 // Every project starts with the workspace's environments, in the same
                 // transaction, so it can hold a secret at once. One insert each, in list order:
                 // uuidv7 ids keep that order, which is the order the console shows them in.
-                for env in default_environments::current(c).await? {
+                // Only as many as the plan allows in one project: the first ones of the list.
+                let most = plans::read(c, org.org_id)
+                    .await?
+                    .limits
+                    .environments_per_project
+                    .map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
+                let defaults = default_environments::current(c).await?;
+                for env in defaults.into_iter().take(most) {
                     sql::query(
                         "INSERT INTO environments (org_id, project_id, name, production) \
                          VALUES ($1, $2, $3, $4)",

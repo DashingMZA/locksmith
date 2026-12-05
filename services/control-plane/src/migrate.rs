@@ -206,6 +206,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "agent blocks",
         include_str!("../migrations/0041_agent_blocks.sql"),
     ),
+    (
+        42,
+        "plans and limits",
+        include_str!("../migrations/0042_plans_and_limits.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

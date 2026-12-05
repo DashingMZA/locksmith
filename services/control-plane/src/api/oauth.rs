@@ -43,6 +43,7 @@ use crate::caller::{self, Caller};
 use crate::db::sql::{self, PgConnection, Row};
 use crate::enrollment::{EnrollmentInput, EnrollmentSecret};
 use crate::oauth_clients::{self as clients, OAuthClient};
+use crate::plans::{self, Counted};
 use crate::problem::{ApiError, Kind, Problem};
 use crate::project_access::{Access, ProjectRole};
 
@@ -445,6 +446,7 @@ pub async fn authorize(
                     Some(ids) if ids.iter().all(|id| usable.contains(id)) => ids,
                     Some(_) => return Err(ApiError::not_found()),
                 };
+                plans::room(c, org_id, Counted::Agents).await?;
                 let name = free_name(c, &a.client.name).await?;
                 sql::query(
                     "INSERT INTO agents (id, org_id, name, description, enrollment_hash) \

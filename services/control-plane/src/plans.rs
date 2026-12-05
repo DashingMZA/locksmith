@@ -1,0 +1,352 @@
+//! What a workspace's plan allows (roadmap T12, decision PL-1): the one place in the API that
+//! reads a plan. Every route that needs to know asks here.
+//!
+//! The plans and their features and limits are rows (migration 0042), so a price or limit
+//! change needs no release. The keys are [`ls_entitlements::Feature`] and
+//! [`ls_entitlements::Limit`].
+//!
+//! The rules this keeps (AGENTS.md, decision OC-1):
+//! - Unlock, export, read and write never ask: nothing here takes a core operation, and no
+//!   secret route calls this module.
+//! - A limit only refuses creating one more. Nothing that exists is removed, locked or hidden.
+//! - A workspace with no plan row, or whose plan has ended, is on Free. A plan with no number
+//!   for a limit is unlimited, which is every limit in the open build: self-hosted has no
+//!   limits. A paid build fills the numbers in; nothing in this repository depends on it.
+//!
+//! Every function runs in the request's tenant transaction, bound to the workspace it asks
+//! about.
+
+use ls_entitlements::{Feature, Limit};
+use serde::Serialize;
+use time::{OffsetDateTime, UtcOffset};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::db::sql::{self, PgConnection, Row};
+use crate::problem::{ApiError, Kind};
+
+/// A plan of the catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Plan {
+    /// `free`, `team` or `enterprise`.
+    pub id: String,
+    pub name: String,
+    /// Higher includes more.
+    pub rank: i32,
+}
+
+/// Who set the workspace's plan. `default` when the workspace has no plan of its own (Free).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Default,
+    Assigned,
+    Trial,
+    Billing,
+}
+
+/// One entry per limit key. Null is unlimited.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Limits {
+    #[schema(required = true)]
+    pub users: Option<i64>,
+    #[schema(required = true)]
+    pub projects: Option<i64>,
+    #[schema(required = true)]
+    pub environments_per_project: Option<i64>,
+    #[schema(required = true)]
+    pub agents: Option<i64>,
+    #[schema(required = true)]
+    pub workload_identities: Option<i64>,
+    #[schema(required = true)]
+    pub relayed_requests_per_month: Option<i64>,
+    #[schema(required = true)]
+    pub audit_days: Option<i64>,
+}
+
+impl Limits {
+    pub fn get(&self, limit: Limit) -> Option<i64> {
+        match limit {
+            Limit::Users => self.users,
+            Limit::Projects => self.projects,
+            Limit::EnvironmentsPerProject => self.environments_per_project,
+            Limit::Agents => self.agents,
+            Limit::WorkloadIdentities => self.workload_identities,
+            Limit::RelayedRequestsPerMonth => self.relayed_requests_per_month,
+            Limit::AuditDays => self.audit_days,
+        }
+    }
+
+    fn slot(&mut self, limit: Limit) -> &mut Option<i64> {
+        match limit {
+            Limit::Users => &mut self.users,
+            Limit::Projects => &mut self.projects,
+            Limit::EnvironmentsPerProject => &mut self.environments_per_project,
+            Limit::Agents => &mut self.agents,
+            Limit::WorkloadIdentities => &mut self.workload_identities,
+            Limit::RelayedRequestsPerMonth => &mut self.relayed_requests_per_month,
+            Limit::AuditDays => &mut self.audit_days,
+        }
+    }
+
+    /// From a plan's `limits` column. A key that is absent, or whose value is not a whole
+    /// number of zero or more, is unlimited; an unknown key is ignored.
+    pub fn from_json(text: &str) -> Self {
+        let mut limits = Self::default();
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_str(text) else {
+            return limits;
+        };
+        for limit in Limit::ALL {
+            *limits.slot(limit) = map
+                .get(limit.key())
+                .and_then(serde_json::Value::as_i64)
+                .filter(|n| *n >= 0);
+        }
+        limits
+    }
+}
+
+/// A workspace's plan and what it includes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Entitlements {
+    pub plan: Plan,
+    pub source: Source,
+    /// The seats bought, for a plan sold per seat. When set, it is the user limit.
+    #[schema(required = true)]
+    pub seats: Option<i32>,
+    /// When the plan ends; after it the workspace is on Free.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime, required = true)]
+    pub ends_at: Option<OffsetDateTime>,
+    /// The paid features the plan includes, by key.
+    pub features: Vec<String>,
+    pub limits: Limits,
+}
+
+impl Entitlements {
+    /// Free with no limits: the answer when the catalog itself cannot be read.
+    fn free() -> Self {
+        Self {
+            plan: Plan {
+                id: "free".to_owned(),
+                name: "Free".to_owned(),
+                rank: 0,
+            },
+            source: Source::Default,
+            seats: None,
+            ends_at: None,
+            features: Vec::new(),
+            limits: Limits::default(),
+        }
+    }
+
+    pub fn has(&self, feature: Feature) -> bool {
+        self.features.iter().any(|f| f == feature.key())
+    }
+}
+
+/// What a limit counts when something is created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counted {
+    /// People in the workspace, and the invites still open: each would add one.
+    Users,
+    Projects,
+    /// The environments of one project.
+    EnvironmentsIn(Uuid),
+    Agents,
+    WorkloadIdentities,
+}
+
+impl Counted {
+    pub fn limit(self) -> Limit {
+        match self {
+            Counted::Users => Limit::Users,
+            Counted::Projects => Limit::Projects,
+            Counted::EnvironmentsIn(_) => Limit::EnvironmentsPerProject,
+            Counted::Agents => Limit::Agents,
+            Counted::WorkloadIdentities => Limit::WorkloadIdentities,
+        }
+    }
+}
+
+/// The plan of the workspace `org_id`, which `c` must be bound to.
+pub async fn read(c: &mut PgConnection, org_id: Uuid) -> Result<Entitlements, ApiError> {
+    // The workspace's own plan while it runs, else Free.
+    let row = sql::query(
+        "SELECT p.id, p.name, p.rank::int4 AS rank, p.features, p.limits::text AS limits, \
+                op.seats, op.source, op.ends_at \
+         FROM plans p \
+         LEFT JOIN org_plans op ON op.plan_id = p.id AND op.org_id = $1 \
+              AND (op.ends_at IS NULL OR op.ends_at > now()) \
+         WHERE op.org_id IS NOT NULL OR p.id = 'free' \
+         ORDER BY (op.org_id IS NOT NULL) DESC LIMIT 1",
+    )
+    .bind(org_id)
+    .fetch_optional(c)
+    .await?;
+    let Some(row) = row else {
+        return Ok(Entitlements::free());
+    };
+    let source = match row.try_get::<Option<String>, _>("source")?.as_deref() {
+        None => Source::Default,
+        Some("trial") => Source::Trial,
+        Some("billing") => Source::Billing,
+        Some(_) => Source::Assigned,
+    };
+    let seats: Option<i32> = row.try_get("seats")?;
+    let mut limits = Limits::from_json(&row.try_get::<String, _>("limits")?);
+    // A plan sold per seat: the seats bought are the user limit.
+    if let Some(seats) = seats {
+        limits.users = Some(i64::from(seats));
+    }
+    let features: Vec<String> = row.try_get("features")?;
+    Ok(Entitlements {
+        plan: Plan {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            rank: row.try_get("rank")?,
+        },
+        source,
+        seats,
+        ends_at: row
+            .try_get::<Option<OffsetDateTime>, _>("ends_at")?
+            .map(|t| t.to_offset(UtcOffset::UTC)),
+        features: features
+            .into_iter()
+            .filter(|f| Feature::from_key(f).is_some())
+            .collect(),
+        limits,
+    })
+}
+
+/// Call at the top of a paid code path that creates or changes something: `403 plan-feature`
+/// when the workspace's plan does not include `feature`.
+pub async fn require(
+    c: &mut PgConnection,
+    org_id: Uuid,
+    feature: Feature,
+) -> Result<(), ApiError> {
+    if read(c, org_id).await?.has(feature) {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        Kind::PlanFeature,
+        format!("{} is not included in this plan", feature.key()),
+    ))
+}
+
+/// How many the workspace has of what a limit counts.
+pub async fn used(c: &mut PgConnection, what: Counted) -> Result<i64, ApiError> {
+    let n: i64 = match what {
+        Counted::Users => {
+            sql::query_scalar(
+                "SELECT (SELECT count(*) FROM memberships) + (SELECT count(*) FROM invites \
+                 WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now())",
+            )
+            .fetch_one(c)
+            .await?
+        }
+        Counted::Projects => {
+            sql::query_scalar("SELECT count(*) FROM projects")
+                .fetch_one(c)
+                .await?
+        }
+        Counted::EnvironmentsIn(project_id) => {
+            sql::query_scalar("SELECT count(*) FROM environments WHERE project_id = $1")
+                .bind(project_id)
+                .fetch_one(c)
+                .await?
+        }
+        Counted::Agents => {
+            sql::query_scalar("SELECT count(*) FROM agents")
+                .fetch_one(c)
+                .await?
+        }
+        Counted::WorkloadIdentities => {
+            sql::query_scalar("SELECT count(*) FROM workload_identities")
+                .fetch_one(c)
+                .await?
+        }
+    };
+    Ok(n)
+}
+
+/// The `403 plan-limit` answer. Its detail names the plan and the limit, never request data.
+pub fn over(plan: &Plan, limit: Limit, max: i64) -> ApiError {
+    let (one, many) = match limit {
+        Limit::Users => ("user", "users"),
+        Limit::Projects => ("project", "projects"),
+        Limit::EnvironmentsPerProject => ("environment in a project", "environments in a project"),
+        Limit::Agents => ("agent", "agents"),
+        Limit::WorkloadIdentities => ("workload identity", "workload identities"),
+        Limit::RelayedRequestsPerMonth => ("relayed request a month", "relayed requests a month"),
+        Limit::AuditDays => ("day of audit history", "days of audit history"),
+    };
+    let noun = if max == 1 { one } else { many };
+    ApiError::new(
+        Kind::PlanLimit,
+        format!("The {} plan includes {max} {noun}", plan.name),
+    )
+}
+
+/// Refuses creating one more of `what` when the plan's limit would be passed: `403
+/// plan-limit`. Unlimited answers at once without counting. Two creates in the same workspace
+/// wait for each other here (a transaction-scoped advisory lock), so they cannot both take the
+/// last free place.
+pub async fn room(c: &mut PgConnection, org_id: Uuid, what: Counted) -> Result<(), ApiError> {
+    let plan = read(&mut *c, org_id).await?;
+    let limit = what.limit();
+    let Some(max) = plan.limits.get(limit) else {
+        return Ok(());
+    };
+    sql::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("plan-limit:{org_id}:{}", limit.key()))
+        .execute(&mut *c)
+        .await?;
+    if used(c, what).await? + 1 > max {
+        return Err(over(&plan.plan, limit, max));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_or_odd_limit_is_unlimited() {
+        let l = Limits::from_json(
+            r#"{"projects": 3, "users": -1, "agents": 2.5, "audit_days": "7", "nope": 1}"#,
+        );
+        assert_eq!(l.projects, Some(3));
+        assert_eq!(
+            (l.users, l.agents, l.audit_days, l.workload_identities),
+            (None, None, None, None)
+        );
+        assert_eq!(Limits::from_json("[]"), Limits::default());
+        assert_eq!(Limits::from_json("not json"), Limits::default());
+        assert_eq!(Limits::from_json(r#"{"agents": 0}"#).agents, Some(0));
+    }
+
+    #[test]
+    fn the_refusal_names_the_plan_and_the_limit() {
+        let free = Entitlements::free().plan;
+        assert_eq!(
+            over(&free, Limit::Projects, 2).detail.as_deref(),
+            Some("The Free plan includes 2 projects")
+        );
+        assert_eq!(
+            over(&free, Limit::Agents, 1).detail.as_deref(),
+            Some("The Free plan includes 1 agent")
+        );
+        assert_eq!(over(&free, Limit::Users, 5).kind, Kind::PlanLimit);
+    }
+
+    #[test]
+    fn only_known_features_count() {
+        let mut e = Entitlements::free();
+        assert!(!e.has(Feature::Groups));
+        e.features.push("groups".to_owned());
+        assert!(e.has(Feature::Groups) && !e.has(Feature::Scim));
+    }
+}
