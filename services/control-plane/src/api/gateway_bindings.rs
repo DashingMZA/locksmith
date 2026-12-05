@@ -305,6 +305,9 @@ pub async fn create(
         .with_org(org, move |c| {
             Box::pin(async move {
                 require_secret(c, checked.secret_id, "spec.secret_id").await?;
+                for other in &checked.others {
+                    require_secret(c, *other, "spec").await?;
+                }
                 let count: i64 = sql::query_scalar("SELECT count(*) FROM gateway_binding_defs")
                     .fetch_one(&mut *c)
                     .await?;
@@ -380,6 +383,9 @@ pub async fn replace(
                 let kind = stored_kind(&current)?;
                 let checked = spec::parse(kind, input.spec)?;
                 require_secret(c, checked.secret_id, "spec.secret_id").await?;
+                for other in &checked.others {
+                    require_secret(c, *other, "spec").await?;
+                }
                 let row = sql::query(concat!(
                     "UPDATE gateway_binding_defs SET name = $2, spec = $3::jsonb, \
                      source = 'manual', pinned_by = NULL, updated_at = now() \
@@ -617,13 +623,8 @@ pub async fn pin(
 ) -> Result<Json<PinnedBinding>, ApiError> {
     let agent_id = spec::uuid_text(&input.agent_id)
         .ok_or_else(|| ApiError::validation("`agent_id` must be a UUID"))?;
-    let relay = HttpSpec {
-        secret_id: input.secret_id,
-        origin: input.origin,
-        header: input.header,
-        template: input.template,
-    }
-    .checked("")?;
+    let relay = HttpSpec::header(input.secret_id, input.origin, input.header, input.template)
+        .checked("")?;
     let host = spec::origin("origin", &relay.origin)?;
     let secret_id =
         spec::uuid_text(&relay.secret_id).ok_or_else(|| ApiError::bare(Kind::Internal))?;

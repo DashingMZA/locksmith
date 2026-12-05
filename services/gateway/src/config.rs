@@ -209,19 +209,121 @@ pub struct OpenBaoConfig {
 }
 
 /// One allowed use of a secret: which upstream origin it may be sent to and how it is injected.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// `auth` says how the gateway signs in ([`crate::http_auth`], SB-1); a binding without it is
+/// today's header template.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
+    /// The secret part of the credential: the key, the password or the client secret.
     pub secret_id: Uuid,
     /// Exact `scheme://host[:port]` the secret may be sent to; no path, no wildcard.
     pub origin: String,
-    /// Header the secret is injected into.
+    /// `header` auth: the header the secret is injected into.
+    #[serde(default)]
     pub header: String,
-    /// Header value with a `{secret}` placeholder, e.g. `Bearer {secret}`.
+    /// `header` auth: the header value with a `{secret}` placeholder, e.g. `Bearer {secret}`.
+    #[serde(default)]
     pub template: String,
+    #[serde(default)]
+    pub auth: crate::http_auth::AuthType,
+    /// The part of `secret_id`'s value to use (`pass` of `user:pass`, or a JSON key).
+    #[serde(default)]
+    pub field: Option<String>,
+    /// `basic`: the username.
+    #[serde(default)]
+    pub username: Option<crate::http_auth::Slot>,
+    /// `query`: the parameter the key goes in.
+    #[serde(default)]
+    pub param: Option<String>,
+    /// `oauth_client`: the client id, the token endpoint and the scope asked for.
+    #[serde(default)]
+    pub client_id: Option<crate::http_auth::Slot>,
+    #[serde(default)]
+    pub token_url: Option<String>,
+    #[serde(default)]
+    pub scope: Option<String>,
     /// Permit this origin to resolve to a private or loopback address (the local mock upstream).
     #[serde(default)]
     pub allow_private_hosts: bool,
+}
+
+impl Binding {
+    /// Every secret the binding combines: `secret_id` first, then any slot that names one.
+    pub fn secret_ids(&self) -> Vec<Uuid> {
+        let mut ids = vec![self.secret_id];
+        for s in [&self.username, &self.client_id].into_iter().flatten() {
+            if let Some(id) = s.secret_id
+                && !ids.contains(&id)
+            {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
+    /// The fields `auth` needs, and none of the others.
+    fn check_auth(&self) -> Result<(), &'static str> {
+        use crate::http_auth::{AuthType, valid_field, valid_param, valid_scope, valid_token_url};
+        if self.field.as_deref().is_some_and(|f| !valid_field(f)) {
+            return Err("field");
+        }
+        let header_set = !self.header.is_empty() || !self.template.is_empty();
+        let (username, param, client) = (
+            self.username.is_some(),
+            self.param.is_some(),
+            self.client_id.is_some() || self.token_url.is_some() || self.scope.is_some(),
+        );
+        match self.auth {
+            AuthType::Header => {
+                if username || param || client {
+                    return Err("auth");
+                }
+                if !valid_header_name(&self.header) {
+                    return Err("header");
+                }
+                if self.template.matches("{secret}").count() != 1
+                    || self.template.chars().any(|c| c.is_control())
+                {
+                    return Err("template");
+                }
+            }
+            AuthType::Basic => {
+                if header_set || param || client {
+                    return Err("auth");
+                }
+                if !self.username.as_ref().is_some_and(|u| u.valid()) {
+                    return Err("username");
+                }
+            }
+            AuthType::Query => {
+                if header_set || username || client {
+                    return Err("auth");
+                }
+                if !self.param.as_deref().is_some_and(valid_param) {
+                    return Err("param");
+                }
+            }
+            AuthType::OauthClient => {
+                if header_set || username || param {
+                    return Err("auth");
+                }
+                if !self.client_id.as_ref().is_some_and(|c| c.valid()) {
+                    return Err("client_id");
+                }
+                let url_ok = self
+                    .token_url
+                    .as_deref()
+                    .is_some_and(|u| valid_token_url(u, self.allow_private_hosts));
+                if !url_ok {
+                    return Err("token_url");
+                }
+                if self.scope.as_deref().is_some_and(|s| !valid_scope(s)) {
+                    return Err("scope");
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// TLS mode for the upstream Postgres leg of a `[[pg]]` binding.
@@ -453,14 +555,7 @@ impl Bindings {
             if !origin_only {
                 return Err(bad("origin"));
             }
-            if !valid_header_name(&b.header) {
-                return Err(bad("header"));
-            }
-            if b.template.matches("{secret}").count() != 1
-                || b.template.chars().any(|c| c.is_control())
-            {
-                return Err(bad("template"));
-            }
+            b.check_auth().map_err(bad)?;
         }
         let mut mcp_names = HashSet::new();
         let mut mcp_secrets = HashSet::new();
@@ -519,9 +614,12 @@ impl Bindings {
         self.git_bindings.iter().find(|b| b.secret_id == secret_id)
     }
 
-    /// Whether `secret_id` has a binding of any kind (relay, Git, AWS, Postgres or MCP).
+    /// Whether `secret_id` has a binding of any kind (relay, Git, AWS, Postgres or MCP), or is
+    /// one part of a relay binding's credential (a username or client id secret).
     pub fn binds(&self, secret_id: Uuid) -> bool {
-        self.for_secret(secret_id).is_some()
+        self.bindings
+            .iter()
+            .any(|b| b.secret_ids().contains(&secret_id))
             || self.git_for_secret(secret_id).is_some()
             || self.aws_for_secret(secret_id).is_some()
             || self.pg.iter().any(|b| b.secret_id == secret_id)
@@ -531,6 +629,23 @@ impl Bindings {
     /// The binding for `secret_id`, if any.
     pub fn for_secret(&self, secret_id: Uuid) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.secret_id == secret_id)
+    }
+
+    /// The relay binding an agent reaches by naming `secret_id`: the one whose secret it is, else
+    /// the only one that uses it for another part (`JIRA_USER` of a Basic binding). A secret that
+    /// is a part of several bindings reaches none: the agent names the key instead.
+    pub fn relay_for(&self, secret_id: Uuid) -> Option<&Binding> {
+        if let Some(b) = self.for_secret(secret_id) {
+            return Some(b);
+        }
+        let mut parts = self
+            .bindings
+            .iter()
+            .filter(|b| b.secret_ids().contains(&secret_id));
+        match (parts.next(), parts.next()) {
+            (Some(b), None) => Some(b),
+            _ => None,
+        }
     }
 }
 
@@ -1064,6 +1179,64 @@ mod tests {
             })
         );
         assert!(err(&format!("{off}allow_private_hosts = true\n")).is_none());
+    }
+
+    #[test]
+    fn auth_types_need_their_fields_and_no_others() {
+        let base = format!(
+            "org_id = \"{ORG}\"\n[[binding]]\nsecret_id = \"{SECRET}\"\norigin = \"https://api.example.com\"\n"
+        );
+        let other = "0197c1f0-0000-7000-8000-000000000009";
+        let parse = |extra: &str| Bindings::parse(&format!("{base}{extra}"));
+        assert!(parse("auth = \"basic\"\nusername = { value = \"bot@acme\" }\n").is_ok());
+        let split = format!(
+            "auth = \"basic\"\nfield = \"pass\"\nusername = {{ secret_id = \"{other}\", field = \"user\" }}\n"
+        );
+        let b = parse(&split).unwrap();
+        assert_eq!(b.bindings[0].secret_ids().len(), 2);
+        assert!(
+            b.binds(other.parse().unwrap()),
+            "a username secret is bound, never pinned"
+        );
+        assert_eq!(
+            b.relay_for(other.parse().unwrap())
+                .unwrap()
+                .secret_id
+                .to_string(),
+            SECRET
+        );
+        assert!(parse("auth = \"query\"\nparam = \"api_key\"\n").is_ok());
+        assert!(
+            parse("auth = \"oauth_client\"\nclient_id = { value = \"c\" }\ntoken_url = \"https://auth.example.com/token\"\n")
+                .is_ok()
+        );
+        let field = |extra: &str| match parse(extra) {
+            Err(ConfigError::Binding { field, .. }) => field,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(field("auth = \"basic\"\n"), "username");
+        assert_eq!(
+            field(&format!(
+                "auth = \"basic\"\nusername = {{ value = \"u\", secret_id = \"{other}\" }}\n"
+            )),
+            "username"
+        );
+        assert_eq!(
+            field("auth = \"basic\"\nusername = { value = \"u\" }\nheader = \"X\"\n"),
+            "auth"
+        );
+        assert_eq!(field("auth = \"query\"\nparam = \"a b\"\n"), "param");
+        assert_eq!(
+            field(
+                "auth = \"oauth_client\"\nclient_id = { value = \"c\" }\ntoken_url = \"http://auth.example.com/token\"\n"
+            ),
+            "token_url"
+        );
+        assert_eq!(
+            field("header = \"A\"\ntemplate = \"{secret}\"\nparam = \"k\"\n"),
+            "auth"
+        );
+        assert_eq!(field("header = \"A\"\ntemplate = \"x\"\n"), "template");
     }
 
     #[test]

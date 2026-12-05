@@ -146,6 +146,8 @@ pub struct Relay {
     pinner: Option<Arc<dyn crate::pin::BindingPinner>>,
     /// Bindings this app pinned, until the org's app is rebuilt with them (at most 10 s).
     pinned: std::sync::Mutex<std::collections::HashMap<Uuid, Binding>>,
+    /// Tokens of `oauth_client` bindings, until shortly before they expire.
+    tokens: crate::http_auth::TokenCache,
 }
 
 impl Relay {
@@ -173,6 +175,7 @@ impl Relay {
             revoked_agents: None,
             pinner: None,
             pinned: Default::default(),
+            tokens: Default::default(),
         }
     }
 
@@ -184,7 +187,7 @@ impl Relay {
 
     /// The relay binding of `secret_id`: configured, or pinned by this app.
     fn binding_for(&self, secret_id: Uuid) -> Option<Binding> {
-        if let Some(b) = self.bindings.for_secret(secret_id) {
+        if let Some(b) = self.bindings.relay_for(secret_id) {
             return Some(b.clone());
         }
         self.pinned
@@ -844,14 +847,10 @@ async fn run(
             "grants_unavailable",
         )
     })?;
-    if !allows_relay(&grants, req.secret_id, time::OffsetDateTime::now_utc()) {
-        return Err(Failure::new(
-            Outcome::NoGrant,
-            StatusCode::FORBIDDEN,
-            "no_grant",
-        ));
+    let now = time::OffsetDateTime::now_utc();
+    if !allows_relay(&grants, req.secret_id, now) {
+        return Err(no_grant());
     }
-    drop(grants);
 
     // 4. Binding and origin: refused before any fetch or unwrap. In the shared gateway a secret
     // with no binding of any kind gets a candidate from the request's `https` origin, pinned
@@ -864,6 +863,31 @@ async fn run(
         ),
         None => return Err(denied()),
     };
+    // 4b. SB-2: every secret the binding combines needs the agent's relay grant too. The other
+    // secrets are used at the version the grant reports as newest.
+    let mut versions = Vec::new();
+    for id in binding.secret_ids() {
+        if id == req.secret_id {
+            versions.push((id, req.version));
+            continue;
+        }
+        if !allows_relay(&grants, id, now) {
+            return Err(no_grant());
+        }
+        let newest = grants
+            .iter()
+            .find(|g| g.secret_id == id && g.current_version.is_some())
+            .and_then(|g| g.current_version)
+            .ok_or_else(|| {
+                Failure::new(
+                    Outcome::MaterialError,
+                    StatusCode::BAD_GATEWAY,
+                    "secret_unavailable",
+                )
+            })?;
+        versions.push((id, newest));
+    }
+    drop(grants);
     // 5. Address guard (resolves once; the client is pinned to the result).
     let target = egress::check(&binding, &req.url, relay.resolver.as_ref())
         .await
@@ -909,64 +933,37 @@ async fn run(
         pin_first_use(relay, agent_id, &binding).await?;
     }
 
-    // 7. Decrypt.
-    let value = relay
-        .decryptor
-        .decrypt(req.secret_id, req.version)
-        .await
-        .map_err(|e| match e {
-            DecryptError::Material(MaterialError::NotFound) => {
-                Failure::new(Outcome::MaterialError, StatusCode::NOT_FOUND, "not_found")
-            }
-            DecryptError::Material(_) => Failure::new(
-                Outcome::MaterialError,
-                StatusCode::BAD_GATEWAY,
-                "secret_unavailable",
-            ),
-            DecryptError::Unwrap(_) | DecryptError::Open => Failure::new(
-                Outcome::DecryptFailed,
-                StatusCode::BAD_GATEWAY,
-                "secret_unavailable",
-            ),
-        })?;
-
-    // Encoded forms of values shorter than this are not matched by ls-redact, so an echo could
-    // not be caught: refuse rather than relay unscannable (fail closed).
-    if value.expose().len() < MIN_ENCODED_LEN {
-        return Err(Failure::new(
-            Outcome::RedactionFailed,
-            StatusCode::BAD_GATEWAY,
-            "secret_unusable",
-        ));
+    // 7. Decrypt every secret the binding names.
+    let mut values = std::collections::HashMap::new();
+    for (id, version) in &versions {
+        let v = relay
+            .decryptor
+            .decrypt(*id, *version)
+            .await
+            .map_err(decrypt_failure)?;
+        values.insert(*id, v);
     }
 
-    // 8. Inject: the redactor and the header value are built, then the value is dropped.
-    let redactor = Redactor::new(&[Secret::new(REDACTION_LABEL, value.expose())]);
-    let header_name = HeaderName::from_bytes(binding.header.as_bytes()).map_err(|_| {
-        Failure::new(
-            Outcome::InjectFailed,
-            StatusCode::BAD_GATEWAY,
-            "secret_unusable",
-        )
-    })?;
-    let header_value = render(&binding.template, value.expose()).ok_or_else(|| {
-        Failure::new(
-            Outcome::InjectFailed,
-            StatusCode::BAD_GATEWAY,
-            "secret_unusable",
-        )
-    })?;
-    drop(value);
-
+    // 8. Build the credential, then drop the values; the redactor knows every secret part and
+    // every composed form.
+    let built = credential(relay, &binding, &versions, &values, target.url()).await;
+    drop(values);
+    let Credential {
+        inject,
+        url,
+        redactor,
+    } = built?;
     let mut headers = req.headers;
-    headers.remove(&header_name);
-    headers.insert(header_name, header_value);
+    if let Some((header_name, header_value)) = inject {
+        headers.remove(&header_name);
+        headers.insert(header_name, header_value);
+    }
     headers.insert(
         reqwest::header::ACCEPT_ENCODING,
         HeaderValue::from_static("identity"),
     );
     let sent = client
-        .request(req.method, target.url().clone())
+        .request(req.method, url)
         .headers(headers)
         .body(req.body)
         .send()
@@ -1041,6 +1038,230 @@ async fn run(
         body,
         body_base64,
     })
+}
+
+fn no_grant() -> Failure {
+    Failure::new(Outcome::NoGrant, StatusCode::FORBIDDEN, "no_grant")
+}
+
+fn unusable() -> Failure {
+    Failure::new(
+        Outcome::InjectFailed,
+        StatusCode::BAD_GATEWAY,
+        "secret_unusable",
+    )
+}
+
+fn token_unavailable() -> Failure {
+    Failure::new(
+        Outcome::InjectFailed,
+        StatusCode::BAD_GATEWAY,
+        "token_unavailable",
+    )
+}
+
+fn decrypt_failure(e: DecryptError) -> Failure {
+    match e {
+        DecryptError::Material(MaterialError::NotFound) => {
+            Failure::new(Outcome::MaterialError, StatusCode::NOT_FOUND, "not_found")
+        }
+        DecryptError::Material(_) => Failure::new(
+            Outcome::MaterialError,
+            StatusCode::BAD_GATEWAY,
+            "secret_unavailable",
+        ),
+        DecryptError::Unwrap(_) | DecryptError::Open => Failure::new(
+            Outcome::DecryptFailed,
+            StatusCode::BAD_GATEWAY,
+            "secret_unavailable",
+        ),
+    }
+}
+
+/// What the relay sends: the header to set (none for `query`), the URL (with the key for
+/// `query`) and the redactor for the response.
+struct Credential {
+    inject: Option<(HeaderName, HeaderValue)>,
+    url: Url,
+    redactor: Redactor,
+}
+
+/// The credential `binding` describes ([`crate::http_auth`]), from the decrypted `values`.
+async fn credential(
+    relay: &Relay,
+    binding: &Binding,
+    versions: &[(Uuid, u32)],
+    values: &std::collections::HashMap<Uuid, ls_envelope::SecretBytes>,
+    url: &Url,
+) -> Result<Credential, Failure> {
+    use crate::http_auth::{AuthType, Slot, part};
+    let whole = values.get(&binding.secret_id).ok_or_else(unusable)?;
+    let key = part(whole.expose(), binding.field.as_deref()).ok_or_else(unusable)?;
+    // Encoded forms of values shorter than this are not matched by ls-redact, so an echo could
+    // not be caught: refuse rather than relay unscannable (fail closed).
+    if key.len() < MIN_ENCODED_LEN {
+        return Err(Failure::new(
+            Outcome::RedactionFailed,
+            StatusCode::BAD_GATEWAY,
+            "secret_unusable",
+        ));
+    }
+    let mut secrets = vec![Secret::new(REDACTION_LABEL, &key)];
+    if binding.field.is_some() {
+        secrets.push(Secret::new(REDACTION_LABEL, whole.expose()));
+    }
+    // A slot's bytes; a part taken from a secret is redacted too when it is long enough to scan.
+    let slot = |s: &Slot, secrets: &mut Vec<Secret>| -> Result<Zeroizing<Vec<u8>>, Failure> {
+        if let Some(v) = &s.value {
+            return Ok(Zeroizing::new(v.as_bytes().to_vec()));
+        }
+        let id = s.secret_id.ok_or_else(unusable)?;
+        let v = values.get(&id).ok_or_else(unusable)?;
+        let p = part(v.expose(), s.field.as_deref()).ok_or_else(unusable)?;
+        if p.len() >= MIN_ENCODED_LEN {
+            secrets.push(Secret::new(REDACTION_LABEL, &p));
+        }
+        if s.field.is_some() && v.expose().len() >= MIN_ENCODED_LEN {
+            secrets.push(Secret::new(REDACTION_LABEL, v.expose()));
+        }
+        Ok(p)
+    };
+    let sensitive = |bytes: &[u8]| {
+        let mut v = HeaderValue::from_bytes(bytes).map_err(|_| unusable())?;
+        v.set_sensitive(true);
+        Ok::<_, Failure>(v)
+    };
+    let mut out_url = url.clone();
+    let inject = match binding.auth {
+        AuthType::Header => {
+            let name = HeaderName::from_bytes(binding.header.as_bytes()).map_err(|_| unusable())?;
+            let value = render(&binding.template, &key).ok_or_else(unusable)?;
+            Some((name, value))
+        }
+        AuthType::Basic => {
+            let user = slot(
+                binding.username.as_ref().ok_or_else(unusable)?,
+                &mut secrets,
+            )?;
+            if let Some(first) = secrets.first_mut() {
+                first.basic_auth_user = std::str::from_utf8(&user).ok().map(str::to_owned);
+            }
+            let value = crate::http_auth::basic(&user, &key);
+            Some((reqwest::header::AUTHORIZATION, sensitive(&value)?))
+        }
+        AuthType::Query => {
+            let param = binding.param.as_deref().ok_or_else(unusable)?;
+            out_url = crate::http_auth::with_param(url, param, &key).ok_or_else(unusable)?;
+            None
+        }
+        AuthType::OauthClient => {
+            let id = slot(
+                binding.client_id.as_ref().ok_or_else(unusable)?,
+                &mut secrets,
+            )?;
+            let version = versions
+                .iter()
+                .find(|(s, _)| *s == binding.secret_id)
+                .map_or(0, |(_, v)| *v);
+            let token = oauth_token(relay, binding, version, &id, &key).await?;
+            if token.len() >= MIN_ENCODED_LEN {
+                secrets.push(Secret::new(REDACTION_LABEL, token.as_bytes()));
+            }
+            let mut value = Zeroizing::new(b"Bearer ".to_vec());
+            value.extend_from_slice(token.as_bytes());
+            Some((reqwest::header::AUTHORIZATION, sensitive(&value)?))
+        }
+    };
+    Ok(Credential {
+        inject,
+        url: out_url,
+        redactor: Redactor::new(&secrets),
+    })
+}
+
+/// Largest token endpoint answer read.
+const MAX_TOKEN_ANSWER: usize = 64 * 1024;
+
+/// A token from `binding`'s token endpoint (client credentials, the client authenticated with
+/// HTTP Basic), cached until shortly before it expires. The endpoint passes the same address
+/// guard as any upstream; its answer never reaches the agent.
+async fn oauth_token(
+    relay: &Relay,
+    binding: &Binding,
+    version: u32,
+    client_id: &[u8],
+    client_secret: &[u8],
+) -> Result<Zeroizing<String>, Failure> {
+    use crate::http_auth::{TokenAnswer, basic, token_form, token_key};
+    let token_url = binding
+        .token_url
+        .as_deref()
+        .and_then(|u| Url::parse(u).ok())
+        .ok_or_else(token_unavailable)?;
+    let scope = binding.scope.as_deref().unwrap_or("");
+    let cache_key = token_key(
+        binding.secret_id,
+        version,
+        token_url.as_str(),
+        scope,
+        client_id,
+    );
+    if let Some(t) = relay.tokens.get(&cache_key) {
+        return Ok(t);
+    }
+    let via = Binding {
+        secret_id: binding.secret_id,
+        origin: token_url.origin().ascii_serialization(),
+        allow_private_hosts: binding.allow_private_hosts,
+        ..Binding::default()
+    };
+    let target = egress::check(&via, &token_url, relay.resolver.as_ref())
+        .await
+        .map_err(|_| token_unavailable())?;
+    let client = target
+        .client(relay.options.connect_timeout, relay.options.timeout)
+        .map_err(|_| token_unavailable())?;
+    let mut auth = HeaderValue::from_bytes(&basic(client_id, client_secret))
+        .map_err(|_| token_unavailable())?;
+    auth.set_sensitive(true);
+    let mut resp = client
+        .post(target.url().clone())
+        .header(reqwest::header::AUTHORIZATION, auth)
+        .header(
+            reqwest::header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded",
+        )
+        .header(reqwest::header::ACCEPT, "application/json")
+        .header(
+            reqwest::header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        )
+        .body(token_form(Some(scope)))
+        .send()
+        .await
+        .map_err(|_| token_unavailable())?;
+    if !resp.status().is_success() {
+        tracing::warn!(
+            status = resp.status().as_u16(),
+            "oauth token request refused"
+        );
+        return Err(token_unavailable());
+    }
+    let mut raw = Zeroizing::new(Vec::new());
+    while let Some(chunk) = resp.chunk().await.map_err(|_| token_unavailable())? {
+        if raw.len() + chunk.len() > MAX_TOKEN_ANSWER {
+            return Err(token_unavailable());
+        }
+        raw.extend_from_slice(&chunk);
+    }
+    let answer: TokenAnswer = serde_json::from_slice(&raw).map_err(|_| token_unavailable())?;
+    if !answer.usable() {
+        return Err(token_unavailable());
+    }
+    let expires_in = answer.expires_in;
+    let token = answer.into_token();
+    relay.tokens.put(cache_key, token.clone(), expires_in);
+    Ok(token)
 }
 
 /// Whether any `name` header lists a coding other than `allowed` (case-insensitive), across
@@ -1151,6 +1372,10 @@ mod tests {
     const DEAD: Uuid = Uuid::from_u128(0x0197c1f0_0000_7000_8000_000000000004);
     /// Has material but no binding.
     const UNBOUND: Uuid = Uuid::from_u128(0x0197c1f0_0000_7000_8000_000000000005);
+    /// A username saved as its own secret (`JIRA_USER`), combined with [`SECRET`] by a Basic
+    /// binding in the SB-1 tests.
+    const USER: Uuid = Uuid::from_u128(0x0197c1f0_0000_7000_8000_000000000006);
+    const USER_VALUE: &[u8] = b"jira-bot@acme.example";
     /// A canary with characters that URL-encoding changes.
     const VALUE: &[u8] = b"canary-relay-7Hk2/q+Zx9=W";
     const AGENT: Uuid = Uuid::from_u128(0x0197c1f0_0000_7000_8000_0000000000a1);
@@ -1290,6 +1515,9 @@ mod tests {
         clients: Option<Arc<dyn crate::mcp_clients::AgentClients>>,
         /// First-use pinning (GW-2); none, as in a fixed-org gateway, by default.
         pinner: Option<Arc<dyn crate::pin::BindingPinner>>,
+        /// Replaces [`SECRET`]'s header binding: given its origin and the upstream's, the binding
+        /// the SB-1 tests need (Basic, query, OAuth client).
+        secret_binding: Option<fn(String, String) -> Binding>,
     }
 
     impl Default for Setup {
@@ -1306,6 +1534,7 @@ mod tests {
                 settings_source: None,
                 clients: None,
                 pinner: None,
+                secret_binding: None,
                 options: RelayOptions {
                     connect_timeout: Duration::from_secs(2),
                     timeout: Duration::from_millis(1500),
@@ -1325,6 +1554,7 @@ mod tests {
             header: "Authorization".to_owned(),
             template: "Bearer {secret}".to_owned(),
             allow_private_hosts: allow_private,
+            ..Binding::default()
         }
     }
 
@@ -1335,7 +1565,13 @@ mod tests {
         let sealed = seal(ORG, SECRET, 1, &setup.value);
         let unbound = seal(ORG, UNBOUND, 1, &setup.value);
         let dead = seal(ORG, DEAD, 1, &setup.value);
-        for (id, s) in [(SECRET, &sealed), (UNBOUND, &unbound), (DEAD, &dead)] {
+        let user = seal(ORG, USER, 1, USER_VALUE);
+        for (id, s) in [
+            (SECRET, &sealed),
+            (UNBOUND, &unbound),
+            (DEAD, &dead),
+            (USER, &user),
+        ] {
             Mock::given(method("GET"))
                 .and(path(format!(
                     "/internal/v1/secrets/{id}/versions/1/material"
@@ -1348,7 +1584,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(404))
             .mount(&cp)
             .await;
-        for s in [&sealed, &unbound, &dead] {
+        for s in [&sealed, &unbound, &dead, &user] {
             let bao_resp = if setup.bao_ok {
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({
                     "data": { "plaintext": B64.encode(s.dek) }
@@ -1379,7 +1615,13 @@ mod tests {
         let bindings = Bindings {
             org_id: ORG,
             bindings: vec![
-                binding(SECRET, format!("http://upstream.test:{port}"), true),
+                match setup.secret_binding {
+                    Some(make) => make(
+                        format!("http://upstream.test:{port}"),
+                        format!("http://upstream.test:{port}"),
+                    ),
+                    None => binding(SECRET, format!("http://upstream.test:{port}"), true),
+                },
                 binding(INTERNAL, format!("http://internal.test:{port}"), false),
                 binding(DEAD, format!("http://dead.test:{dead_port}"), true),
             ],
@@ -1680,6 +1922,243 @@ mod tests {
             h.resolver.lookups.lock().unwrap().as_slice(),
             ["upstream.test"]
         );
+    }
+
+    fn basic_with_user_secret(origin: String, _: String) -> Binding {
+        Binding {
+            secret_id: SECRET,
+            origin,
+            auth: crate::http_auth::AuthType::Basic,
+            username: Some(crate::http_auth::Slot {
+                value: None,
+                secret_id: Some(USER),
+                field: None,
+            }),
+            allow_private_hosts: true,
+            ..Binding::default()
+        }
+    }
+
+    /// SB-1: two secrets saved apart (`JIRA_USER`, `JIRA_TOKEN`) become one Basic header; the
+    /// agent may name either; an echo of the composed header is redacted.
+    #[tokio::test]
+    async fn basic_auth_combines_two_secrets() {
+        let h = harness(Setup {
+            secret_binding: Some(basic_with_user_secret),
+            ..Setup::default()
+        })
+        .await;
+        h.grants.set(
+            AGENT,
+            vec![
+                grant(SECRET, "JIRA_TOKEN", None),
+                grant(USER, "JIRA_USER", None),
+            ],
+        );
+        let expected =
+            String::from_utf8(crate::http_auth::basic(USER_VALUE, VALUE).to_vec()).unwrap();
+        Mock::given(method("GET"))
+            .and(path("/rest/api/3/myself"))
+            .and(has_header("authorization", expected.as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_string(format!("echo {expected}")))
+            .expect(2)
+            .mount(&h.upstream)
+            .await;
+        for named in [SECRET, USER] {
+            let (status, raw) = h
+                .call(
+                    Some(h.token.as_str()),
+                    serde_json::json!({
+                        "secret_id": named, "version": 1, "method": "GET",
+                        "url": format!("{}/rest/api/3/myself", h.origin()),
+                    }),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{named}");
+            let text = String::from_utf8_lossy(&raw);
+            assert!(text.contains("echo Basic [REDACTED:SECRET]"), "{text}");
+            assert!(
+                !text.contains(&expected[6..]),
+                "the composed header is redacted"
+            );
+            assert_clean("caller response", &raw);
+        }
+    }
+
+    /// SB-2: a grant on the token alone is not enough when the binding also uses `JIRA_USER`.
+    #[tokio::test]
+    async fn every_secret_of_a_binding_needs_a_grant() {
+        let h = harness(Setup {
+            secret_binding: Some(basic_with_user_secret),
+            ..Setup::default()
+        })
+        .await;
+        h.grants.set(AGENT, vec![grant(SECRET, "JIRA_TOKEN", None)]);
+        let (status, raw) = h
+            .call(
+                Some(h.token.as_str()),
+                serde_json::json!({
+                    "secret_id": SECRET, "version": 1, "method": "GET",
+                    "url": format!("{}/x", h.origin()),
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(String::from_utf8_lossy(&raw).contains("no_grant"));
+        assert_eq!(
+            h.upstream
+                .received_requests()
+                .await
+                .unwrap_or_default()
+                .len(),
+            0
+        );
+    }
+
+    fn query_key(origin: String, _: String) -> Binding {
+        Binding {
+            secret_id: SECRET,
+            origin,
+            auth: crate::http_auth::AuthType::Query,
+            param: Some("api_key".to_owned()),
+            allow_private_hosts: true,
+            ..Binding::default()
+        }
+    }
+
+    /// SB-5: the key goes in a query parameter, replacing one the caller forged.
+    #[tokio::test]
+    async fn query_auth_puts_the_key_in_the_url() {
+        let h = harness(Setup {
+            secret_binding: Some(query_key),
+            ..Setup::default()
+        })
+        .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/geo"))
+            .and(wiremock::matchers::query_param(
+                "api_key",
+                std::str::from_utf8(VALUE).unwrap(),
+            ))
+            .and(wiremock::matchers::query_param("q", "tel aviv"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+            .expect(1)
+            .mount(&h.upstream)
+            .await;
+        let (status, raw) = h
+            .call(
+                Some(h.token.as_str()),
+                serde_json::json!({
+                    "secret_id": SECRET, "version": 1, "method": "GET",
+                    "url": format!("{}/v1/geo?q=tel+aviv&api_key=forged", h.origin()),
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_clean("caller response", &raw);
+        let got = h.upstream.received_requests().await.unwrap();
+        assert!(got[0].url.query().unwrap().matches("api_key=").count() == 1);
+    }
+
+    fn oauth_client(origin: String, token_origin: String) -> Binding {
+        Binding {
+            secret_id: SECRET,
+            origin,
+            auth: crate::http_auth::AuthType::OauthClient,
+            client_id: Some(crate::http_auth::Slot {
+                value: Some("client-123".to_owned()),
+                secret_id: None,
+                field: None,
+            }),
+            token_url: Some(format!("{token_origin}/oauth/token")),
+            scope: Some("read:all".to_owned()),
+            allow_private_hosts: true,
+            ..Binding::default()
+        }
+    }
+
+    /// SB-5: client credentials get a token once; calls carry it as Bearer; the token and the
+    /// client secret never reach the caller.
+    #[tokio::test]
+    async fn oauth_client_gets_a_token_and_reuses_it() {
+        let h = harness(Setup {
+            secret_binding: Some(oauth_client),
+            ..Setup::default()
+        })
+        .await;
+        let client_auth =
+            String::from_utf8(crate::http_auth::basic(b"client-123", VALUE).to_vec()).unwrap();
+        Mock::given(method("POST"))
+            .and(path("/oauth/token"))
+            .and(has_header("authorization", client_auth.as_str()))
+            .and(body_string_contains("grant_type=client_credentials"))
+            .and(body_string_contains("scope=read%3Aall"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "tok-from-oauth-server-123", "token_type": "Bearer", "expires_in": 3600
+            })))
+            .expect(1)
+            .mount(&h.upstream)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/items"))
+            .and(has_header(
+                "authorization",
+                "Bearer tok-from-oauth-server-123",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string("token tok-from-oauth-server-123"),
+            )
+            .expect(2)
+            .mount(&h.upstream)
+            .await;
+        for _ in 0..2 {
+            let (status, raw) = h
+                .call(
+                    Some(h.token.as_str()),
+                    serde_json::json!({
+                        "secret_id": SECRET, "version": 1, "method": "GET",
+                        "url": format!("{}/v1/items", h.origin()),
+                    }),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK);
+            let text = String::from_utf8_lossy(&raw);
+            assert!(
+                !text.contains("tok-from-oauth-server-123"),
+                "the token is redacted"
+            );
+            assert_clean("caller response", &raw);
+        }
+    }
+
+    /// A token endpoint that refuses the client: the call fails closed, nothing is relayed.
+    #[tokio::test]
+    async fn oauth_token_refused_fails_closed() {
+        let h = harness(Setup {
+            secret_binding: Some(oauth_client),
+            ..Setup::default()
+        })
+        .await;
+        Mock::given(method("POST"))
+            .and(path("/oauth/token"))
+            .respond_with(
+                ResponseTemplate::new(401).set_body_string("{\"error\":\"invalid_client\"}"),
+            )
+            .mount(&h.upstream)
+            .await;
+        let (status, raw) = h
+            .call(
+                Some(h.token.as_str()),
+                serde_json::json!({
+                    "secret_id": SECRET, "version": 1, "method": "GET",
+                    "url": format!("{}/v1/items", h.origin()),
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        assert!(String::from_utf8_lossy(&raw).contains("token_unavailable"));
+        let got = h.upstream.received_requests().await.unwrap();
+        assert!(got.iter().all(|r| r.url.path() == "/oauth/token"));
     }
 
     /// Spec "Echoed secret is redacted": plain, base64 (every offset, both alphabets), URL and

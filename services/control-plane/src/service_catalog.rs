@@ -29,12 +29,12 @@ pub struct Service {
 impl Service {
     /// The relay spec that binds `secret_id` to this service.
     pub fn spec(&self, secret_id: uuid::Uuid) -> HttpSpec {
-        HttpSpec {
-            secret_id: secret_id.to_string(),
-            origin: self.origin.clone(),
-            header: self.header.clone(),
-            template: self.template.clone(),
-        }
+        HttpSpec::header(
+            secret_id.to_string(),
+            self.origin.clone(),
+            self.header.clone(),
+            self.template.clone(),
+        )
     }
 }
 

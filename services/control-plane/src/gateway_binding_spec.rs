@@ -137,26 +137,238 @@ pub fn origin(field: &str, s: &str) -> Result<String, ApiError> {
     u.host_str().map(str::to_owned).ok_or_else(bad)
 }
 
-/// Relay: the secret goes to one origin, in one header.
+/// How a relay binding signs in (owner decisions SB-1, SB-5). The gateway's
+/// `services/gateway/src/http_auth.rs` builds the credential; these rules mirror its checks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HttpAuth {
+    /// `header: template`, the template holding `{secret}` once (every binding before SB).
+    #[default]
+    Header,
+    /// `Authorization: Basic base64(username:secret)`.
+    Basic,
+    /// The secret in the query parameter `param`.
+    Query,
+    /// A token from `token_url` (client credentials: `client_id` and the secret), sent as
+    /// `Bearer`.
+    OauthClient,
+}
+
+impl HttpAuth {
+    fn is_header(&self) -> bool {
+        *self == Self::Header
+    }
+}
+
+/// A non-secret part of a credential: a typed value (a username, a client id), or a secret or
+/// one part of it (`user`/`pass` of `user:pass`, or a JSON key). Never a password typed in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
+fn part_name(f: &str) -> bool {
+    (1..=64).contains(&f.len())
+        && f.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
+impl Slot {
+    fn checked(mut self, field: &str) -> Result<Self, ApiError> {
+        match (&self.value, &self.secret_id, &self.field) {
+            (Some(v), None, None) => {
+                if v.is_empty() || v.len() > 256 || has_control(v) {
+                    return Err(invalid(field, "must hold a value of 1 to 256 characters"));
+                }
+            }
+            (None, Some(id), f) => {
+                let id = secret_id(&format!("{field}.secret_id"), id)?;
+                self.secret_id = Some(id.to_string());
+                if f.as_deref().is_some_and(|f| !part_name(f)) {
+                    return Err(invalid(
+                        &format!("{field}.field"),
+                        "must be user, pass or a JSON key",
+                    ));
+                }
+            }
+            _ => return Err(invalid(field, "must hold either a value or a secret_id")),
+        }
+        Ok(self)
+    }
+}
+
+/// Relay: the secret goes to one origin. With no `auth` (the default) it goes in one header
+/// from a template; `basic`, `query` and `oauth_client` combine it with the binding's other
+/// fields. `secret_id` is always the secret part: the key, the password or the client secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HttpSpec {
     pub secret_id: String,
     pub origin: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub header: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub template: String,
+    #[serde(default, skip_serializing_if = "HttpAuth::is_header")]
+    pub auth: HttpAuth,
+    /// The part of `secret_id`'s value used (`pass` of `user:pass`, or a JSON key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<Slot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub param: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<Slot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
 }
 
 impl HttpSpec {
-    /// Checks every field and lower-cases the secret id. `at` prefixes the field names
+    /// A header binding, as the catalog and first-use pins make.
+    pub fn header(secret_id: String, origin: String, header: String, template: String) -> Self {
+        Self {
+            secret_id,
+            origin,
+            header,
+            template,
+            auth: HttpAuth::Header,
+            field: None,
+            username: None,
+            param: None,
+            client_id: None,
+            token_url: None,
+            scope: None,
+        }
+    }
+
+    /// Checks every field and lower-cases the secret ids. `at` prefixes the field names
     /// (`spec.` for a binding, nothing for a pin request).
     pub fn checked(mut self, at: &str) -> Result<Self, ApiError> {
         let id = secret_id(&format!("{at}secret_id"), &self.secret_id)?;
         self.secret_id = id.to_string();
         origin(&format!("{at}origin"), &self.origin)?;
-        header(&format!("{at}header"), &self.header)?;
-        template(&format!("{at}template"), &self.template)?;
+        if self.field.as_deref().is_some_and(|f| !part_name(f)) {
+            return Err(invalid(
+                &format!("{at}field"),
+                "must be user, pass or a JSON key",
+            ));
+        }
+        let extra = |name: &str, set: bool| {
+            if set {
+                Err(invalid(
+                    &format!("{at}{name}"),
+                    &format!("is not a field of `{}` auth", self.auth_name()),
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        let header_set = !self.header.is_empty() || !self.template.is_empty();
+        match self.auth {
+            HttpAuth::Header => {
+                extra("username", self.username.is_some())?;
+                extra("param", self.param.is_some())?;
+                extra("client_id", self.client_id.is_some())?;
+                extra("token_url", self.token_url.is_some())?;
+                extra("scope", self.scope.is_some())?;
+                header(&format!("{at}header"), &self.header)?;
+                template(&format!("{at}template"), &self.template)?;
+            }
+            HttpAuth::Basic => {
+                extra("header", header_set)?;
+                extra("param", self.param.is_some())?;
+                extra("client_id", self.client_id.is_some())?;
+                extra(
+                    "token_url",
+                    self.token_url.is_some() || self.scope.is_some(),
+                )?;
+            }
+            HttpAuth::Query => {
+                extra("header", header_set)?;
+                extra("username", self.username.is_some())?;
+                extra("client_id", self.client_id.is_some())?;
+                extra(
+                    "token_url",
+                    self.token_url.is_some() || self.scope.is_some(),
+                )?;
+                if !self.param.as_deref().is_some_and(part_name) {
+                    return Err(invalid(
+                        &format!("{at}param"),
+                        "must be 1 to 64 letters, digits, `_`, `-` or `.`",
+                    ));
+                }
+            }
+            HttpAuth::OauthClient => {
+                extra("header", header_set)?;
+                extra("username", self.username.is_some())?;
+                extra("param", self.param.is_some())?;
+                let url = self.token_url.as_deref().unwrap_or_default();
+                if url.len() > 2048 || https_url(url).is_none() {
+                    return Err(invalid(
+                        &format!("{at}token_url"),
+                        "must be an https URL with no credentials, query or fragment",
+                    ));
+                }
+                if self
+                    .scope
+                    .as_deref()
+                    .is_some_and(|s| s.len() > 512 || has_control(s))
+                {
+                    return Err(invalid(
+                        &format!("{at}scope"),
+                        "must be at most 512 characters",
+                    ));
+                }
+            }
+        }
+        let needs =
+            |slot: Option<Slot>, name: &str, wanted: bool| -> Result<Option<Slot>, ApiError> {
+                match slot {
+                    Some(s) => s.checked(&format!("{at}{name}")).map(Some),
+                    None if wanted => Err(invalid(&format!("{at}{name}"), "is required")),
+                    None => Ok(None),
+                }
+            };
+        self.username = needs(
+            self.username.take(),
+            "username",
+            self.auth == HttpAuth::Basic,
+        )?;
+        self.client_id = needs(
+            self.client_id.take(),
+            "client_id",
+            self.auth == HttpAuth::OauthClient,
+        )?;
         Ok(self)
+    }
+
+    fn auth_name(&self) -> &'static str {
+        match self.auth {
+            HttpAuth::Header => "header",
+            HttpAuth::Basic => "basic",
+            HttpAuth::Query => "query",
+            HttpAuth::OauthClient => "oauth_client",
+        }
+    }
+
+    /// The other secrets the binding combines with `secret_id` (a username or client id kept
+    /// as a secret). Each must be the org's, and the agent needs a grant on each (SB-2).
+    pub fn other_secrets(&self) -> Vec<Uuid> {
+        [&self.username, &self.client_id]
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.secret_id.as_deref().and_then(uuid_text))
+            .filter(|id| Some(*id) != uuid_text(&self.secret_id))
+            .collect()
     }
 }
 
@@ -358,6 +570,8 @@ impl McpSpec {
 pub struct Spec {
     pub json: Value,
     pub secret_id: Uuid,
+    /// Other secrets the binding combines (SB-1): each must be the org's.
+    pub others: Vec<Uuid>,
 }
 
 /// Parse `spec` as `kind`'s spec. An unknown field, a missing one or a wrong type is a `400`
@@ -376,13 +590,19 @@ pub fn parse(kind: BindingKind, spec: Map<String, Value>) -> Result<Spec, ApiErr
             .map_err(|_| ApiError::bare(crate::problem::Kind::Internal))?;
         let secret_id =
             uuid_text(secret).ok_or_else(|| ApiError::bare(crate::problem::Kind::Internal))?;
-        Ok(Spec { json, secret_id })
+        Ok(Spec {
+            json,
+            secret_id,
+            others: Vec::new(),
+        })
     }
     let v = Value::Object(spec);
     match kind {
         BindingKind::Http => {
             let s = shaped::<HttpSpec>(kind, v)?.checked("spec.")?;
-            stored(&s, &s.secret_id)
+            let mut out = stored(&s, &s.secret_id)?;
+            out.others = s.other_secrets();
+            Ok(out)
         }
         BindingKind::Git => {
             let s = shaped::<GitSpec>(kind, v)?.checked()?;
@@ -452,6 +672,98 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    fn relay(spec: Value) -> Result<Spec, String> {
+        let Value::Object(map) = spec else {
+            panic!("a spec is an object")
+        };
+        parse(BindingKind::Http, map).map_err(|e| e.detail.unwrap_or_default())
+    }
+
+    const USER: &str = "33333333-3333-4333-8333-333333333333";
+
+    #[test]
+    fn auth_types_combine_secrets_as_people_saved_them() {
+        let o = "https://api.example.com";
+        // JIRA_USER + JIRA_TOKEN, saved apart.
+        let basic = relay(json!({
+            "secret_id": SECRET, "origin": o, "auth": "basic",
+            "username": { "secret_id": USER },
+        }))
+        .unwrap();
+        assert_eq!(basic.others, vec![USER.parse::<Uuid>().unwrap()]);
+        assert_eq!(basic.json["auth"], "basic");
+        assert!(basic.json.get("header").is_none());
+        // One secret saved as user:token.
+        let split = relay(json!({
+            "secret_id": SECRET, "origin": o, "auth": "basic", "field": "pass",
+            "username": { "secret_id": SECRET, "field": "user" },
+        }))
+        .unwrap();
+        assert!(split.others.is_empty());
+        // A typed username.
+        assert!(relay(json!({
+            "secret_id": SECRET, "origin": o, "auth": "basic", "username": { "value": "bot@acme.com" },
+        }))
+        .is_ok());
+        assert!(
+            relay(json!({ "secret_id": SECRET, "origin": o, "auth": "query", "param": "api_key" }))
+                .is_ok()
+        );
+        assert!(relay(json!({
+            "secret_id": SECRET, "origin": o, "auth": "oauth_client",
+            "client_id": { "value": "abc" }, "token_url": "https://auth.example.com/oauth/token", "scope": "read",
+        }))
+        .is_ok());
+        // A header binding is stored exactly as before.
+        let plain = http(|_| {}).unwrap();
+        assert!(plain.get("auth").is_none());
+    }
+
+    #[test]
+    fn each_auth_type_needs_its_fields_and_refuses_the_others() {
+        let o = "https://api.example.com";
+        let err = |spec: Value| relay(spec).err().unwrap_or_default();
+        assert!(
+            err(json!({ "secret_id": SECRET, "origin": o, "auth": "basic" }))
+                .contains("spec.username")
+        );
+        assert!(
+            err(json!({ "secret_id": SECRET, "origin": o, "auth": "basic",
+                "username": { "value": "u", "secret_id": USER } }))
+            .contains("either a value or a secret_id")
+        );
+        assert!(
+            err(json!({ "secret_id": SECRET, "origin": o, "auth": "basic",
+                "username": { "value": "u" }, "header": "X-Key" }))
+            .contains("spec.header")
+        );
+        assert!(
+            err(json!({ "secret_id": SECRET, "origin": o, "auth": "query", "param": "a b" }))
+                .contains("spec.param")
+        );
+        assert!(
+            err(
+                json!({ "secret_id": SECRET, "origin": o, "auth": "oauth_client",
+                "client_id": { "value": "c" }, "token_url": "http://auth.example.com/t" })
+            )
+            .contains("spec.token_url")
+        );
+        assert!(
+            err(json!({ "secret_id": SECRET, "origin": o,
+                "header": "A", "template": "{secret}", "param": "k" }))
+            .contains("spec.param")
+        );
+        assert!(
+            err(json!({ "secret_id": SECRET, "origin": o, "auth": "basic",
+                "username": { "secret_id": "nope" } }))
+            .contains("spec.username.secret_id")
+        );
+        assert!(
+            err(json!({ "secret_id": SECRET, "origin": o, "auth": "digest" }))
+                .contains("fields of a http")
+        );
     }
 
     #[test]

@@ -306,7 +306,7 @@ pub(crate) fn grant_views(relay: &Relay, grants: Vec<Grant>) -> Vec<GrantView> {
         .map(|g| GrantView {
             allowed_origin: relay
                 .bindings()
-                .for_secret(g.secret_id)
+                .relay_for(g.secret_id)
                 .map(|b| b.origin.clone()),
             secret_id: g.secret_id,
             secret_name: g.secret_name,
