@@ -5,6 +5,9 @@
 //! wired [`AppState`] into the router, so a private build serves its own routes on the same
 //! state by passing its own `build` (the open one is [`crate::app::build`]).
 //!
+//! [`run_configured`] is [`run_with`] with the configuration passed in rather than read from the
+//! process environment, for a hosting layer that reads its settings from a secret store.
+//!
 //! [`run_with`] is the second hook, for a binary that holds more than this API in one process
 //! (`locksmith-server` holds the core too). Its `embed` function runs once, after configuration
 //! and telemetry are up and before the listener is bound, and answers with an [`Embedded`]:
@@ -76,7 +79,23 @@ where
     E: FnOnce() -> F,
     F: Future<Output = Result<Embedded, StartFailed>>,
 {
-    let config = match Config::from_env() {
+    run_configured(Config::from_env(), embed, build).await
+}
+
+/// As [`run_with`], with the configuration already loaded (for example by
+/// [`Config::from_lookup`] over settings a hosting layer read from its secret store) instead of
+/// read from the process environment. An `Err` is logged and the process fails, as a bad
+/// environment does.
+pub async fn run_configured<E, F>(
+    config: Result<Config, config::ConfigError>,
+    embed: E,
+    build: impl FnOnce(AppState) -> axum::Router,
+) -> ExitCode
+where
+    E: FnOnce() -> F,
+    F: Future<Output = Result<Embedded, StartFailed>>,
+{
+    let config = match config {
         Ok(c) => c,
         Err(e) => {
             tracing_subscriber::fmt()
