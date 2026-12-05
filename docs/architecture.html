@@ -12,8 +12,8 @@
         Console            apps/web (seals values with packages/seal, crates/ls-seal-wasm)
         AI coding agent    integrations/*
         Local broker       crates/smith-cli, crates/locksmithd, crates/ls-vault, crates/ls-proxy, crates/locksmith-mcp
-        Control plane API  apps/api (NestJS), services/control-plane (Rust)
-        Core               services/core
+        Control plane API  services/control-plane (Rust, the only API since AR-7; the NestJS apps/api is deleted)
+        Core               services/core (its own process locally; linked into the API as one locksmith-server, services/server, when deployed)
         Gateway            services/gateway
         Postgres, KMS      infra/compose/compose.yaml (postgres, openbao)
     - Detail diagrams sit beside this file as docs/architecture-*.html and are linked from the tabs under the heading.
@@ -80,7 +80,7 @@
 <body>
   <div class="frame">
     <h1>Locksmith architecture: the agent asks, Locksmith holds the key</h1>
-    <p class="note">The whole system on one page. The tabs open one part in detail.</p>
+    <p class="note">The whole system on one page. The tabs open one part in detail. Every service is Rust. The API and the core are drawn apart because they hold different keys; when deployed they run as one process, <code>locksmith-server</code>.</p>
     <nav class="links" aria-label="Diagram types">
       <a href="architecture-getting-started.html">Start here</a>
       <a href="architecture.html" aria-current="page">Architecture</a>
@@ -204,7 +204,7 @@
         <rect x="376" y="128" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
         <text x="390" y="137" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
         <text x="448" y="156" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Control plane API</text>
-        <text x="448" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">apps/api · control-plane</text>
+        <text x="448" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">services/control-plane</text>
 
         <!-- Node: Core -->
         <rect x="584" y="120" width="160" height="64" rx="6" fill="#f5f5f5"/>

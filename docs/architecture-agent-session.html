@@ -85,7 +85,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 1280 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-agent-session-title architecture-agent-session-desc">
         <title id="architecture-agent-session-title">Locksmith agent session</title>
-        <desc id="architecture-agent-session-desc">State machine of an agent session: it becomes live on the agent's first call and is kept live by a heartbeat from the gateway every five seconds; it becomes expired when the fifteen minute token lifetime has passed; a member can revoke it, and a revoked session is never revived; expired and revoked sessions stay listed for one day. A side panel lists the other controls that stop an agent: pause every agent in the organization, block one agent, revoke a grant, and revoke every session.</desc>
+        <desc id="architecture-agent-session-desc">State machine of an agent session: it becomes live on the agent's first call and is kept live by a heartbeat from the gateway every five seconds; it becomes expired when the fifteen minute token lifetime has passed; a member can revoke it, and a revoked session is never revived; expired and revoked sessions stay listed for one day. A side panel lists the other controls that stop an agent: pause every agent in the organization, block one agent for an hour, a day, until a set time or until unblocked, revoke a grant, and revoke every session.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
@@ -144,7 +144,7 @@
         <text x="992" y="216" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Pause every agent in the org</text>
         <text x="992" y="232" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">403 agents_paused, until resumed</text>
         <text x="992" y="268" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Block one agent</text>
-        <text x="992" y="284" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">403 agent_blocked · 1h, 24h or open</text>
+        <text x="992" y="284" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">403 agent_blocked · 1h, 24h, a date or open</text>
         <text x="992" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Revoke a grant</text>
         <text x="992" y="336" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">403 no_grant for that secret</text>
         <text x="992" y="372" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Revoke every session</text>
