@@ -1,200 +1,582 @@
 // Gateway bindings (GW-1): which secret the cloud gateway may send to which upstream, and how it injects it.
 // Owners and admins change them; the gateway reads a change within 10 seconds. A binding never holds a secret
 // value: the value field says where `{secret}` goes.
+import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Badge } from "@locksmith-hq/ui/badge";
 import { Button } from "@locksmith-hq/ui/button";
-import { Card } from "@locksmith-hq/ui/card";
+import { CodeBlock, CodeBlockContent, CodeBlockHeader, CodeBlockTitle } from "@locksmith-hq/ui/code-block";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@locksmith-hq/ui/command";
 import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+  FieldTitle,
+} from "@locksmith-hq/ui/field";
 import { Input } from "@locksmith-hq/ui/input";
-import { Label } from "@locksmith-hq/ui/label";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@locksmith-hq/ui/input-group";
+import { Item, ItemActions } from "@locksmith-hq/ui/item";
+import { RadioGroup, RadioGroupItem } from "@locksmith-hq/ui/radio-group";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
+import { Switch } from "@locksmith-hq/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
+import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
+import { Cloud, GitBranch, Globe, KeyRound, Server, ShieldCheck, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Dropdown, Option } from "../../Dropdown";
 import { write } from "../live";
-import { Empty, Head, Icon, Switch, type PageProps, type Pages, warn } from "../kit";
+import { Empty, Head, Icon, type PageProps, type Pages, warn } from "../kit";
 import {
+  AUTH,
   type Binding,
   type BindingKind,
+  type FieldName,
   type Fields,
-  KINDS,
+  type Guess,
   blankFields,
   fieldsOf,
+  guessFor,
   kindLabel,
-  problem,
+  nameFromHost,
+  problems,
   sourceLabel,
   specOf,
   targetOf,
+  uniqueName,
   usageOf,
   useBindings,
+  withAuth,
 } from "./bindings-data";
-import { label, useSecrets } from "./gateway-data";
+import { type Secret, label, useHosts, useSecrets } from "./gateway-data";
 
-const FIELD =
-  "field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full";
+const ORDER: BindingKind[] = ["http", "mcp", "git", "aws"];
+const KIND_ICON: Record<BindingKind, typeof Globe> = { http: Globe, mcp: Server, git: GitBranch, aws: Cloud };
+const KIND_ABOUT: Record<BindingKind, string> = {
+  http: "Any https API, like Stripe or Jira.",
+  mcp: "A remote MCP server agents use as tools.",
+  git: "Clone, fetch or push repositories.",
+  aws: "Short-lived credentials from a role.",
+};
 
-function Text({
-  name,
+/** The secret as one row: icon, name and where it lives. */
+function SecretRow({ s }: { s: Secret }) {
+  return (
+    <>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <KeyRound className="size-4" />
+      </span>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="mono truncate text-sm font-medium">{s.name}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {s.project} · {s.env}
+        </span>
+      </span>
+    </>
+  );
+}
+
+/** A binding's kind as one row, for editing, where the kind cannot change. */
+function KindRow({ kind }: { kind: BindingKind }) {
+  const I = KIND_ICON[kind];
+  return (
+    <Item variant="outline" className="flex-nowrap gap-3 px-3 py-2.5">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <I className="size-4" />
+      </span>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="text-sm font-medium">{kindLabel(kind)}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {KIND_ABOUT[kind]} Set when the binding was made.
+        </span>
+      </span>
+    </Item>
+  );
+}
+
+/** A text field with its label, an optional hint and its problem once the person tried to save. */
+function TextField({
+  id,
+  label: name,
+  hint,
+  error,
   value,
   onChange,
   placeholder,
   mono = true,
 }: {
-  name: string;
+  id: string;
+  label: string;
+  hint?: React.ReactNode;
+  error?: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   mono?: boolean;
 }) {
   return (
-    <Label className={FIELD}>
-      {name}
+    <Field data-invalid={!!error || undefined}>
+      <FieldLabel htmlFor={id}>{name}</FieldLabel>
       <Input
-        className={mono ? "mono w-full" : "w-full"}
+        id={id}
+        className={mono ? "mono" : undefined}
         value={value}
         placeholder={placeholder}
         spellCheck={false}
         autoComplete="off"
+        aria-invalid={!!error || undefined}
         onChange={(e) => onChange(e.target.value)}
       />
-    </Label>
+      {error ? <FieldError>{error}</FieldError> : hint && <FieldDescription>{hint}</FieldDescription>}
+    </Field>
   );
 }
 
-/** The add and edit form. The kind is fixed once a binding exists. */
-function BindingForm({
+/** Choice cards: a radio per option, title and one line each. */
+function Cards<T extends string>({
+  name,
+  value,
+  onChange,
+  options,
+}: {
+  name: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: { id: T; title: string; about: string; icon?: typeof Globe; soon?: boolean }[];
+}) {
+  return (
+    <RadioGroup value={value} onValueChange={(v) => onChange(v as T)} aria-label={name} className="grid-cols-2">
+      {options.map((o) => {
+        const off = o.soon;
+        const I = o.icon;
+        return (
+          <FieldLabel key={o.id} htmlFor={`${name}-${o.id}`}>
+            <Field orientation="horizontal" data-disabled={off || undefined}>
+              <FieldContent>
+                <FieldTitle>
+                  {I && <I className="size-4 text-muted-foreground" />}
+                  {o.title}
+                  {o.soon && (
+                    <Badge variant="outline" className="ml-auto">
+                      Soon
+                    </Badge>
+                  )}
+                </FieldTitle>
+                <FieldDescription>{o.about}</FieldDescription>
+              </FieldContent>
+              <RadioGroupItem value={o.id} id={`${name}-${o.id}`} disabled={off} />
+            </Field>
+          </FieldLabel>
+        );
+      })}
+    </RadioGroup>
+  );
+}
+
+/** What the gateway will do with these fields, in a few sentences and the header the upstream receives. */
+function Summary({ f, secret }: { f: Fields; secret: string }) {
+  const shown = f.template.replace("{secret}", `‹${secret}›`);
+  const lines: string[] = [];
+  let request: string | null = null;
+  if (f.kind === "http") {
+    const o = f.origin.replace(/\/$/, "") || "https://…";
+    request = `GET ${o}/…\n${f.header || "Header"}: ${shown}`;
+    lines.push(`Agents with a grant on ${secret} can call ${o} through the gateway.`);
+    lines.push("The gateway adds the key on the way out. The agent never sees it, and replies are checked for it.");
+    lines.push("Calls with this key to any other address are refused.");
+  } else if (f.kind === "mcp") {
+    request = `POST ${f.url || "https://…"}\n${f.header || "Header"}: ${shown}`;
+    lines.push(`Agents reach this server through the gateway at /mcp/upstream/${f.name || "<name>"}.`);
+    lines.push(
+      {
+        hide: "Tools without a rule stay hidden until you allow them.",
+        allow: "Every tool is allowed until you add a rule.",
+        deny: "Tools are listed, but calls are refused until you allow them.",
+        hold: "Each call to a tool without a rule waits for approval.",
+      }[f.decision],
+    );
+  } else if (f.kind === "git") {
+    const where = `${f.host || "host"}/${f.repoPrefix.replace(/^\/+|\/+$/g, "") || "owner"}`;
+    lines.push(`Agents can clone and fetch ${where}${f.push ? ", and push to it" : ""}.`);
+    lines.push(`The gateway sends ${secret} as the password over https. The agent never sees it.`);
+    if (!f.push) lines.push("Pushing is refused.");
+  } else {
+    lines.push(
+      `The gateway uses ${secret} to assume ${f.roleArn.trim() || "the role"} in ${f.region || "the region"}.`,
+    );
+    lines.push(
+      f.vend
+        ? "Agents get credentials that expire within the hour. The long-lived keys never leave the gateway."
+        : "The gateway signs each AWS call for the agent. No AWS credential reaches the agent.",
+    );
+  }
+  return (
+    <section aria-label="What happens" className="grid gap-3 rounded-lg border bg-muted/40 p-3">
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <ShieldCheck className="size-4 text-primary" />
+        What happens
+      </h3>
+      {request && (
+        <CodeBlock size="sm" className="rounded-md border bg-background">
+          <CodeBlockHeader>
+            <CodeBlockTitle>The upstream receives</CodeBlockTitle>
+          </CodeBlockHeader>
+          <CodeBlockContent wrap>{request}</CodeBlockContent>
+        </CodeBlock>
+      )}
+      <ul className="grid list-disc gap-1 pl-5 text-[13px] text-muted-foreground">
+        {lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+        {f.kind !== "http" && <li>Agents still need a grant on the secret.</li>}
+      </ul>
+    </section>
+  );
+}
+
+/** The add and edit panel. The kind is fixed once a binding exists. */
+function BindingPanel({
   start,
   editing,
+  taken,
   onSave,
-  onCancel,
+  onClose,
 }: {
   start: Fields;
   editing: boolean;
+  taken: string[];
   onSave: (f: Fields) => void;
-  onCancel: () => void;
+  onClose: () => void;
 }) {
   const [secs] = useSecrets();
+  const [hosts] = useHosts();
   const [f, setF] = useState(start);
-  const [shown, setShown] = useState<string | null>(null);
-  const set = (p: Partial<Fields>) => {
-    setF((x) => ({ ...x, ...p }));
-    setShown(null);
-  };
+  const [tried, setTried] = useState(false);
+  const [named, setNamed] = useState(editing);
+  const [guess, setGuess] = useState<Guess | null>(null);
+  const set = (p: Partial<Fields>) => setF((x) => ({ ...x, ...p }));
+  const secret = secs.find((s) => s.id === f.secretId);
+  const errs = tried ? problems(f) : {};
+  const err = (k: FieldName) => errs[k];
   const title = editing ? `Edit ${start.name}` : "Add a binding";
+
+  const pick = (s: Secret) => {
+    const g = guessFor(s.name, hosts);
+    setGuess(g);
+    setF((x) => {
+      const next = { ...x, secretId: s.id, ...(g && !editing ? g.patch : {}) };
+      if (!named) next.name = uniqueName(g?.name ?? next.name, taken);
+      return next;
+    });
+  };
+  const setOrigin = (rest: string) => {
+    const v = rest.trim().replace(/^https?:\/\//i, "");
+    const origin = `https://${v}`;
+    setF((x) => {
+      const auto = nameFromHost(v.split(/[/:]/)[0] ?? "");
+      return { ...x, origin, ...(!named && auto ? { name: uniqueName(auto, taken) } : {}) };
+    });
+  };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (Object.keys(problems(f)).length === 0) onSave(f);
+  };
+  const authed = f.kind === "http" || f.kind === "mcp";
+
   return (
-    <Card variant="panel" className="panel form mb-4">
-      <form
-        className="contents"
-        aria-label={title}
-        onSubmit={(e) => {
-          e.preventDefault();
-          const why = problem(f);
-          if (why) setShown(why);
-          else onSave(f);
-        }}
-      >
-        <h2>{title}</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Label className={FIELD}>
-            Kind
-            <Dropdown value={f.kind} disabled={editing} onChange={(v) => set({ kind: v as BindingKind })}>
-              {KINDS.map(([k, l]) => (
-                <Option key={k} value={k}>
-                  {l}
-                </Option>
-              ))}
-            </Dropdown>
-          </Label>
-          <Text name="Name" value={f.name} placeholder="stripe" onChange={(name) => set({ name })} />
-          <Label className={`${FIELD} sm:col-span-2`}>
-            Secret
-            <Dropdown value={f.secretId || undefined} onChange={(secretId) => set({ secretId })}>
-              {secs.map((s) => (
-                <Option key={s.id} value={s.id}>
-                  {label(s)}
-                </Option>
-              ))}
-            </Dropdown>
-          </Label>
-          {f.kind === "http" && (
-            <>
-              <Text
-                name="Origin"
-                value={f.origin}
-                placeholder="https://api.example.com"
-                onChange={(origin) => set({ origin })}
-              />
-              <Text name="Header" value={f.header} onChange={(header) => set({ header })} />
-              <Text name="Value" value={f.template} onChange={(template) => set({ template })} />
-            </>
-          )}
-          {f.kind === "mcp" && (
-            <>
-              <Text
-                name="URL"
-                value={f.url}
-                placeholder="https://mcp.example.com/mcp"
-                onChange={(url) => set({ url })}
-              />
-              <Label className={FIELD}>
-                Tools without a rule
-                <Dropdown value={f.decision} onChange={(v) => set({ decision: v as Fields["decision"] })}>
-                  <Option value="hide">Hidden</Option>
-                  <Option value="allow">Allowed</Option>
-                  <Option value="deny">Listed, calls refused</Option>
-                  <Option value="hold">Need approval</Option>
-                </Dropdown>
-              </Label>
-              <Text name="Header" value={f.header} onChange={(header) => set({ header })} />
-              <Text name="Value" value={f.template} onChange={(template) => set({ template })} />
-            </>
-          )}
-          {f.kind === "git" && (
-            <>
-              <Text name="Host" value={f.host} placeholder="github.com" onChange={(host) => set({ host })} />
-              <Text
-                name="Repositories"
-                value={f.repoPrefix}
-                placeholder="owner or owner/repo"
-                onChange={(repoPrefix) => set({ repoPrefix })}
-              />
-              <div className="flex items-center gap-3 text-[13px]">
-                <Switch label="Allow push" checked={f.push} onChange={(push) => set({ push })} />
-                Allow push as well as clone and fetch
-              </div>
-            </>
-          )}
-          {f.kind === "aws" && (
-            <>
-              <Text
-                name="Role ARN"
-                value={f.roleArn}
-                placeholder="arn:aws:iam::123456789012:role/deploy"
-                onChange={(roleArn) => set({ roleArn })}
-              />
-              <Text name="Region" value={f.region} onChange={(region) => set({ region })} />
-              <div className="flex items-center gap-3 text-[13px]">
-                <Switch label="Hand credentials to the agent" checked={f.vend} onChange={(vend) => set({ vend })} />
-                Hand short-lived credentials to the agent (off: the gateway signs its calls)
-              </div>
-            </>
-          )}
-        </div>
-        <p className="hint">{KINDS.find(([k]) => k === f.kind)?.[2]} The value never leaves the gateway.</p>
-        {shown && (
-          <p className="gw-warn" role="alert">
-            <Icon name="alert" />
-            {shown}
-          </p>
-        )}
-        <div className="flex gap-2">
-          <Button type="submit">{editing ? "Save" : "Add binding"}</Button>
-          <Button variant="ghost" type="button" onClick={onCancel}>
-            Cancel
-          </Button>
-        </div>
-      </form>
-    </Card>
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
+      <SheetContent className="data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
+        <form className="flex h-full min-h-0 flex-col" onSubmit={submit} aria-label={title} noValidate>
+          <SheetHeader>
+            <SheetTitle>{title}</SheetTitle>
+            <SheetDescription>
+              Tell the gateway where a secret may go and how to sign in with it. Agents never see the value.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto px-4 pb-4">
+            <Field data-invalid={!!err("secret") || undefined}>
+              <FieldLabel id="binding-secret">Secret</FieldLabel>
+              {secret ? (
+                <Item variant="outline" className="flex-nowrap gap-3 px-3 py-2.5">
+                  <SecretRow s={secret} />
+                  <ItemActions>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        set({ secretId: "" });
+                        setGuess(null);
+                      }}
+                      aria-label={`Change secret: ${secret.name}`}
+                    >
+                      Change
+                    </Button>
+                  </ItemActions>
+                </Item>
+              ) : (
+                <Command label="Search secrets" className="h-auto border shadow-none">
+                  <CommandInput autoFocus placeholder="Search secrets" />
+                  <CommandList className="max-h-72">
+                    <CommandEmpty>No secret matches.</CommandEmpty>
+                    <CommandGroup>
+                      {secs.map((s) => (
+                        <CommandItem
+                          key={s.id}
+                          value={s.id}
+                          keywords={[s.name, s.project, s.env]}
+                          onSelect={() => pick(s)}
+                          className="gap-3"
+                        >
+                          <SecretRow s={s} />
+                        </CommandItem>
+                      ))}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              )}
+              {err("secret") ? (
+                <FieldError>{err("secret")}</FieldError>
+              ) : (
+                !secret && (
+                  <FieldDescription>Pick the secret first. We fill in the rest when we can tell.</FieldDescription>
+                )
+              )}
+              {guess && secret && !editing && (
+                <FieldDescription className="flex items-center gap-1.5">
+                  <Sparkles className="size-3.5 text-primary" />
+                  Filled in from {guess.from}. Change anything below.
+                </FieldDescription>
+              )}
+            </Field>
+
+            {(secret || editing) && (
+              <>
+                {editing ? (
+                  <Field>
+                    <FieldLabel>Connects to</FieldLabel>
+                    <KindRow kind={f.kind} />
+                  </Field>
+                ) : (
+                  <FieldSet>
+                    <FieldLegend variant="label">Connects to</FieldLegend>
+                    <Cards
+                      name="kind"
+                      value={f.kind}
+                      onChange={(kind) => set({ kind })}
+                      options={ORDER.map((id) => ({
+                        id,
+                        title: kindLabel(id),
+                        about: KIND_ABOUT[id],
+                        icon: KIND_ICON[id],
+                      }))}
+                    />
+                  </FieldSet>
+                )}
+
+                {f.kind === "http" && (
+                  <Field data-invalid={!!err("origin") || undefined}>
+                    <FieldLabel htmlFor="binding-origin">Address</FieldLabel>
+                    <InputGroup>
+                      <InputGroupAddon>
+                        <InputGroupText>https://</InputGroupText>
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        id="binding-origin"
+                        className="mono"
+                        placeholder="api.example.com"
+                        spellCheck={false}
+                        autoComplete="off"
+                        aria-invalid={!!err("origin") || undefined}
+                        value={f.origin.replace(/^https:\/\//i, "")}
+                        onChange={(e) => setOrigin(e.target.value)}
+                      />
+                    </InputGroup>
+                    {err("origin") ? (
+                      <FieldError>{err("origin")}</FieldError>
+                    ) : (
+                      <FieldDescription>The API host. Every path on it is covered.</FieldDescription>
+                    )}
+                  </Field>
+                )}
+                {f.kind === "mcp" && (
+                  <TextField
+                    id="binding-url"
+                    label="Server URL"
+                    placeholder="https://mcp.example.com/mcp"
+                    value={f.url}
+                    error={err("origin")}
+                    onChange={(url) => set({ url })}
+                  />
+                )}
+                {f.kind === "git" && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TextField
+                      id="binding-host"
+                      label="Host"
+                      placeholder="github.com"
+                      value={f.host}
+                      error={err("host")}
+                      onChange={(host) => set({ host })}
+                    />
+                    <TextField
+                      id="binding-repos"
+                      label="Repositories"
+                      placeholder="owner or owner/repo"
+                      value={f.repoPrefix}
+                      error={err("repos")}
+                      onChange={(repoPrefix) => set({ repoPrefix })}
+                    />
+                  </div>
+                )}
+                {f.kind === "aws" && (
+                  <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
+                    <TextField
+                      id="binding-role"
+                      label="Role ARN"
+                      placeholder="arn:aws:iam::123456789012:role/deploy"
+                      value={f.roleArn}
+                      error={err("role")}
+                      onChange={(roleArn) => set({ roleArn })}
+                    />
+                    <TextField
+                      id="binding-region"
+                      label="Region"
+                      value={f.region}
+                      error={err("region")}
+                      onChange={(region) => set({ region })}
+                    />
+                  </div>
+                )}
+
+                {authed && (
+                  <FieldSet>
+                    <FieldLegend variant="label">How it signs in</FieldLegend>
+                    <Cards
+                      name="auth"
+                      value={f.auth}
+                      onChange={(auth) => setF((x) => withAuth(x, auth))}
+                      options={AUTH.map((a) => ({ id: a.id, title: a.label, about: a.about, soon: !a.ready }))}
+                    />
+                    {f.auth === "header" && (
+                      <TextField
+                        id="binding-header"
+                        label="Header name"
+                        placeholder="X-API-Key"
+                        value={f.header}
+                        error={err("header")}
+                        hint="Check the API's docs: often X-API-Key, Api-Key or PRIVATE-TOKEN."
+                        onChange={(header) => set({ header })}
+                      />
+                    )}
+                    {f.auth === "custom" && (
+                      <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
+                        <TextField
+                          id="binding-header"
+                          label="Header"
+                          value={f.header}
+                          error={err("header")}
+                          onChange={(header) => set({ header })}
+                        />
+                        <TextField
+                          id="binding-template"
+                          label="Value"
+                          value={f.template}
+                          error={err("template")}
+                          hint="{secret} is where the key goes."
+                          onChange={(template) => set({ template })}
+                        />
+                      </div>
+                    )}
+                  </FieldSet>
+                )}
+
+                {f.kind === "mcp" && (
+                  <Field>
+                    <FieldLabel htmlFor="binding-decision">Tools without a rule</FieldLabel>
+                    <Dropdown
+                      id="binding-decision"
+                      value={f.decision}
+                      onChange={(v) => set({ decision: v as Fields["decision"] })}
+                    >
+                      <Option value="hide">Hidden</Option>
+                      <Option value="allow">Allowed</Option>
+                      <Option value="deny">Listed, calls refused</Option>
+                      <Option value="hold">Need approval</Option>
+                    </Dropdown>
+                  </Field>
+                )}
+                {f.kind === "git" && (
+                  <Field>
+                    <FieldLabel id="binding-git-access">Agents can</FieldLabel>
+                    <ToggleGroup
+                      type="single"
+                      value={f.push ? "push" : "fetch"}
+                      onValueChange={(v) => v && set({ push: v === "push" })}
+                      aria-labelledby="binding-git-access"
+                      className="w-full"
+                    >
+                      <ToggleGroupItem value="fetch" className="flex-1">
+                        Clone and fetch
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="push" className="flex-1">
+                        Also push
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                  </Field>
+                )}
+                {f.kind === "aws" && (
+                  <Field orientation="horizontal">
+                    <FieldContent>
+                      <FieldLabel htmlFor="binding-vend">Hand credentials to the agent</FieldLabel>
+                      <FieldDescription>
+                        Off: the gateway signs each call. On: the agent gets credentials that expire within the hour.
+                      </FieldDescription>
+                    </FieldContent>
+                    <Switch id="binding-vend" checked={f.vend} onCheckedChange={(vend) => set({ vend })} />
+                  </Field>
+                )}
+
+                <TextField
+                  id="binding-name"
+                  label="Name"
+                  value={f.name}
+                  error={err("name")}
+                  placeholder="stripe"
+                  hint={
+                    editing
+                      ? "Shown in lists and the audit log."
+                      : "Filled in for you. Shown in lists and the audit log."
+                  }
+                  onChange={(name) => {
+                    setNamed(true);
+                    set({ name });
+                  }}
+                />
+
+                <Summary f={f} secret={secret?.name ?? "the secret"} />
+              </>
+            )}
+            {tried && Object.keys(errs).length > 0 && (
+              <Alert variant="destructive">
+                <AlertDescription>Fix the fields marked above, then save again.</AlertDescription>
+              </Alert>
+            )}
+          </div>
+          <SheetFooter className="flex-row border-t">
+            <Button type="submit">{editing ? "Save changes" : "Add binding"}</Button>
+            <Button variant="outline" type="button" onClick={onClose}>
+              Cancel
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -276,20 +658,22 @@ function Bindings({ say }: PageProps) {
         {removing ? targetOf(removing) : "this address"} within 10 seconds.
       </ConfirmDialog>
       {open === "new" && (
-        <BindingForm
-          start={blankFields(secs[0]?.id ?? "")}
+        <BindingPanel
+          start={blankFields()}
           editing={false}
+          taken={list.map((b) => b.name)}
           onSave={add}
-          onCancel={() => setOpen(null)}
+          onClose={() => setOpen(null)}
         />
       )}
       {editing && (
-        <BindingForm
+        <BindingPanel
           key={editing.id}
           start={fieldsOf(editing)}
           editing
+          taken={list.filter((b) => b.id !== editing.id).map((b) => b.name)}
           onSave={(f) => save(editing, f)}
-          onCancel={() => setOpen(null)}
+          onClose={() => setOpen(null)}
         />
       )}
       {sorted.length === 0 ? (
