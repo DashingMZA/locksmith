@@ -283,7 +283,7 @@ function Detail({ r, onRevoke }: { r: Row; onRevoke: () => void }) {
         : "A user's agent"
       : p?.credential === "workload_identity"
         ? "Service, signs in with a workload identity"
-        : "Service, signs in with an enrollment secret",
+        : "Service, signs in with an access key",
   );
   add(
     "Client",

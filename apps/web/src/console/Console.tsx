@@ -2791,7 +2791,7 @@ function AgentProfileFacts({ p }: { p: AgentProfile }) {
       "Signs in with",
       {
         oauth: "Sign-in from its MCP client",
-        enrollment_secret: "An enrollment secret",
+        enrollment_secret: "An access key",
         workload_identity: "A workload identity",
       }[p.credential],
     ],
@@ -2802,7 +2802,6 @@ function AgentProfileFacts({ p }: { p: AgentProfile }) {
     ["MCP client", p.mcp?.name ? <span className="mono">{p.mcp.name}</span> : null],
     ["Protocol", p.mcp?.protocol_version ? <span className="mono">{p.mcp.protocol_version}</span> : null],
     ["Features", p.mcp?.capabilities.length ? p.mcp.capabilities.join(", ") : null],
-    ["Website", p.mcp?.website ?? p.registration?.uri ?? null],
     [
       "Registered as",
       p.registration
@@ -3031,6 +3030,9 @@ const viaOf = (name: string) => {
 };
 
 /** An agent's second line: its client and version, and the plugin it came through (the user's email is in its name). */
+/** A user's agent signs in from its MCP client; any other is a service with an access key or a workload identity. */
+const isUserAgent = (a: Agent) => a.profile?.type === "person" || (!a.profile && a.icon === "s_claude");
+
 const lineOf = (a: Agent) =>
   [a.machine, viaOf(a.name), a.profile ? null : a.description].filter(Boolean).join(" · ") || a.description;
 
@@ -3045,8 +3047,39 @@ function Agents({ db }: { db: Db }) {
   });
   const [adding, setAdding] = useState(false);
   const [once, setOnce] = useState<string | null>(null);
-  // The real enrollment secret, held only while its panel is open. On sample data there is none.
+  // The real access key (enrollment secret), held only while its panel is open. On sample data there is none.
   const [enroll, setEnroll] = useState<string | null>(null);
+  // The agent whose authentication revoke (a user's agent) or key reset (a service) waits for its confirmation.
+  const [signingOut, setSigningOut] = useState<string | null>(null);
+  const leaving = db.agents.find((x) => x.name === signingOut);
+  // Both replace the agent's enrollment secret, which is also a user's agent's refresh token: a user's agent then has
+  // to sign in again, so its live sessions end too and no new key is shown; a service gets its new key once.
+  const signOut = () =>
+    new Promise<void>((done, fail) =>
+      write(
+        (r) => r.rotateEnrollment(signingOut ?? ""),
+        (secret) => {
+          const name = signingOut ?? "";
+          const it = db.agents.find((x) => x.name === name);
+          setOpen(null);
+          if (it && isUserAgent(it)) {
+            const ids = db.sessions.filter((s) => s.agent === name && s.state === "active").map((s) => s.id);
+            if (ids.length) db.revoke(ids);
+            db.say(
+              `Revoked the authentication of ${agentTitle(name, it)}. Its user signs in again from the client to use it.`,
+            );
+          } else {
+            setEnroll(secret ?? null);
+            setOnce(name);
+          }
+          done();
+        },
+        (m) => {
+          warn(m);
+          fail(new Error(m));
+        },
+      ),
+    );
   const create = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -3132,7 +3165,7 @@ function Agents({ db }: { db: Db }) {
       {once && (
         <Card variant="panel" className="panel once block" role="status">
           <h2>Enroll {once} now</h2>
-          <p>Run this on the agent's machine. The enrollment secret is shown once and cannot be retrieved again.</p>
+          <p>Run this on the agent's machine. The access key is shown once and cannot be retrieved again.</p>
           <code className="block">
             smith agent enroll --name {once} --secret {enroll ?? "lse_sample_not_a_real_secret"}
           </code>
@@ -3282,24 +3315,9 @@ function Agents({ db }: { db: Db }) {
                   block={blockOf(a)}
                   onBlock={(d) => db.block(a.name, d)}
                 />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  onClick={() =>
-                    write(
-                      (r) => r.rotateEnrollment(a.name),
-                      (secret) => {
-                        setEnroll(secret ?? null);
-                        setOnce(a.name);
-                        setOpen(null);
-                      },
-                      warn,
-                    )
-                  }
-                >
+                <Button variant="outline" size="sm" type="button" onClick={() => setSigningOut(a.name)}>
                   <Icon name="rotate" />
-                  Rotate enrollment secret
+                  {isUserAgent(a) ? "Revoke authentication" : "Reset access key"}
                 </Button>
                 <Button
                   variant="ghost"
@@ -3325,6 +3343,22 @@ function Agents({ db }: { db: Db }) {
           )}
         </SheetContent>
       </Sheet>
+      <ConfirmDialog
+        danger
+        open={signingOut !== null}
+        onClose={() => setSigningOut(null)}
+        onConfirm={signOut}
+        title={
+          leaving && isUserAgent(leaving)
+            ? `Revoke the authentication of ${agentTitle(leaving.name, leaving)}?`
+            : `Reset the access key of ${leaving ? agentTitle(leaving.name, leaving) : ""}?`
+        }
+        confirmLabel={leaving && isUserAgent(leaving) ? "Revoke authentication" : "Reset access key"}
+      >
+        {leaving && isUserAgent(leaving)
+          ? "Within 10 seconds its live sessions end and its sign-in stops working. To use Locksmith again, its user signs in from the client once more. Its grants are kept."
+          : "The old key stops working right away. A new key is shown once, to set up on the agent's machine. Its grants are kept."}
+      </ConfirmDialog>
     </section>
   );
 }
