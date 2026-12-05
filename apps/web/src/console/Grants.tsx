@@ -592,7 +592,9 @@ function PeopleGrants({
         <span className="grid min-w-0 gap-0.5">
           <span className="truncate font-semibold">{g.group ? `Group ${g.who}` : personName(g.who)}</span>
           <span className="small truncate text-muted-foreground">
-            {g.group ? "Every member and their agents" : `${g.who} · ${plural(agents.length, "agent")} follow`}
+            {g.group
+              ? "Every member and their agents"
+              : `${g.who} · ${agents.length ? `${plural(agents.length, "agent")} follow` : "no agent connected yet"}`}
           </span>
         </span>
       ),
