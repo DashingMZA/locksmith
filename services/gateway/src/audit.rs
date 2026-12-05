@@ -246,6 +246,9 @@ pub struct RelayEvent {
     pub attempt_id: Option<Uuid>,
     /// For [`EventKind::CredentialIssued`] only: which credential, and until when.
     pub issued: Option<Issued>,
+    /// The verified token's `jti`: the control plane tags the event with the session it belongs
+    /// to. Never stored in the ledger.
+    pub token_jti: Option<Uuid>,
 }
 
 /// What a `credential.issued` event records about the credential: its id and expiry, never the
@@ -378,6 +381,8 @@ pub struct McpUpstreamEvent {
     pub reason: Option<McpUpstreamReason>,
     /// The `pending` call event's id, on an outcome.
     pub attempt_id: Option<Uuid>,
+    /// The verified token's `jti` (the session the call belongs to).
+    pub token_jti: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -392,6 +397,8 @@ struct WireMcpUpstream<'a> {
     reason: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     attempt_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token_jti: Option<Uuid>,
 }
 
 /// What happened to one `POST /v1/aws/credentials` call (D2).
@@ -443,6 +450,8 @@ pub struct AwsEvent {
     pub region: String,
     /// The credential lifetime, once clamped.
     pub duration_secs: Option<u32>,
+    /// The verified token's `jti` (the session the call belongs to).
+    pub token_jti: Option<Uuid>,
 }
 
 /// The wire body of an AWS event on `POST /internal/v1/audit/events`.
@@ -455,6 +464,8 @@ struct WireAwsEvent {
     region: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     duration_secs: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token_jti: Option<Uuid>,
 }
 
 /// Why a call was refused or failed: a closed set of static codes.
@@ -485,6 +496,8 @@ pub struct McpCallEvent {
     pub tool: &'static str,
     pub outcome: McpOutcome,
     pub reason: Option<McpReason>,
+    /// The verified token's `jti` (the session the call belongs to).
+    pub token_jti: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -494,6 +507,8 @@ struct WireMcpCall {
     outcome: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token_jti: Option<Uuid>,
 }
 
 /// The wire body of `POST /internal/v1/audit/events` (`NewRelayEvent` in `openapi.json`).
@@ -527,6 +542,8 @@ struct WireEvent {
     credential_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     expires_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token_jti: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -559,6 +576,7 @@ impl HttpAudit {
             secret_id: ev.secret_id,
             region: ev.region,
             duration_secs: ev.duration_secs,
+            token_jti: ev.token_jti,
         })
         .map_err(|_| AuditError::Rejected)?;
         self.append_to(EVENTS_PATH, body, &[200, 201]).await
@@ -598,6 +616,7 @@ impl HttpAudit {
             bytes_out: closed.map(|c| c.bytes_out),
             credential_id: ev.issued.map(|i| i.credential_id),
             expires_at: ev.issued.map(|i| i.expires_at),
+            token_jti: ev.token_jti,
         })
         .map_err(|_| AuditError::Rejected)?;
         // 201 appended; 200 an outcome already stored for this attempt (a retry).
@@ -633,6 +652,7 @@ impl HttpAudit {
             tool: ev.tool,
             outcome: ev.outcome.as_str(),
             reason: ev.reason.map(McpReason::as_str),
+            token_jti: ev.token_jti,
         })
         .map_err(|_| AuditError::Rejected)?;
         self.append_to(MCP_CALLS_PATH, body, &[201]).await
@@ -648,6 +668,7 @@ impl HttpAudit {
             outcome: ev.outcome.as_str(),
             reason: ev.reason.map(McpUpstreamReason::as_str),
             attempt_id: ev.attempt_id,
+            token_jti: ev.token_jti,
         })
         .map_err(|_| AuditError::Rejected)?;
         // 201 appended; 200 an outcome already stored for this attempt (a retry).
@@ -873,6 +894,7 @@ mod append_tests {
             status: None,
             attempt_id: None,
             issued: None,
+            token_jti: Some(Uuid::from_u128(4)),
         }
     }
 
@@ -882,6 +904,7 @@ mod append_tests {
             tool: "list_projects",
             outcome: McpOutcome::Ok,
             reason: None,
+            token_jti: Some(Uuid::from_u128(4)),
         }
     }
 

@@ -1,0 +1,206 @@
+// What an agent did in one session, from the ledger events the gateway tagged with the session's id. The ledger holds
+// identifiers only (codes, a host, numbers, ids), never a value, a header, a body, a path or a query string, so nothing
+// here can show one: a request reads as its method and host, a Git call as fetch or push, an AWS call as its region, an
+// MCP call as its tool name.
+import type { AuditEvent, AuditFilter } from "@locksmith/control-plane-client";
+
+/** One gateway event of a session, with its attributes untagged. */
+export interface Action {
+  id: string;
+  seq: number;
+  /** Unix seconds. */
+  at: number;
+  /** The ledger code, e.g. `relay.outcome`. */
+  kind: string;
+  outcome: string;
+  /** The ledger reference of the secret it used (`secret:<id>`), when it used one. */
+  secret?: string;
+  method?: string;
+  host?: string;
+  port?: number;
+  status?: number;
+  tool?: string;
+  upstream?: string;
+  decision?: string;
+  reason?: string;
+  region?: string;
+  durationSecs?: number;
+  durationMs?: number;
+  bytesIn?: number;
+  bytesOut?: number;
+  /** On an outcome: the id of the attempt it closes. */
+  attemptId?: string;
+  /** A short-lived credential's expiry, Unix seconds. */
+  expiresAt?: number;
+  /** The event's chain digest, for the ledger entry. */
+  digest: string;
+  /** The attributes as stored (tagged), for the ledger entry. */
+  attrs: Record<string, unknown>;
+}
+
+/** An attribute's value: `{"host": {"host": "api.example.com"}}` → `api.example.com`. */
+function plain(attrs: Record<string, unknown>, key: string): string | number | undefined {
+  const v = attrs[key];
+  if (typeof v === "string" || typeof v === "number") return v;
+  if (v && typeof v === "object") {
+    const inner = Object.values(v as Record<string, unknown>)[0];
+    if (typeof inner === "string" || typeof inner === "number") return inner;
+  }
+  return undefined;
+}
+
+const str = (attrs: Record<string, unknown>, key: string) => {
+  const v = plain(attrs, key);
+  return v === undefined ? undefined : String(v);
+};
+const num = (attrs: Record<string, unknown>, key: string) => {
+  const v = plain(attrs, key);
+  return typeof v === "number" ? v : undefined;
+};
+
+export function toAction(e: AuditEvent): Action {
+  const attrs = (e.attrs ?? {}) as Record<string, unknown>;
+  const a: Action = {
+    id: e.id,
+    seq: e.seq,
+    at: Math.floor(Date.parse(e.at) / 1000),
+    kind: e.kind,
+    outcome: e.outcome,
+    digest: e.digest,
+    attrs,
+  };
+  if (e.target?.startsWith("secret:")) a.secret = e.target;
+  const set = <K extends keyof Action>(k: K, v: Action[K] | undefined) => {
+    if (v !== undefined) a[k] = v;
+  };
+  set("method", str(attrs, "method")?.toUpperCase());
+  set("host", str(attrs, "host"));
+  set("port", num(attrs, "port"));
+  set("status", num(attrs, "status"));
+  set("tool", str(attrs, "tool"));
+  set("upstream", str(attrs, "upstream"));
+  set("decision", str(attrs, "decision"));
+  set("reason", str(attrs, "reason"));
+  set("region", str(attrs, "region"));
+  set("durationSecs", num(attrs, "duration_secs"));
+  set("durationMs", num(attrs, "duration_ms"));
+  set("bytesIn", num(attrs, "bytes_in"));
+  set("bytesOut", num(attrs, "bytes_out"));
+  set("attemptId", str(attrs, "attempt_id"));
+  set("expiresAt", num(attrs, "expires_at"));
+  return a;
+}
+
+/** The Type filter of the session page: a group of ledger codes each. */
+export const ACTION_TYPES: [label: string, kinds: string[]][] = [
+  ["HTTP requests", ["relay.*"]],
+  ["Git", ["git.*"]],
+  ["AWS credentials", ["aws.*"]],
+  ["Postgres", ["db.*"]],
+  ["MCP tools", ["mcp.*"]],
+  ["Short-lived credentials", ["credential.*"]],
+  ["Refusals while paused", ["agent.refused"]],
+];
+
+export const ACTION_RESULTS: [label: string, result: "ok" | "failed" | "pending"][] = [
+  ["Allowed", "ok"],
+  ["Refused or failed", "failed"],
+  ["In progress", "pending"],
+];
+
+/** The server filter for the picked types and results (the session itself is added by the caller). */
+export function actionFilterOf(types: readonly string[], results: readonly string[]): AuditFilter {
+  const out: AuditFilter = {};
+  const kinds = ACTION_TYPES.filter(([t]) => types.includes(t)).flatMap(([, k]) => k);
+  if (kinds.length) out.kind = kinds;
+  const rs = ACTION_RESULTS.filter(([r]) => results.includes(r)).map(([, v]) => v);
+  if (rs.length) out.result = rs;
+  return out;
+}
+
+/**
+ * The actions as a person reads them: an attempt whose outcome is also listed is folded into it (one line per call),
+ * newest first as the ledger returns them.
+ */
+export function foldAttempts(actions: readonly Action[]): Action[] {
+  const closed = new Set(actions.map((a) => a.attemptId).filter((x): x is string => !!x));
+  return actions.filter((a) => !closed.has(a.id));
+}
+
+/** `no_grant` → `No grant`. */
+const words = (code: string) => {
+  const s = code.replace(/[._]/g, " ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
+const hostPort = (a: Action) => (a.host ? `${a.host}${a.port ? `:${a.port}` : ""}` : null);
+
+/** What the action was, in a few words: the call, not its result. */
+export function titleOf(a: Action): string {
+  const where = hostPort(a);
+  switch (a.kind) {
+    case "relay.attempt":
+    case "relay.outcome":
+    case "relay.denied":
+      return [a.method ?? "Request", where ?? "to an upstream"].join(" ");
+    case "git.fetch":
+      return `Git fetch${where ? ` from ${where}` : ""}`;
+    case "git.push":
+      return `Git push${where ? ` to ${where}` : ""}`;
+    case "git.denied":
+      return `Git ${a.method === "POST" ? "push or fetch" : "request"}${where ? ` to ${where}` : ""}`;
+    case "aws.credentials.issued":
+    case "aws.credentials.denied":
+      return `AWS credentials${a.region ? ` in ${a.region}` : ""}`;
+    case "db.session.opened":
+    case "db.session.denied":
+      return `Postgres session${where ? ` to ${where}` : ""}`;
+    case "db.session.closed":
+      return `Postgres session closed${where ? ` (${where})` : ""}`;
+    case "mcp.call":
+      return `MCP tool ${a.tool ?? "unknown"}`;
+    case "mcp.upstream_call":
+    case "mcp.upstream_outcome":
+      return `${a.upstream ?? "Upstream"} MCP tool ${a.tool ?? "unknown"}`;
+    case "credential.issued":
+      return "Short-lived credential issued";
+    case "agent.refused":
+      return "Request refused";
+    default:
+      return words(a.kind);
+  }
+}
+
+/** How it ended, in words. */
+export function resultOf(a: Action): string {
+  if (a.kind === "relay.attempt" || a.kind === "mcp.upstream_call") {
+    if (a.outcome === "pending") return "Sent, no answer recorded";
+  }
+  if (a.outcome === "pending") return "In progress";
+  if (a.outcome === "ok") {
+    if (a.status !== undefined) return `Answered ${a.status}`;
+    if (a.kind === "db.session.closed" && a.reason) return words(a.reason);
+    if (a.kind === "mcp.upstream_outcome" || a.kind === "mcp.call") return "Answered";
+    return "Allowed";
+  }
+  const why = a.reason && a.reason !== a.outcome ? `: ${words(a.reason)}` : "";
+  const status = a.status !== undefined ? ` (${a.status})` : "";
+  return `${words(a.outcome)}${status}${why}`;
+}
+
+/** The lamp of the action on the timeline. */
+export const toneOf = (a: Action): "live" | "warning" | "danger" | undefined =>
+  a.outcome === "ok" ? undefined : a.outcome === "pending" ? "warning" : "danger";
+
+const kb = (n: number) =>
+  n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+
+/** Numbers worth a glance: how long a database session lasted and what it moved, how long a credential lives. */
+export function extraOf(a: Action): string[] {
+  const out: string[] = [];
+  if (a.durationMs !== undefined) out.push(`${Math.max(1, Math.round(a.durationMs / 1000))} s`);
+  if (a.bytesIn !== undefined && a.bytesOut !== undefined) out.push(`${kb(a.bytesIn)} in, ${kb(a.bytesOut)} out`);
+  if (a.durationSecs !== undefined) out.push(`valid ${Math.round(a.durationSecs / 60)} min`);
+  if (a.decision && a.decision !== "allow") out.push(`policy: ${a.decision}`);
+  return out;
+}

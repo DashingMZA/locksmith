@@ -22,7 +22,7 @@ import { PasswordField } from "@locksmith-hq/ui/password-field";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
-import { Bell, KeyRound, Search, Trash2 } from "lucide-react";
+import { ArrowRight, Bell, KeyRound, Search, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
 import { toast } from "sonner";
@@ -45,7 +45,8 @@ import { GatewaySettings } from "./GatewaySettings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
-import { Sessions, personOf } from "./Sessions";
+import { SessionPage } from "./SessionPage";
+import { KIND as SESSION_KIND, Sessions, personOf } from "./Sessions";
 import { AGENT_TYPE, AgentName, agentTitle } from "./agentName";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
@@ -916,9 +917,13 @@ export function Console() {
                 tab === "agents" ? (
                   <Agents key={route[2] ?? ""} db={db} />
                 ) : tab === "activity" ? (
-                  <Activity />
+                  <Activity session={route[2] === "session" ? route[3] : undefined} />
                 ) : tab === "sessions" ? (
-                  <Sessions db={db} />
+                  route[2] ? (
+                    <SessionPage key={route[2]} id={decodeURIComponent(route[2])} db={db} />
+                  ) : (
+                    <Sessions db={db} />
+                  )
                 ) : tab === "grants" ? (
                   <Grants key={route[2] ?? ""} db={db} />
                 ) : tab === "settings" ? (
@@ -2865,6 +2870,52 @@ function AgentProfileFacts({ p }: { p: AgentProfile }) {
   );
 }
 
+/**
+ * The agent's sessions of the last day in its side panel, live first, each linking to the session page with what the
+ * agent did in it.
+ */
+function AgentSessions({ db, agent }: { db: Db; agent: string }) {
+  const ss = db.sessions
+    .filter((s) => s.agent === agent)
+    .sort((x, y) => Number(y.state === "active") - Number(x.state === "active") || y.started - x.started);
+  return (
+    <section aria-labelledby="agent-sessions" className="grid gap-3 border-t border-border p-4 text-[13px]">
+      <header className="grid gap-0.5">
+        <h3 id="agent-sessions" className="m-0 flex items-center gap-2 text-[14px] font-semibold">
+          Sessions
+          <Badge variant="secondary">{ss.length}</Badge>
+        </h3>
+        <p className="m-0 text-muted-foreground">
+          {ss.length === 0 ? "No session in the last day." : "The last day. Open one to see each call it made."}
+        </p>
+      </header>
+      {ss.length > 0 && (
+        <ul className="m-0 grid max-h-[240px] list-none gap-1 overflow-y-auto p-0" aria-label={`Sessions of ${agent}`}>
+          {ss.map((s) => (
+            <li key={s.id}>
+              <a
+                href={`#/access/sessions/${encodeURIComponent(s.id)}`}
+                className="flex items-center gap-2 rounded-[10px] border border-border px-3 py-2 text-foreground no-underline hover:bg-accent"
+              >
+                {s.state === "active" && <LiveDot label="Live" className="shrink-0" />}
+                <span className="min-w-0 flex-1 truncate">
+                  {s.project
+                    ? `${s.secrets.join(", ")} in ${s.project} / ${s.env}`
+                    : (SESSION_KIND[s.kind ?? ""] ?? s.kind ?? s.secrets.join(", "))}
+                </span>
+                <span className="shrink-0 text-muted-foreground">
+                  {s.state === "active" ? `started ${ago(s.started)}` : `${s.state} ${ago(s.endedAt ?? s.expires)}`}
+                </span>
+                <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 type AccessFilter = "all" | "soon" | "none";
 const ACCESS_FILTERS: [AccessFilter, string][] = [
   ["all", "All"],
@@ -3331,6 +3382,7 @@ function Agents({ db }: { db: Db }) {
                 )}
               </dl>
               <AgentGrants db={db} agent={a.name} />
+              <AgentSessions db={db} agent={a.name} />
               <SheetFooter className="mt-auto flex-row flex-wrap items-center gap-2 border-t border-border">
                 <AgentBlockButton
                   name={agentTitle(a.name, a)}

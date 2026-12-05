@@ -82,6 +82,9 @@ pub struct AuditEventParams {
     project: Option<String>,
     /// Environment ids, comma-separated: only events about their secrets, like `project`.
     environment: Option<String>,
+    /// Agent session ids, comma-separated: only the gateway events tagged with one of them (what
+    /// the agent did in that session).
+    session: Option<String>,
     /// RFC 3339; events at or after it.
     from: Option<String>,
     /// RFC 3339; events before it.
@@ -107,6 +110,7 @@ struct Filters {
     results: Vec<String>,
     projects: Vec<Uuid>,
     environments: Vec<Uuid>,
+    sessions: Vec<String>,
     from: Option<OffsetDateTime>,
     to: Option<OffsetDateTime>,
     q: Option<String>,
@@ -198,6 +202,10 @@ impl AuditEventParams {
             })?,
             projects: uuids("project", self.project.as_deref())?,
             environments: uuids("environment", self.environment.as_deref())?,
+            sessions: uuids("session", self.session.as_deref())?
+                .into_iter()
+                .map(|u| u.hyphenated().to_string())
+                .collect(),
             from: instant("from", self.from.as_deref())?,
             to: instant("to", self.to.as_deref())?,
             q,
@@ -242,6 +250,7 @@ const LIST_SQL: &str = "\
                 AND strpos(e.attrs::text, p.id::text) > 0) \
            OR EXISTS (SELECT 1 FROM environments v WHERE ($16::uuid[] IS NULL OR v.project_id = ANY($16)) \
                 AND strpos(e.attrs::text, v.id::text) > 0)) \
+      AND (cardinality($18::text[]) = 0 OR (attrs ? 'session_id' AND attrs -> 'session_id' ->> 'id' = ANY($18))) \
     ORDER BY seq DESC LIMIT $2";
 
 /// The cursor is the last `seq` returned, so paging stays stable while new events are appended.
@@ -335,6 +344,7 @@ pub async fn list_events(
                     .bind(org.user)
                     .bind(visible)
                     .bind(own_agents)
+                    .bind(f.sessions)
                     .fetch_all(c)
                     .await?;
                 all(&rows, event_from_row)

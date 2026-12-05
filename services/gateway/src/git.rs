@@ -21,6 +21,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::audit::{EventKind, Method as AuditMethod, Outcome, RelayEvent};
+use crate::auth::AgentIdentity;
 use crate::config::Binding;
 use crate::decrypt::{DecryptError, MaterialError};
 use crate::egress::{self, EgressError};
@@ -402,14 +403,15 @@ enum Payload {
 /// One Git ledger event: ids, the bound host and closed codes only.
 fn git_event(
     kind: EventKind,
-    agent_id: Uuid,
+    agent: &AgentIdentity,
     binding: &GitBinding,
     post: bool,
     status: Option<u16>,
 ) -> RelayEvent {
     RelayEvent {
         kind,
-        agent_id,
+        agent_id: agent.agent_id,
+        token_jti: agent.jti,
         secret_id: binding.secret_id,
         version: binding.version,
         method: Some(if post {
@@ -426,8 +428,14 @@ fn git_event(
 }
 
 /// Record a refusal as `git.denied` (one try: the call is refused either way).
-async fn deny(relay: &Relay, agent_id: Uuid, binding: &GitBinding, post: bool, why: Outcome) {
-    let ev = git_event(EventKind::GitDenied(why), agent_id, binding, post, None);
+async fn deny(
+    relay: &Relay,
+    agent: &AgentIdentity,
+    binding: &GitBinding,
+    post: bool,
+    why: Outcome,
+) {
+    let ev = git_event(EventKind::GitDenied(why), agent, binding, post, None);
     if relay.audit().append(ev).await.is_err() {
         tracing::error!("git denied event not appended");
     }
@@ -436,7 +444,7 @@ async fn deny(relay: &Relay, agent_id: Uuid, binding: &GitBinding, post: bool, w
 /// An admitted Git call: records its final outcome as `git.fetch` or `git.push`.
 struct Call<'a> {
     relay: &'a Relay,
-    agent_id: Uuid,
+    agent: AgentIdentity,
     binding: &'a GitBinding,
     service: GitService,
     post: bool,
@@ -450,7 +458,7 @@ impl Call<'_> {
             GitService::Fetch => EventKind::GitFetch(outcome),
             GitService::Push => EventKind::GitPush(outcome),
         };
-        let ev = git_event(kind, self.agent_id, self.binding, self.post, status);
+        let ev = git_event(kind, &self.agent, self.binding, self.post, status);
         let ok = crate::relay::append_outcome(self.relay, ev).await;
         if !ok {
             tracing::error!(git.service = self.service.event(), "git event not appended");
@@ -459,7 +467,7 @@ impl Call<'_> {
     }
 
     async fn deny(&self, why: Outcome) {
-        deny(self.relay, self.agent_id, self.binding, self.post, why).await;
+        deny(self.relay, &self.agent, self.binding, self.post, why).await;
     }
 
     /// Record a failure and answer with its fixed error.
@@ -578,7 +586,7 @@ async fn handle(
             tracing::info!(agent.id = %agent.agent_id, reason = ?why, "git: request denied");
             // The ledger names a secret; an agent with no Git grant has none to name.
             if let Some(b) = secret.and_then(|id| relay.bindings().git_for_secret(id)) {
-                deny(&relay, agent.agent_id, b, post, Outcome::Denied).await;
+                deny(&relay, &agent, b, post, Outcome::Denied).await;
             }
             let slug = match why {
                 GitDenied::ServiceNotAllowed => "service_denied",
@@ -592,7 +600,7 @@ async fn handle(
         .touch(&agent, "git", binding.secret_id.to_string());
     let call = Call {
         relay: &relay,
-        agent_id: agent.agent_id,
+        agent,
         binding,
         service: target.service,
         post,

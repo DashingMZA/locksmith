@@ -129,12 +129,20 @@ pub async fn report(
                         .user_agent
                         .as_deref()
                         .and_then(|u| agent_profile::clean(u, agent_profile::USER_AGENT_MAX));
-                    let seen = sql::query(
-                        "UPDATE agent_sessions SET last_seen_at = now(), calls = calls + $5, \
-                           ip = coalesce($6, ip), user_agent = coalesce($7, user_agent) \
-                         WHERE org_id = $1 AND token_jti = $2 AND kind = $3 AND slug = $4",
+                    // Opened the first time, moved on afterwards (one row per token, kind and
+                    // slug, 0046). Inserted only for an agent of this org (row-level security
+                    // scopes the select), so a deleted agent's session is skipped, not an error.
+                    sql::query(
+                        "INSERT INTO agent_sessions \
+                           (org_id, agent_id, token_jti, kind, slug, calls, ip, user_agent) \
+                         SELECT $1, a.id, $3, $4, $5, $6, $7, $8 FROM agents a WHERE a.id = $2 \
+                         ON CONFLICT (org_id, token_jti, kind, slug) DO UPDATE \
+                           SET last_seen_at = now(), calls = agent_sessions.calls + excluded.calls, \
+                               ip = coalesce(excluded.ip, agent_sessions.ip), \
+                               user_agent = coalesce(excluded.user_agent, agent_sessions.user_agent)",
                     )
                     .bind(org_id)
+                    .bind(s.agent_id)
                     .bind(s.token_jti)
                     .bind(&s.kind)
                     .bind(&s.slug)
@@ -143,25 +151,6 @@ pub async fn report(
                     .bind(&ua)
                     .execute(&mut *c)
                     .await?;
-                    if seen.rows_affected() == 0 {
-                        // Inserted only for an agent of this org (row-level security scopes the
-                        // select), so a deleted agent's session is skipped, not an error.
-                        sql::query(
-                            "INSERT INTO agent_sessions \
-                               (org_id, agent_id, token_jti, kind, slug, calls, ip, user_agent) \
-                             SELECT $1, a.id, $3, $4, $5, $6, $7, $8 FROM agents a WHERE a.id = $2",
-                        )
-                        .bind(org_id)
-                        .bind(s.agent_id)
-                        .bind(s.token_jti)
-                        .bind(&s.kind)
-                        .bind(&s.slug)
-                        .bind(calls)
-                        .bind(&ip)
-                        .bind(&ua)
-                        .execute(&mut *c)
-                        .await?;
-                    }
                     agent_profile::record_use(
                         &mut *c,
                         org_id,
@@ -178,6 +167,86 @@ pub async fn report(
         .await?;
     tracing::debug!(sessions = n, "agent sessions reported");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The session a gateway event belongs to: the kind and slug the gateway notes the use under
+/// (`agent_access::SessionReporter::touch`), so the event and the heartbeat land on one row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionUse {
+    pub kind: &'static str,
+    pub slug: String,
+}
+
+impl SessionUse {
+    /// A use of one secret (`http`, `git`, `aws`, `pg`): the slug is the secret's id.
+    pub fn secret(kind: &'static str, secret_id: Uuid) -> Self {
+        Self {
+            kind,
+            slug: secret_id.hyphenated().to_string(),
+        }
+    }
+
+    /// The agent MCP endpoint (and the MCP upstream proxy behind it).
+    pub fn mcp() -> Self {
+        Self {
+            kind: "mcp",
+            slug: "agent".to_owned(),
+        }
+    }
+}
+
+/// Tag `event` with the id of the session the agent's token `token_jti` opened for `used`, opening
+/// that session when this event is its first sign (the heartbeat only follows every few seconds).
+/// With no `used` (a refusal before any use is known), the token's most recently seen session is
+/// named, and none is opened. Nothing is tagged without a `jti`, for an agent that is not in the
+/// org, or for a `jti` that belongs to another agent. The ledger gets the session's id only, never
+/// the token or its `jti`.
+pub async fn tag_event(
+    c: &mut sqlx_postgres::PgConnection,
+    org_id: Uuid,
+    agent_id: Uuid,
+    token_jti: Option<Uuid>,
+    used: Option<SessionUse>,
+    event: &mut ls_audit::Event,
+) -> sql::Result<()> {
+    let Some(jti) = token_jti else {
+        return Ok(());
+    };
+    let id: Option<Uuid> = match used {
+        Some(u) => {
+            sql::query_scalar(
+                "INSERT INTO agent_sessions (org_id, agent_id, token_jti, kind, slug) \
+                 SELECT $1, a.id, $3, $4, $5 FROM agents a WHERE a.id = $2 \
+                 ON CONFLICT (org_id, token_jti, kind, slug) DO UPDATE \
+                   SET last_seen_at = agent_sessions.last_seen_at \
+                   WHERE agent_sessions.agent_id = excluded.agent_id \
+                 RETURNING id",
+            )
+            .bind(org_id)
+            .bind(agent_id)
+            .bind(jti)
+            .bind(u.kind)
+            .bind(u.slug)
+            .fetch_optional(c)
+            .await?
+        }
+        None => {
+            sql::query_scalar(
+                "SELECT id FROM agent_sessions \
+                 WHERE org_id = $1 AND agent_id = $2 AND token_jti = $3 \
+                 ORDER BY last_seen_at DESC, id LIMIT 1",
+            )
+            .bind(org_id)
+            .bind(agent_id)
+            .bind(jti)
+            .fetch_optional(c)
+            .await?
+        }
+    };
+    if let Some(id) = id {
+        event.attrs = std::mem::take(&mut event.attrs).id(ls_audit::attr::SESSION_ID, id);
+    }
+    Ok(())
 }
 
 /// What the gateway enforces right after token verification.

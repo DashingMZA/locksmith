@@ -25,6 +25,8 @@ export interface AuditFilter {
   project?: string[];
   /** Environment ids: events about their secrets. */
   environment?: string[];
+  /** Agent session ids: the gateway events of those sessions (what the agent did in them). */
+  session?: string[];
   /** RFC 3339: events at or after it. */
   from?: string;
   /** RFC 3339: events before it. */
@@ -336,6 +338,8 @@ export interface Client {
   revokeMcpClient(id: string): Promise<McpClient>;
   /** The org's live agent sessions (T8), most recently seen first. */
   listAgentSessions(): Promise<AgentSession[]>;
+  /** One session at any age (the session page); a member reads only their own agents' sessions. */
+  getAgentSession(id: string): Promise<AgentSession>;
   /** What Locksmith knows about each agent: whose it is, its client, where and how much it is used. */
   listAgentProfiles(): Promise<AgentProfileList>;
   /** Revoke one session's token; the gateway refuses it within 10 seconds. */
@@ -602,6 +606,8 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     revokeMcpClient: (client_row_id) =>
       run(c.POST("/v1/mcp/clients/{client_row_id}/revoke", { params: { path: { client_row_id } } })),
     listAgentSessions: async () => (await run(c.GET("/v1/agent-sessions"))).items,
+    getAgentSession: (session_id) =>
+      run(c.GET("/v1/agent-sessions/{session_id}", { params: { path: { session_id } } })),
     listAgentProfiles: () => run(c.GET("/v1/agent-profiles")),
     revokeAgentSession: async (session_id) => {
       await run(c.POST("/v1/agent-sessions/{session_id}/revoke", { params: { path: { session_id } } }));

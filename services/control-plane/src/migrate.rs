@@ -226,6 +226,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "access grants",
         include_str!("../migrations/0045_access_grants.sql"),
     ),
+    (
+        46,
+        "session events",
+        include_str!("../migrations/0046_session_events.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

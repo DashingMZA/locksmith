@@ -479,6 +479,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent-sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one agent session */
+        get: operations["get_agent_session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agent-sessions/{session_id}/revoke": {
         parameters: {
             query?: never;
@@ -2487,6 +2504,12 @@ export interface components {
              */
             agent_id: string;
             reason: components["schemas"]["AgentRefusalReason"];
+            /**
+             * Format: uuid
+             * @description The verified agent token's `jti`, so the event is tagged with the session it belongs to
+             *     (`session_id`). Never stored: the ledger gets the session's id only.
+             */
+            token_jti?: string | null;
         };
         NewDefaultEnvironment: {
             name: string;
@@ -2546,6 +2569,12 @@ export interface components {
             outcome: components["schemas"]["McpCallOutcome"];
             reason?: components["schemas"]["McpCallReason"] | null;
             /**
+             * Format: uuid
+             * @description The verified agent token's `jti`, so the event is tagged with the session it belongs to
+             *     (`session_id`). Never stored: the ledger gets the session's id only.
+             */
+            token_jti?: string | null;
+            /**
              * @description The tool name as the client sent it; recorded only when it is a registry tool, else
              *     `unknown`.
              */
@@ -2571,6 +2600,12 @@ export interface components {
             outcome: components["schemas"]["McpUpstreamOutcome"];
             phase: components["schemas"]["McpUpstreamPhase"];
             reason?: components["schemas"]["McpUpstreamReason"] | null;
+            /**
+             * Format: uuid
+             * @description The verified agent token's `jti`, so the event is tagged with the session it belongs to
+             *     (`session_id`). Never stored: the ledger gets the session's id only.
+             */
+            token_jti?: string | null;
             /**
              * @description The tool name from the upstream catalogue; recorded only when it passes the MCP tool-name
              *     rule (`[A-Za-z0-9_.-]{1,128}`), else `unknown`. The gateway sends `unknown` for a name
@@ -2684,6 +2719,12 @@ export interface components {
              * @description Upstream HTTP status, when a response was received.
              */
             status?: number | null;
+            /**
+             * Format: uuid
+             * @description The verified agent token's `jti`, so the event is tagged with the session it belongs to
+             *     (`session_id`). Never stored: the ledger gets the session's id only.
+             */
+            token_jti?: string | null;
             /** Format: int32 */
             version?: number | null;
         };
@@ -5299,6 +5340,65 @@ export interface operations {
             };
         };
     };
+    get_agent_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The session */
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSession"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     revoke_agent_session: {
         parameters: {
             query?: never;
@@ -6153,6 +6253,11 @@ export interface operations {
                 project?: string;
                 /** @description Environment ids, comma-separated: only events about their secrets, like `project`. */
                 environment?: string;
+                /**
+                 * @description Agent session ids, comma-separated: only the gateway events tagged with one of them (what
+                 *     the agent did in that session).
+                 */
+                session?: string;
                 /** @description RFC 3339; events at or after it. */
                 from?: string;
                 /** @description RFC 3339; events before it. */

@@ -192,6 +192,12 @@ async fn the_call_count_is_shown_to_everyone_and_the_address_only_to_owners_and_
     let carol = w.person("carol").await;
     w.plant(bob.org, carol.id, "member").await;
     let at = (bob.org, agent(&w, bob.org, "calls").await);
+    // Carol registered it: a member sees only the sessions of their own agents.
+    w.exec(
+        "UPDATE agents SET created_by = $1 WHERE id = $2",
+        &[carol.id, at.1],
+    )
+    .await;
     let id = fresh(&w, at, "http").await;
     w.exec(
         "UPDATE agent_sessions SET calls = 7, ip = '203.0.113.7', user_agent = 'claude-code/2.1' \

@@ -1955,3 +1955,162 @@ async fn agent_refusals_append_in_the_named_org_only() {
         "the event lands only in the org named by the header"
     );
 }
+
+/// Session page: every gateway event that carries the agent token's `jti` is tagged with the
+/// session it belongs to (opened by the event when the heartbeat has not come yet, the same row
+/// the heartbeat then moves on), and `GET /v1/audit/events?session=` lists exactly those events.
+/// The ledger and the API never carry the `jti`.
+#[tokio::test]
+async fn gateway_events_are_tagged_with_their_session_and_listed_by_it() {
+    let f = Fixture::start().await;
+    let a = f.org("session-events").await;
+    let auth = bearer(TOKEN);
+    let agent: Uuid = {
+        let r = dev(&f.app, "POST", "/v1/agents", a, Some(json!({"name": "s"}))).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.raw);
+        r.body["agent"]["id"].as_str().unwrap().parse().unwrap()
+    };
+    let (jti, other_jti, secret) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let post = |uri: &'static str, body: Value| {
+        let auth = auth.clone();
+        let app = f.app.clone();
+        async move {
+            let r = send(
+                &app,
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .header("authorization", auth)
+                    .header("x-locksmith-org", a.to_string())
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await;
+            assert!(r.status.is_success(), "{uri}: {}", r.raw);
+            r
+        }
+    };
+    let with_jti = |mut v: Value, j: Uuid| {
+        v["token_jti"] = json!(j);
+        v
+    };
+
+    // The relay attempt comes before any heartbeat: it opens the session.
+    let first = id(&post(EVENTS, with_jti(attempt(agent, secret), jti)).await);
+    // The heartbeat for the same token, kind and slug lands on that row.
+    let r = post(
+        "/internal/v1/agent-sessions",
+        json!({"items": [{"agent_id": agent, "token_jti": jti, "kind": "http", "slug": secret, "calls": 1}]}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let outcome = id(&post(
+        EVENTS,
+        json!({
+            "kind": "relay.outcome", "outcome": "ok", "agent_id": agent, "secret_id": secret,
+            "version": 1, "method": "GET", "host": "api.example.com", "status": 200,
+            "attempt_id": first, "token_jti": jti,
+        }),
+    )
+    .await);
+    // The same token on the agent MCP endpoint is another session; another token another still.
+    let mcp = id(&post(
+        "/internal/v1/mcp/agent-calls",
+        json!({"agent_id": agent, "tool": "list_my_keys", "outcome": "ok", "token_jti": jti}),
+    )
+    .await);
+    let other = id(&post(EVENTS, with_jti(attempt(agent, secret), other_jti)).await);
+    // No jti (an older gateway, or a short-lived credential): nothing is tagged or opened.
+    let bare = id(&post(EVENTS, attempt(agent, secret)).await);
+    // A refusal names the token's latest session and opens none.
+    let refused = id(&post(
+        "/internal/v1/audit/agent-refusals",
+        json!({"agent_id": agent, "reason": "agents_paused", "token_jti": other_jti}),
+    )
+    .await);
+
+    let sessions: Vec<(Uuid, Uuid, String, String, i64)> = {
+        let mut c = f.pg.admin().await;
+        sqlx_core::query_as::query_as(
+            "SELECT id, token_jti, kind, slug, calls FROM agent_sessions WHERE org_id = $1 \
+             ORDER BY started_at, id",
+        )
+        .bind(a)
+        .fetch_all(&mut c)
+        .await
+        .unwrap()
+    };
+    assert_eq!(sessions.len(), 3, "{sessions:?}");
+    let find = |j: Uuid, kind: &str| {
+        sessions
+            .iter()
+            .find(|s| s.1 == j && s.2 == kind)
+            .unwrap_or_else(|| panic!("{kind} session of {j}"))
+    };
+    let http = find(jti, "http");
+    assert_eq!((http.3.as_str(), http.4), (secret.to_string().as_str(), 1));
+    let (http, mcp_session, other_session) =
+        (http.0, find(jti, "mcp").0, find(other_jti, "http").0);
+
+    let tagged = |e: Uuid| {
+        let rows = f.records(a);
+        async move {
+            let rows = rows.await;
+            let row = rows.iter().find(|r| r.id == e).unwrap();
+            row.attrs.as_ref().unwrap().to_json()["session_id"]["id"]
+                .as_str()
+                .map(|s| s.parse::<Uuid>().unwrap())
+        }
+    };
+    assert_eq!(tagged(first).await, Some(http));
+    assert_eq!(tagged(outcome).await, Some(http));
+    assert_eq!(tagged(mcp).await, Some(mcp_session));
+    assert_eq!(tagged(other).await, Some(other_session));
+    assert_eq!(tagged(refused).await, Some(other_session));
+    assert_eq!(tagged(bare).await, None);
+    assert_intact(&f.records(a).await);
+
+    // The session page: its header, and exactly its events, newest first.
+    let r = dev(
+        &f.app,
+        "GET",
+        &format!("/v1/agent-sessions/{http}"),
+        a,
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    assert_eq!(r.body["kind"], "http");
+    let r = dev(
+        &f.app,
+        "GET",
+        &format!("/v1/audit/events?session={http}"),
+        a,
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.raw);
+    let listed: Vec<Uuid> = r.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_str().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(listed, vec![outcome, first]);
+    for j in [jti, other_jti] {
+        assert!(
+            !r.raw.contains(&j.to_string()),
+            "a token id reached the API"
+        );
+    }
+    let r = dev(
+        &f.app,
+        "GET",
+        "/v1/audit/events?session=not-a-uuid",
+        a,
+        None,
+    )
+    .await;
+    assert_problem(&r, StatusCode::BAD_REQUEST, "validation");
+}

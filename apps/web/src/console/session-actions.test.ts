@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import type { AuditEvent } from "@locksmith/control-plane-client";
+import { actionFilterOf, foldAttempts, resultOf, titleOf, toAction, toneOf } from "./session-actions";
+
+type Ev = Omit<Partial<AuditEvent>, "attrs"> &
+  Pick<AuditEvent, "kind" | "outcome"> & { attrs?: Record<string, unknown> };
+/** A ledger event as the API returns it; attributes are tagged (`{"host": {"host": "..."}}`). */
+const event = ({ attrs = {}, ...e }: Ev): AuditEvent =>
+  ({
+    seq: 1,
+    id: "e1",
+    at: "2026-12-05T10:00:00Z",
+    actor: "agent:a1",
+    prev_digest: "0".repeat(64),
+    digest: "ab".repeat(32),
+    ...e,
+    attrs,
+  }) as AuditEvent;
+
+describe("session actions", () => {
+  it("reads a relay call as its method, host and status, never more", () => {
+    const a = toAction(
+      event({
+        kind: "relay.outcome",
+        outcome: "ok",
+        target: "secret:s1",
+        attrs: {
+          method: { code: "post" },
+          host: { host: "api.stripe.com" },
+          status: { int: 201 },
+          attempt_id: { id: "e0" },
+        },
+      }),
+    );
+    expect(a).toMatchObject({ method: "POST", host: "api.stripe.com", status: 201, secret: "secret:s1" });
+    expect(titleOf(a)).toBe("POST api.stripe.com");
+    expect(resultOf(a)).toBe("Answered 201");
+    expect(toneOf(a)).toBeUndefined();
+  });
+
+  it("folds an attempt into its outcome, and keeps one with no outcome", () => {
+    const attempt = toAction(event({ id: "e0", kind: "relay.attempt", outcome: "pending" }));
+    const outcome = toAction(
+      event({ id: "e1", kind: "relay.outcome", outcome: "ok", attrs: { attempt_id: { id: "e0" } } }),
+    );
+    const lone = toAction(event({ id: "e2", kind: "relay.attempt", outcome: "pending" }));
+    expect(foldAttempts([lone, outcome, attempt]).map((a) => a.id)).toEqual(["e2", "e1"]);
+    expect(resultOf(lone)).toBe("Sent, no answer recorded");
+    expect(toneOf(lone)).toBe("warning");
+  });
+
+  it("names refusals with their reason", () => {
+    const paused = toAction(
+      event({ kind: "agent.refused", outcome: "denied", attrs: { reason: { code: "agents_paused" } } }),
+    );
+    expect(titleOf(paused)).toBe("Request refused");
+    expect(resultOf(paused)).toBe("Denied: Agents paused");
+    expect(toneOf(paused)).toBe("danger");
+    const noGrant = toAction(event({ kind: "git.denied", outcome: "no_grant", attrs: { method: { code: "get" } } }));
+    expect(resultOf(noGrant)).toBe("No grant");
+    const tool = toAction(
+      event({
+        kind: "mcp.upstream_call",
+        outcome: "denied",
+        attrs: {
+          upstream: { text: "linear" },
+          tool: { text: "delete_issue" },
+          decision: { code: "deny" },
+          reason: { code: "deny" },
+        },
+      }),
+    );
+    expect(titleOf(tool)).toBe("linear MCP tool delete_issue");
+  });
+
+  it("turns the picked types and results into a server filter", () => {
+    expect(actionFilterOf([], [])).toEqual({});
+    expect(actionFilterOf(["Git", "MCP tools"], ["Refused or failed"])).toEqual({
+      kind: ["git.*", "mcp.*"],
+      result: ["failed"],
+    });
+  });
+});

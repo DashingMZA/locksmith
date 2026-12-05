@@ -95,7 +95,9 @@ pub struct AgentSessionList {
     pub items: Vec<AgentSession>,
 }
 
-/// The org's sessions seen in the last day, most recently seen first.
+/// The org's sessions seen in the last day, most recently seen first. A member sees only the
+/// sessions of their own agents (the agents they connected or registered); owners and admins see
+/// every session.
 #[utoipa::path(
     get,
     path = "/v1/agent-sessions",
@@ -112,23 +114,73 @@ pub async fn sessions(
     State(state): State<AppState>,
     org: OrgBinding,
 ) -> Result<Json<AgentSessionList>, ApiError> {
+    let items = read_sessions(&state, org, None).await?;
+    Ok(Json(AgentSessionList { items }))
+}
+
+/// One session, however long ago it ended: the session page's header. Its actions are the audit
+/// events tagged with its id (`GET /v1/audit/events?session=<id>`). A member reads only the
+/// sessions of their own agents; any other session is a `404`.
+#[utoipa::path(
+    get,
+    path = "/v1/agent-sessions/{session_id}",
+    operation_id = "get_agent_session",
+    tag = "agents",
+    summary = "Get one agent session",
+    params(("session_id" = Uuid, Path, description = "The session")),
+    responses(
+        (status = 200, description = "OK", body = AgentSession),
+        ReadErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn session(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(session_id): ApiPath<Uuid>,
+) -> Result<Json<AgentSession>, ApiError> {
+    read_sessions(&state, org, Some(session_id))
+        .await?
+        .into_iter()
+        .next()
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+/// The sessions the caller may see: the last day's, or the one named (at any age).
+async fn read_sessions(
+    state: &AppState,
+    org: OrgBinding,
+    one: Option<Uuid>,
+) -> Result<Vec<AgentSession>, ApiError> {
     let network = org.sees_network();
-    let items = state
+    state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                // `NULL` for a workspace manager: every agent.
+                let own: Option<Vec<String>> = match org.user {
+                    Some(me) if !agent_rights::manages_workspace(&org) => {
+                        Some(agent_rights::own_agent_refs(c, me).await?)
+                    }
+                    _ => None,
+                };
                 let rows = sql::query(
                     "SELECT s.id, s.agent_id, a.name AS agent_name, s.kind, s.slug, s.started_at, \
                      s.last_seen_at, s.revoked_at, s.calls, s.ip, s.user_agent, \
                      s.started_at > now() - make_interval(secs => $1) AS live \
                      FROM agent_sessions s \
                      JOIN agents a ON a.org_id = s.org_id AND a.id = s.agent_id \
-                     WHERE s.last_seen_at > now() - make_interval(secs => $2) \
+                     WHERE ($5::uuid IS NULL AND s.last_seen_at > now() - make_interval(secs => $2) \
+                            OR s.id = $5) \
+                       AND ($4::text[] IS NULL OR 'agent:' || s.agent_id = ANY($4)) \
                      ORDER BY s.last_seen_at DESC, s.id LIMIT $3",
                 )
                 .bind(TOKEN_SECONDS as f64)
                 .bind(RECENT_SECONDS as f64)
                 .bind(MAX_LISTED)
+                .bind(own)
+                .bind(one)
                 .fetch_all(c)
                 .await?;
                 rows.iter()
@@ -168,8 +220,7 @@ pub async fn sessions(
                     .map_err(ApiError::from)
             })
         })
-        .await?;
-    Ok(Json(AgentSessionList { items }))
+        .await
 }
 
 /// Revokes the session's token (live or expired: an expired token is refused anyway). Every

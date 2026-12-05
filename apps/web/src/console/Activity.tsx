@@ -306,7 +306,7 @@ const lookup = (): Lookup => ({
  * The ledger with a search, filter chips and a time window. `scope` limits it to some projects (one inside a project);
  * the Project filter is then offered only when there is more than one to choose from.
  */
-export function ActivityLog({ scope }: { scope?: string[] }) {
+export function ActivityLog({ scope, session }: { scope?: string[]; session?: string }) {
   const [f, setF] = useState<FilterValue>({});
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -319,7 +319,9 @@ export function ActivityLog({ scope }: { scope?: string[] }) {
   const l = useMemo(lookup, []);
   const picks: Picks = { f, q, ...(scope ? { scope } : {}) };
   const live = isLive();
-  const server = live ? auditFilterOf(picks, l) : null;
+  const picked = live ? auditFilterOf(picks, l) : null;
+  // From a session page: only that session's gateway events.
+  const server = picked && session ? { ...picked, session: [session] } : picked;
   const key = JSON.stringify(server);
 
   const [rows, setRows] = useState<{ key: string; events: Event[]; next: string | null } | null>(null);
@@ -376,12 +378,25 @@ export function ActivityLog({ scope }: { scope?: string[] }) {
     { key: "when", label: "When", options: WINDOWS.map(([w]) => w), single: true },
   ].filter((x) => x.options.length > 0);
 
-  const events = live ? (rows?.key === key ? rows.events : []) : seed.events.filter((e) => matchesSample(e, picks, l));
+  const events = live
+    ? rows?.key === key
+      ? rows.events
+      : []
+    : session
+      ? []
+      : seed.events.filter((e) => matchesSample(e, picks, l));
   const loading = live && (rows?.key !== key || (busy && !rows?.events.length));
   const filtered = Object.keys(f).length > 0 || q.trim() !== "";
 
   return (
     <>
+      {session && (
+        <p className="m-0 mb-3 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+          Showing one session&apos;s actions.
+          <a href={`#/access/sessions/${encodeURIComponent(session)}`}>Open the session</a>
+          <a href="#/access/activity">Show all activity</a>
+        </p>
+      )}
       <FilterBar className="mb-4" filters={filters} onChange={setF}>
         <InputGroup className="h-8 w-64">
           <InputGroupAddon>
@@ -417,14 +432,14 @@ export function ActivityLog({ scope }: { scope?: string[] }) {
 }
 
 /** The workspace's Activity page in the Agent Gateway space. */
-export function Activity() {
+export function Activity({ session }: { session?: string }) {
   return (
     <section>
       <Head
         title="Activity"
         sub="What agents and people did in this workspace: gateway requests, sign-ins and changes. Filters search the whole ledger."
       />
-      <ActivityLog />
+      <ActivityLog key={session ?? ""} {...(session ? { session } : {})} />
     </section>
   );
 }

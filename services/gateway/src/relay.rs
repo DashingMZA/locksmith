@@ -474,6 +474,7 @@ fn span_host(url: &Url) -> String {
 /// origin matched the binding ([`Outcome::origin_checked`]).
 struct CallAudit {
     agent_id: Uuid,
+    token_jti: Option<Uuid>,
     secret_id: Uuid,
     version: u32,
     method: Option<Method>,
@@ -505,6 +506,7 @@ impl CallAudit {
             status,
             attempt_id,
             issued: None,
+            token_jti: self.token_jti,
         }
     }
 }
@@ -703,6 +705,7 @@ async fn handle_scoped(
     relay.auth.touch(&agent, "http", req.secret_id.to_string());
     let call = CallAudit {
         agent_id: agent.agent_id,
+        token_jti: agent.jti,
         secret_id: req.secret_id,
         version: req.version,
         method: Method::from_http(&req.method),
@@ -1659,6 +1662,7 @@ mod tests {
                 status: None,
                 attempt_id: None,
                 issued: None,
+                token_jti: attempt.token_jti,
             }
         );
         assert_eq!(
@@ -2934,6 +2938,7 @@ mod tests {
             status: None,
             attempt_id: None,
             issued: None,
+            token_jti: Some(Uuid::from_u128(9)),
         };
         let attempt = sink.append(base.clone()).await.unwrap();
         let outcome = RelayEvent {

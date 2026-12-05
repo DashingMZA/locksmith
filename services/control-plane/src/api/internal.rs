@@ -30,6 +30,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::agent_sessions::{SessionUse, tag_event};
 use super::agents::{GrantMode, GrantScope, grant_cols, optional_utc, scope_from_row};
 use super::extract::{ApiJson, ApiPath};
 use super::responses::{InternalReadErrors, InternalWriteErrors};
@@ -461,6 +462,33 @@ pub struct NewRelayEvent {
     /// Lifetime of the vended credentials (`aws.credentials.*` only; required for `issued`).
     #[schema(minimum = 900, maximum = 3600)]
     pub duration_secs: Option<u32>,
+    /// The verified agent token's `jti`, so the event is tagged with the session it belongs to
+    /// (`session_id`). Never stored: the ledger gets the session's id only.
+    pub token_jti: Option<Uuid>,
+}
+
+impl RelayEventKind {
+    /// The session kind the gateway notes this kind of use under.
+    fn session_kind(self) -> &'static str {
+        match self {
+            Self::Attempt | Self::Outcome | Self::Denied => "http",
+            Self::GitFetch | Self::GitPush | Self::GitDenied => "git",
+            Self::AwsIssued | Self::AwsDenied => "aws",
+            Self::DbSessionDenied | Self::DbSessionOpened | Self::DbSessionClosed => "pg",
+            Self::CredentialIssued => "mcp",
+        }
+    }
+}
+
+impl NewRelayEvent {
+    /// The session the event belongs to: the secret's, or the agent MCP endpoint's for a
+    /// credential issued by an MCP tool.
+    fn session_use(&self) -> SessionUse {
+        match self.kind {
+            RelayEventKind::CredentialIssued => SessionUse::mcp(),
+            k => SessionUse::secret(k.session_kind(), self.secret_id),
+        }
+    }
 }
 
 /// An AWS region code: lowercase letters, digits and inner hyphens.
@@ -685,12 +713,14 @@ pub async fn append_event(
         RelayEventKind::Outcome => input.attempt_id,
         _ => None,
     };
-    let event = input.into_event()?;
+    let (agent_id, jti, used) = (input.agent_id, input.token_jti, input.session_use());
+    let mut event = input.into_event()?;
     let org_id = org.org_id;
     let appended = state
         .db()
         .with_org(org_id, move |c| {
             Box::pin(async move {
+                tag_event(c, org_id, agent_id, jti, Some(used), &mut event).await?;
                 match attempt_id {
                     Some(a) => crate::audit::append_outcome_once(c, org_id, a, &event).await,
                     None => crate::audit::append(c, org_id, &event)
@@ -818,6 +848,9 @@ pub struct NewAgentRefusal {
     /// The agent whose verified token made the request (the event's actor and target).
     pub agent_id: Uuid,
     pub reason: AgentRefusalReason,
+    /// The verified agent token's `jti`, so the event is tagged with the session it belongs to
+    /// (`session_id`). Never stored: the ledger gets the session's id only.
+    pub token_jti: Option<Uuid>,
 }
 
 impl NewAgentRefusal {
@@ -855,11 +888,16 @@ pub async fn append_agent_refusal(
     ApiJson(input): ApiJson<NewAgentRefusal>,
 ) -> Result<(StatusCode, Json<AppendedEvent>), ApiError> {
     let org_id = org.org_id;
-    let event = input.into_event();
+    let (agent_id, jti) = (input.agent_id, input.token_jti);
+    let mut event = input.into_event();
     let a = state
         .db()
         .with_org(org_id, move |c| {
-            Box::pin(async move { crate::audit::append(c, org_id, &event).await })
+            Box::pin(async move {
+                // A refusal is not a use: it names the token's latest session, if it has one.
+                tag_event(c, org_id, agent_id, jti, None, &mut event).await?;
+                crate::audit::append(c, org_id, &event).await
+            })
         })
         .await
         .map_err(ApiError::from)?;
@@ -949,6 +987,9 @@ pub struct NewMcpAgentCall {
     pub outcome: McpCallOutcome,
     /// Why a call was `denied` or `error`: a closed set of static codes.
     pub reason: Option<McpCallReason>,
+    /// The verified agent token's `jti`, so the event is tagged with the session it belongs to
+    /// (`session_id`). Never stored: the ledger gets the session's id only.
+    pub token_jti: Option<Uuid>,
 }
 
 /// Static reason codes for a refused or failed agent MCP call.
@@ -1016,7 +1057,8 @@ pub async fn append_agent_mcp_call(
         attrs = attrs.code(attr::REASON, r.code());
     }
     let org_id = org.org_id;
-    let event = Event {
+    let (agent_id, jti) = (input.agent_id, input.token_jti);
+    let mut event = Event {
         kind: kind::MCP_CALL,
         actor: Actor::Agent(input.agent_id),
         target: Some(Target::Org(org_id)),
@@ -1030,7 +1072,18 @@ pub async fn append_agent_mcp_call(
     let a = state
         .db()
         .with_org(org_id, move |c| {
-            Box::pin(async move { crate::audit::append(c, org_id, &event).await })
+            Box::pin(async move {
+                tag_event(
+                    c,
+                    org_id,
+                    agent_id,
+                    jti,
+                    Some(SessionUse::mcp()),
+                    &mut event,
+                )
+                .await?;
+                crate::audit::append(c, org_id, &event).await
+            })
         })
         .await
         .map_err(ApiError::from)?;
@@ -1183,6 +1236,9 @@ pub struct NewMcpUpstreamCall {
     /// Links an `outcome` event to its `call` event; required with phase `outcome`, refused with
     /// phase `call`.
     pub attempt_id: Option<Uuid>,
+    /// The verified agent token's `jti`, so the event is tagged with the session it belongs to
+    /// (`session_id`). Never stored: the ledger gets the session's id only.
+    pub token_jti: Option<Uuid>,
 }
 
 /// Whether `name` is a configured upstream name: `[a-z0-9-]{1,32}`.
@@ -1302,11 +1358,21 @@ pub async fn append_mcp_upstream_call(
     ApiJson(input): ApiJson<NewMcpUpstreamCall>,
 ) -> Result<(StatusCode, Json<AppendedEvent>), ApiError> {
     let org_id = org.org_id;
-    let (event, attempt_id) = input.into_event(org_id)?;
+    let (agent_id, jti) = (input.agent_id, input.token_jti);
+    let (mut event, attempt_id) = input.into_event(org_id)?;
     let appended = state
         .db()
         .with_org(org_id, move |c| {
             Box::pin(async move {
+                tag_event(
+                    c,
+                    org_id,
+                    agent_id,
+                    jti,
+                    Some(SessionUse::mcp()),
+                    &mut event,
+                )
+                .await?;
                 match attempt_id {
                     Some(a) => crate::audit::append_outcome_once(c, org_id, a, &event).await,
                     None => crate::audit::append(c, org_id, &event)
