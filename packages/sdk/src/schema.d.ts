@@ -315,6 +315,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What is known about each agent */
+        get: operations["list_agent_profiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List agent sessions */
+        get: operations["list_agent_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-sessions/revoke-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke every live agent session */
+        post: operations["revoke_all_agent_sessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-sessions/{session_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke an agent session */
+        post: operations["revoke_agent_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agent-tokens": {
         parameters: {
             query?: never;
@@ -369,6 +437,24 @@ export interface paths {
          * @description Tokens already minted stay valid until they expire (at most 15 minutes), but every relay is refused because the agent has no grants.
          */
         delete: operations["delete_agent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{agent_id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Block an agent */
+        put: operations["block_agent"];
+        post?: never;
+        /** Unblock an agent */
+        delete: operations["unblock_agent"];
         options?: never;
         head?: never;
         patch?: never;
@@ -636,6 +722,24 @@ export interface paths {
         /** Get the caller's org */
         get: operations["get_current_org"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/current/agent-pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether every agent of the org is paused */
+        get: operations["get_agent_pause"];
+        /** Pause or resume every agent of the org */
+        put: operations["set_agent_pause"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1211,415 +1315,6 @@ export interface paths {
             };
         };
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/agent-profiles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            items: {
-                                agent_id: string;
-                                agent_name: string;
-                                block: {
-                                    until: string | null;
-                                } | null;
-                                connected: {
-                                    at: string | null;
-                                    ip: string | null;
-                                    location: string | null;
-                                    timezone: string | null;
-                                    user_agent: string | null;
-                                } | null;
-                                /** @enum {string} */
-                                credential: "oauth" | "enrollment_secret" | "workload_identity";
-                                logo: string | null;
-                                mcp: {
-                                    at: string | null;
-                                    capabilities: string[];
-                                    ip: string | null;
-                                    name: string | null;
-                                    protocol_version: string | null;
-                                    title: string | null;
-                                    user_agent: string | null;
-                                    version: string | null;
-                                    website: string | null;
-                                } | null;
-                                person: {
-                                    email: string | null;
-                                    user_id: string;
-                                } | null;
-                                product: string | null;
-                                registration: {
-                                    name: string | null;
-                                    returns_to: string | null;
-                                    software_id: string | null;
-                                    software_version: string | null;
-                                    uri: string | null;
-                                } | null;
-                                /** @enum {string} */
-                                type: "person" | "service";
-                                usage: {
-                                    calls: number;
-                                    first_seen_at: string | null;
-                                    last_ip: string | null;
-                                    last_seen_at: string | null;
-                                    last_user_agent: string | null;
-                                };
-                            }[];
-                            network: boolean;
-                        };
-                    };
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/agent-sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            items: {
-                                agent_id: string;
-                                agent_name: string;
-                                calls: number;
-                                ended_at: string | null;
-                                expires_at: string;
-                                id: string;
-                                ip: string | null;
-                                kind: string;
-                                last_seen_at: string;
-                                slug: string;
-                                started_at: string;
-                                /** @enum {string} */
-                                state: "live" | "expired" | "revoked";
-                                user_agent: string | null;
-                            }[];
-                        };
-                    };
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/agent-sessions/revoke-all": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            revoked: number;
-                        };
-                    };
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/agent-sessions/{session_id}/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    session_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/agents/{agent_id}/block": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    agent_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        duration?: "1h" | "24h" | "indefinite";
-                        /** Format: date-time */
-                        until?: string;
-                    };
-                };
-            };
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            blocked: boolean;
-                            until: string | null;
-                        };
-                    };
-                };
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        post?: never;
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    agent_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            blocked: boolean;
-                            until: string | null;
-                        };
-                    };
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
         options?: never;
         head?: never;
         patch?: never;
@@ -2803,110 +2498,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/orgs/current/agent-pause": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            paused: boolean;
-                        };
-                    };
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        paused: boolean;
-                    };
-                };
-            };
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            paused: boolean;
-                        };
-                    };
-                };
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/projects/{project_id}/environments/{environment_id}/seal-key": {
         parameters: {
             query?: never;
@@ -3126,6 +2717,22 @@ export interface components {
             /** @description Token ids whose sessions were revoked within the last hour; the gateway refuses them. */
             revoked_jtis: string[];
         };
+        /**
+         * @description An agent's block. While `blocked`, the gateway refuses its every request (its tokens already
+         *     handed out included) within 10 seconds; it keeps its sign-in and resumes on its own at
+         *     `until`. `until` is `null` for a block that lasts until someone unblocks the agent, and when
+         *     it is not blocked.
+         */
+        AgentBlock: {
+            blocked: boolean;
+            /** Format: date-time */
+            until: string | null;
+        };
+        /**
+         * @description How an agent signs in.
+         * @enum {string}
+         */
+        AgentCredential: "oauth" | "enrollment_secret" | "workload_identity";
         /** @description The response that shows an enrollment secret, once. No `Debug`. */
         AgentEnrollment: {
             agent: components["schemas"]["Agent"];
@@ -3166,11 +2773,83 @@ export interface components {
             /** @description Whether an admin has revoked this agent's MCP access. */
             revoked: boolean;
         };
+        /** @description The org-wide pause of every agent. */
+        AgentPause: {
+            paused: boolean;
+        };
+        AgentProfile: {
+            /** Format: uuid */
+            agent_id: string;
+            agent_name: string;
+            block: components["schemas"]["ProfileBlock"] | null;
+            connected: components["schemas"]["ProfileConnected"] | null;
+            credential: components["schemas"]["AgentCredential"];
+            /** @description The kit logo for the product (`@locksmith-hq/ui/agent-logo`). */
+            logo: string | null;
+            mcp: components["schemas"]["ProfileMcp"] | null;
+            person: components["schemas"]["ProfilePerson"] | null;
+            /** @description The product it runs in, as best known. */
+            product: string | null;
+            registration: components["schemas"]["ProfileRegistration"] | null;
+            type: components["schemas"]["AgentType"];
+            usage: components["schemas"]["ProfileUsage"];
+        };
+        AgentProfileList: {
+            items: components["schemas"]["AgentProfile"][];
+            /** @description Whether addresses and User-Agents are shown to this reader (workspace owners and admins). */
+            network: boolean;
+        };
         /**
          * @description Why the gateway refused an agent's request after its token verified.
          * @enum {string}
          */
         AgentRefusalReason: "agents_paused";
+        /** @description One agent session as the gateway reported it: live, or ended in the last day. */
+        AgentSession: {
+            /** Format: uuid */
+            agent_id: string;
+            agent_name: string;
+            /**
+             * Format: int64
+             * @description Calls the gateway counted in this session.
+             */
+            calls: number;
+            /**
+             * Format: date-time
+             * @description When it was revoked, or when its token expired; `null` while live.
+             */
+            ended_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the session's token expires at the latest (when the gateway first saw it, plus a
+             *     token's lifetime).
+             */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The caller's address on the last call. `null` unless the reader is a workspace owner or
+             *     admin.
+             */
+            ip: string | null;
+            /** @description `http`, `git`, `aws`, `pg` or `mcp`. */
+            kind: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** @description The secret id the session uses, or `agent` for the agent MCP endpoint. */
+            slug: string;
+            /** Format: date-time */
+            started_at: string;
+            state: components["schemas"]["SessionState"];
+            /**
+             * @description The caller's `User-Agent` on the last call. `null` unless the reader is a workspace owner
+             *     or admin.
+             */
+            user_agent: string | null;
+        };
+        AgentSessionList: {
+            items: components["schemas"]["AgentSession"][];
+        };
         /**
          * @description A minted agent token (RFC 6749 section 5.1 shape). No `Debug`: the token is a bearer
          *     credential for the gateway only.
@@ -3206,6 +2885,8 @@ export interface components {
         AgentToolSettingSet: {
             items: components["schemas"]["AgentToolSetting"][];
         };
+        /** @enum {string} */
+        AgentType: "person" | "service";
         /** @description Where an event landed in the org's chain. */
         AppendedEvent: {
             /** Format: uuid */
@@ -3362,6 +3043,11 @@ export interface components {
          * @enum {string}
          */
         BindingTls: "require" | "verify-full" | "disable";
+        /**
+         * @description How long a block lasts: an hour, a day, or until someone unblocks the agent.
+         * @enum {string}
+         */
+        BlockDuration: "1h" | "24h" | "indefinite";
         /** @description One claim test as shown to callers: `pattern` ends in `*` for a prefix match. */
         ConditionView: {
             claim: string;
@@ -3559,6 +3245,18 @@ export interface components {
             description?: string;
             name: string;
         };
+        /**
+         * @description A block: a `duration`, or an `until` time of your own (in the future, at most a year away).
+         *     Exactly one of the two.
+         */
+        NewAgentBlock: {
+            duration?: components["schemas"]["BlockDuration"] | null;
+            /**
+             * Format: date-time
+             * @description RFC 3339, with an offset.
+             */
+            until?: string | null;
+        };
         NewAgentGrant: {
             /**
              * Format: date-time
@@ -3598,6 +3296,9 @@ export interface components {
             protocol_version?: string | null;
             /** @description The `User-Agent` of the `initialize` request. */
             user_agent?: string | null;
+        };
+        NewAgentPause: {
+            paused: boolean;
         };
         /**
          * @description One refused agent request. The agent and a reason code only: nothing of the request (no
@@ -4040,6 +3741,65 @@ export interface components {
             title: string;
             type: string;
         };
+        /**
+         * @description Set while the agent is blocked. `until` is when the block ends, `null` when it lasts until
+         *     someone unblocks it.
+         */
+        ProfileBlock: {
+            /** Format: date-time */
+            until: string | null;
+        };
+        /** @description The person's browser when they approved the client. */
+        ProfileConnected: {
+            /** Format: date-time */
+            at: string | null;
+            ip: string | null;
+            location: string | null;
+            timezone: string | null;
+            user_agent: string | null;
+        };
+        /** @description What the client said on MCP `initialize`. */
+        ProfileMcp: {
+            /** Format: date-time */
+            at: string | null;
+            capabilities: string[];
+            ip: string | null;
+            name: string | null;
+            protocol_version: string | null;
+            title: string | null;
+            user_agent: string | null;
+            version: string | null;
+            website: string | null;
+        };
+        /** @description The person whose agent it is. */
+        ProfilePerson: {
+            email: string | null;
+            /** Format: uuid */
+            user_id: string;
+        };
+        /**
+         * @description The client as it registered itself (RFC 7591), and where it sends the person back after
+         *     sign-in.
+         */
+        ProfileRegistration: {
+            name: string | null;
+            /** @description `this computer` (a loopback address), an app's scheme (`cursor`) or a host (`claude.ai`). */
+            returns_to: string | null;
+            software_id: string | null;
+            software_version: string | null;
+            uri: string | null;
+        };
+        /** @description Its use of the gateway. */
+        ProfileUsage: {
+            /** Format: int64 */
+            calls: number;
+            /** Format: date-time */
+            first_seen_at: string | null;
+            last_ip: string | null;
+            /** Format: date-time */
+            last_seen_at: string | null;
+            last_user_agent: string | null;
+        };
         Project: {
             /** Format: date-time */
             created_at: string;
@@ -4168,6 +3928,10 @@ export interface components {
         RevokedAgentClientSet: {
             items: components["schemas"]["RevokedAgentClient"][];
         };
+        RevokedSessions: {
+            /** Format: int64 */
+            revoked: number;
+        };
         /** @description The KMS-wrapped private half of an environment seal key (t7). Never the key itself. */
         SealKeyMaterial: {
             /**
@@ -4243,6 +4007,8 @@ export interface components {
         SessionReport: {
             items: components["schemas"]["ReportedSession"][];
         };
+        /** @enum {string} */
+        SessionState: "live" | "expired" | "revoked";
         /**
          * @description What the gateway's tool policy does with an MCP tool (`mcp` bindings).
          * @enum {string}
@@ -5351,6 +5117,231 @@ export interface operations {
             };
         };
     };
+    list_agent_profiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfileList"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_agent_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionList"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revoke_all_agent_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many sessions were revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokedSessions"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revoke_agent_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Session id */
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     create_agent_token: {
         parameters: {
             query?: never;
@@ -5681,6 +5672,146 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    block_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Agent id */
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAgentBlock"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBlock"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unblock_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Agent id */
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBlock"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6825,6 +6956,140 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_agent_pause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPause"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_agent_pause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAgentPause"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPause"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

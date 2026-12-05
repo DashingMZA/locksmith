@@ -161,6 +161,46 @@ pub fn agent_deleted(actor: Actor, agent_id: Uuid, grants_revoked: i64) -> Event
     )
 }
 
+/// `session.revoked` for one session: the agent, and the session's id (never its token id).
+pub fn session_revoked(actor: Actor, agent_id: Uuid, session_id: Uuid) -> Event {
+    admin(
+        kind::SESSION_REVOKED,
+        actor,
+        Target::Agent(agent_id),
+        Attrs::new().id(attr::SESSION_ID, session_id),
+    )
+}
+
+/// `session.revoked` for every live session of the org at once, with how many were revoked.
+pub fn sessions_revoked(actor: Actor, org_id: Uuid, revoked: i64) -> Event {
+    admin(
+        kind::SESSION_REVOKED,
+        actor,
+        Target::Org(org_id),
+        Attrs::new().int(attr::SESSIONS_REVOKED, revoked),
+    )
+}
+
+/// `agents.paused` or `agents.resumed`: the org-wide pause changed.
+pub fn agents_paused(actor: Actor, org_id: Uuid, paused: bool) -> Event {
+    let kind = if paused {
+        kind::AGENTS_PAUSED
+    } else {
+        kind::AGENTS_RESUMED
+    };
+    admin(kind, actor, Target::Org(org_id), Attrs::new())
+}
+
+/// `agent.blocked` or `agent.unblocked`.
+pub fn agent_blocked(actor: Actor, agent_id: Uuid, blocked: bool) -> Event {
+    let kind = if blocked {
+        kind::AGENT_BLOCKED
+    } else {
+        kind::AGENT_UNBLOCKED
+    };
+    admin(kind, actor, Target::Agent(agent_id), Attrs::new())
+}
+
 /// The attributes every workload-identity event starts with: the mapped agent and the issuer
 /// host. Each builder adds its own outcome, reason and claims.
 fn workload_attrs(agent_id: Uuid, issuer: &str) -> Attrs {

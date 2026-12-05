@@ -384,42 +384,42 @@
     {
       "method": "GET",
       "path": "/v1/agent-profiles",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
       "path": "/v1/agent-sessions",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "POST",
       "path": "/v1/agent-sessions/{session_id}/revoke",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "POST",
       "path": "/v1/agent-sessions/revoke-all",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "PUT",
       "path": "/v1/agents/{agent_id}/block",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "DELETE",
       "path": "/v1/agents/{agent_id}/block",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
       "path": "/v1/orgs/current/agent-pause",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "PUT",
       "path": "/v1/orgs/current/agent-pause",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
