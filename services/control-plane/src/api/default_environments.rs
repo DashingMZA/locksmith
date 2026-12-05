@@ -15,6 +15,7 @@ use super::validate_name;
 use crate::app::AppState;
 use crate::auth::{OrgBinding, OrgRole};
 use crate::db::sql::{self, Row};
+use crate::plans;
 use crate::problem::ApiError;
 
 const MAX_DEFAULT_ENVIRONMENTS: usize = 20;
@@ -159,6 +160,17 @@ pub async fn put(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                // A list longer than the plan allows in one project could never be used whole.
+                let plan = plans::read(c, org.org_id).await?;
+                if let Some(max) = plan.limits.environments_per_project
+                    && i64::try_from(stored.len()).unwrap_or(i64::MAX) > max
+                {
+                    return Err(plans::over(
+                        &plan.plan,
+                        ls_entitlements::Limit::EnvironmentsPerProject,
+                        max,
+                    ));
+                }
                 // The replaced rows are kept in `deleted_rows` by the trigger, as for every
                 // product table.
                 sql::query("DELETE FROM default_environments")

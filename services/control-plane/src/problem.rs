@@ -21,6 +21,10 @@ pub enum Kind {
     Unauthenticated,
     EmailVerificationRequired,
     Forbidden,
+    /// The workspace's plan does not include the feature.
+    PlanFeature,
+    /// The workspace's plan includes no more of what is being created.
+    PlanLimit,
     NotFound,
     Conflict,
     PayloadTooLarge,
@@ -36,7 +40,10 @@ impl Kind {
             Kind::Validation => StatusCode::BAD_REQUEST,
             Kind::Unprocessable => StatusCode::UNPROCESSABLE_ENTITY,
             Kind::Unauthenticated => StatusCode::UNAUTHORIZED,
-            Kind::EmailVerificationRequired | Kind::Forbidden => StatusCode::FORBIDDEN,
+            Kind::EmailVerificationRequired
+            | Kind::Forbidden
+            | Kind::PlanFeature
+            | Kind::PlanLimit => StatusCode::FORBIDDEN,
             Kind::NotFound => StatusCode::NOT_FOUND,
             Kind::Conflict => StatusCode::CONFLICT,
             Kind::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -55,6 +62,8 @@ impl Kind {
             Kind::Unauthenticated => "unauthenticated",
             Kind::EmailVerificationRequired => "email-verification-required",
             Kind::Forbidden => "forbidden",
+            Kind::PlanFeature => "plan-feature",
+            Kind::PlanLimit => "plan-limit",
             Kind::NotFound => "not-found",
             Kind::Conflict => "conflict",
             Kind::PayloadTooLarge => "payload-too-large",
@@ -72,6 +81,8 @@ impl Kind {
             Kind::Unauthenticated => "Authentication required",
             Kind::EmailVerificationRequired => "Email verification required",
             Kind::Forbidden => "Forbidden",
+            Kind::PlanFeature => "Not included in this plan",
+            Kind::PlanLimit => "Plan limit reached",
             Kind::NotFound => "Resource not found",
             Kind::Conflict => "Conflict",
             Kind::PayloadTooLarge => "Request body too large",

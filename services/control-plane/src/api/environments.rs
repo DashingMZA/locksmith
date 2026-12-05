@@ -20,6 +20,7 @@ use super::{
 use crate::app::AppState;
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
+use crate::plans::{self, Counted};
 use crate::problem::ApiError;
 use crate::project_access::ProjectRole;
 
@@ -120,6 +121,7 @@ pub async fn create(
                     sql::query_scalar("SELECT 1 FROM projects WHERE id = $1").bind(project_id),
                 )
                 .await?;
+                plans::room(c, org.org_id, Counted::EnvironmentsIn(project_id)).await?;
                 let row = sql::query(concat!(
                     "INSERT INTO environments (org_id, project_id, name, description, production) \
                      VALUES ($1, $2, $3, $4, $5) RETURNING project_id, production, ",

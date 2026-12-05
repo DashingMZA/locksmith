@@ -22,6 +22,7 @@ use crate::app::AppState;
 use crate::audit::{self, DEV_AUTH_ACTOR};
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
+use crate::plans::{self, Counted};
 use crate::problem::{ApiError, Kind, Problem};
 use crate::workload::{self, Condition, ConditionInput, IssuerKind, Op};
 
@@ -183,6 +184,7 @@ pub async fn create(
                     sql::query_scalar("SELECT 1 FROM agents WHERE id = $1").bind(agent_id),
                 )
                 .await?;
+                plans::room(c, org.org_id, Counted::WorkloadIdentities).await?;
                 let row = sql::query(concat!(
                     "INSERT INTO workload_identities \
                      (id, org_id, name, issuer_kind, issuer, audience, agent_id, conditions) \

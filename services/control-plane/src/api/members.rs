@@ -29,6 +29,7 @@ use crate::auth::{OrgBinding, OrgRole};
 use crate::db::bind_org;
 use crate::db::sql::{self, PgConnection, Row};
 use crate::invite_token::{InviteToken, PresentedInvite};
+use crate::plans::{self, Counted};
 use crate::problem::{ApiError, Kind};
 
 /// The longest address an invite takes (RFC 5321 path limit).
@@ -465,6 +466,8 @@ pub async fn invite(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                // An open invite holds a place: accepting it later is never refused.
+                plans::room(c, org_id, Counted::Users).await?;
                 let row = sql::query(concat!(
                     "INSERT INTO invites (org_id, email, role, token_hash, invited_by, expires_at) \
                      VALUES ($1, $2, $3, $4, $5, now() + interval '7 days') RETURNING ",

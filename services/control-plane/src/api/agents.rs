@@ -38,6 +38,7 @@ use crate::audit::{self, DEV_AUTH_ACTOR};
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
 use crate::enrollment::{EnrollmentInput, EnrollmentSecret};
+use crate::plans::{self, Counted};
 use crate::problem::{ApiError, Kind};
 
 /// A registered agent. Never carries its enrollment secret or the secret's hash.
@@ -310,6 +311,7 @@ pub async fn create(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                plans::room(c, org.org_id, Counted::Agents).await?;
                 let row = sql::query(concat!(
                     "INSERT INTO agents (id, org_id, name, description, enrollment_hash) \
                      VALUES ($1, $2, $3, $4, $5) RETURNING ",
