@@ -291,12 +291,13 @@ pub async fn list(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                let rows = sql::query(
-                    concat!(member_cols!(), "\
+                let rows = sql::query(concat!(
+                    member_cols!(),
+                    "\
                      FROM memberships m JOIN users u ON u.id = m.user_id \
                      WHERE m.org_id = $1 AND ($2::uuid IS NULL OR m.user_id > $2) \
-                     ORDER BY m.user_id LIMIT $3"),
-                )
+                     ORDER BY m.user_id LIMIT $3"
+                ))
                 .bind(org_id)
                 .bind(page.after)
                 .bind(page.fetch())
@@ -362,11 +363,12 @@ pub async fn set_role(
                     let event = audit::member_role_changed(me, org_id, target, role_text(next)?);
                     audit::append(c, org_id, &event).await?;
                 }
-                let row = sql::query(
-                    concat!(member_cols!(), "\
+                let row = sql::query(concat!(
+                    member_cols!(),
+                    "\
                      FROM memberships m JOIN users u ON u.id = m.user_id \
-                     WHERE m.org_id = $1 AND m.user_id = $2"),
-                )
+                     WHERE m.org_id = $1 AND m.user_id = $2"
+                ))
                 .bind(org_id)
                 .bind(target)
                 .fetch_optional(c)

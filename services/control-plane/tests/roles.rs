@@ -506,27 +506,32 @@ async fn blocking_a_persons_agents_covers_the_ones_they_connect_again() {
     block("bob", bobs.clone())
         .await
         .expect(StatusCode::FORBIDDEN);
-    let olgas = format!("/v1/orgs/current/members/{}/agent-block", t.w.person("olga").await.id);
+    let olgas = format!(
+        "/v1/orgs/current/members/{}/agent-block",
+        t.w.person("olga").await.id
+    );
     block("ada", olgas).await.expect(StatusCode::FORBIDDEN);
     // Nobody outside the workspace.
     let stranger = t.w.person("sam").await.id;
-    block("olga", format!("/v1/orgs/current/members/{stranger}/agent-block"))
-        .await
-        .expect(StatusCode::NOT_FOUND);
+    block(
+        "olga",
+        format!("/v1/orgs/current/members/{stranger}/agent-block"),
+    )
+    .await
+    .expect(StatusCode::NOT_FOUND);
 
     // The owner blocks bob's agents: his connected agent is refused, olga's is not.
     let r = block("olga", bobs.clone()).await.expect(StatusCode::OK);
     assert_eq!(r.body["blocked"], true);
     assert!(r.body["until"].is_null());
     assert_eq!(t.blocked_agents().await, vec![first]);
-    let members = t
-        .w
-        .as_("olga")
-        .org(t.org)
-        .get("/v1/orgs/current/members")
-        .await
-        .expect(StatusCode::OK)
-        .body;
+    let members =
+        t.w.as_("olga")
+            .org(t.org)
+            .get("/v1/orgs/current/members")
+            .await
+            .expect(StatusCode::OK)
+            .body;
     let row = |user: Uuid| {
         members["items"]
             .as_array()
@@ -559,13 +564,12 @@ async fn blocking_a_persons_agents_covers_the_ones_they_connect_again() {
         .delete(&bobs)
         .await
         .expect(StatusCode::FORBIDDEN);
-    let r = t
-        .w
-        .as_("ada")
-        .org(t.org)
-        .delete(&bobs)
-        .await
-        .expect(StatusCode::OK);
+    let r =
+        t.w.as_("ada")
+            .org(t.org)
+            .delete(&bobs)
+            .await
+            .expect(StatusCode::OK);
     assert_eq!(r.body["blocked"], false);
     assert!(t.blocked_agents().await.is_empty());
     let second = t.connect("bob").await;
@@ -575,13 +579,12 @@ async fn blocking_a_persons_agents_covers_the_ones_they_connect_again() {
     let until = (time::OffsetDateTime::now_utc() + time::Duration::hours(2))
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap();
-    let r = t
-        .w
-        .as_("olga")
-        .org(t.org)
-        .put(&bobs, json!({ "until": until }))
-        .await
-        .expect(StatusCode::OK);
+    let r =
+        t.w.as_("olga")
+            .org(t.org)
+            .put(&bobs, json!({ "until": until }))
+            .await
+            .expect(StatusCode::OK);
     assert!(r.body["until"].is_string());
     let mut both = vec![first, second];
     both.sort();
@@ -597,6 +600,10 @@ async fn blocking_a_persons_agents_covers_the_ones_they_connect_again() {
     // Newest first: blocked, unblocked, blocked again.
     assert_eq!(
         kinds,
-        ["member.agents_blocked", "member.agents_unblocked", "member.agents_blocked"]
+        [
+            "member.agents_blocked",
+            "member.agents_unblocked",
+            "member.agents_blocked"
+        ]
     );
 }

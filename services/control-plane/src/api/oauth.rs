@@ -518,7 +518,8 @@ fn agents_blocked(until: Option<OffsetDateTime>) -> ApiError {
         Some(at) => format!(
             "an owner or admin of this workspace blocked your agents until {at}; you can connect a client again after that"
         ),
-        None => "an owner or admin of this workspace blocked your agents until they unblock them".to_owned(),
+        None => "an owner or admin of this workspace blocked your agents until they unblock them"
+            .to_owned(),
     };
     ApiError::new(Kind::Forbidden, detail)
 }

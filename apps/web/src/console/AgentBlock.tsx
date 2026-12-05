@@ -125,7 +125,9 @@ export function AgentBlockButton({
           ))}
           <DropdownMenuItem onSelect={openCustom}>Until a date and time…</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setAsking({ ms: null, words: `until someone unblocks ${person ? "them" : "it"}` })}>
+          <DropdownMenuItem
+            onSelect={() => setAsking({ ms: null, words: `until someone unblocks ${person ? "them" : "it"}` })}
+          >
             Until I unblock it
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -154,12 +156,12 @@ export function AgentBlockButton({
           </>
         ) : (
           <>
-        Within 10 seconds its live sessions end and the gateway refuses every call it makes. It stays connected and
-        signed in: each call answers that it is blocked, and it works again{" "}
-        {asking?.ms === null
-          ? "as soon as someone unblocks it"
-          : "on its own when the block ends, or when you unblock it"}
-        .
+            Within 10 seconds its live sessions end and the gateway refuses every call it makes. It stays connected and
+            signed in: each call answers that it is blocked, and it works again{" "}
+            {asking?.ms === null
+              ? "as soon as someone unblocks it"
+              : "on its own when the block ends, or when you unblock it"}
+            .
           </>
         )}
       </ConfirmDialog>

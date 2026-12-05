@@ -264,7 +264,10 @@ export interface Client {
    * Owners and admins: blocks every agent the person connected, and any they connect while it lasts (the Connect
    * page refuses them). An admin never blocks an owner.
    */
-  blockMemberAgents(userId: string, end: { duration: "1h" | "24h" | "indefinite" } | { until: string }): Promise<AgentBlock>;
+  blockMemberAgents(
+    userId: string,
+    end: { duration: "1h" | "24h" | "indefinite" } | { until: string },
+  ): Promise<AgentBlock>;
   /** Ends the block on a person's agents. */
   unblockMemberAgents(userId: string): Promise<AgentBlock>;
   /** Invites an address. No email is sent: pass the returned `token` on yourself; it is shown this once. */
