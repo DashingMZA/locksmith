@@ -78,7 +78,7 @@ const OUTCOMES: [label: string, result: "ok" | "failed" | "pending"][] = [
   ["In progress", "pending"],
 ];
 const ACTOR_TYPES: [label: string, type: "user" | "agent" | "service"][] = [
-  ["People", "user"],
+  ["Users", "user"],
   ["Agents", "agent"],
   ["Locksmith", "service"],
 ];
@@ -204,7 +204,7 @@ export function matchesSample(e: Event, p: Picks, l: Pick<Lookup, "agents" | "me
     return false;
   if (!has("agentType", agent && AGENT_TYPES[typeOf(agent)])) return false;
   if (!has("client", agent && clientOf(agent))) return false;
-  if (!has("by", person ? "People" : agent ? "Agents" : "Locksmith")) return false;
+  if (!has("by", person ? "Users" : agent ? "Agents" : "Locksmith")) return false;
   if (!has("event", SAMPLE_GROUP[e.label])) return false;
   const result = e.outcome === "ok" ? "Allowed" : e.outcome === "pending" ? "In progress" : "Refused or failed";
   if (!has("outcome", result)) return false;
@@ -368,7 +368,7 @@ export function ActivityLog({ scope, session }: { scope?: string[]; session?: st
     { key: "event", label: "Event", options: EVENT_GROUPS.map(([g]) => g) },
     { key: "outcome", label: "Outcome", options: OUTCOMES.map(([o]) => o) },
     { key: "by", label: "Actor", options: ACTOR_TYPES.map(([t]) => t) },
-    { key: "person", label: "Person", options: uniq(l.members.map((m) => m.email)) },
+    { key: "person", label: "User", options: uniq(l.members.map((m) => m.email)) },
     { key: "agent", label: "Agent", options: uniq(l.agents.map((a) => a.name)) },
     { key: "agentType", label: "Agent type", options: [AGENT_TYPES.person, AGENT_TYPES.service] },
     { key: "client", label: "Client", options: uniq(l.agents.map(clientOf)) },
@@ -405,7 +405,7 @@ export function ActivityLog({ scope, session }: { scope?: string[]; session?: st
           <InputGroupInput
             type="search"
             aria-label="Search activity"
-            placeholder="Agent, secret, person or host"
+            placeholder="Agent, secret, user or host"
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
@@ -437,7 +437,7 @@ export function Activity({ session }: { session?: string }) {
     <section>
       <Head
         title="Activity"
-        sub="What agents and people did in this workspace: gateway requests, sign-ins and changes. Filters search the whole ledger."
+        sub="What agents and users did in this workspace: gateway requests, sign-ins and changes. Filters search the whole ledger."
       />
       <ActivityLog key={session ?? ""} {...(session ? { session } : {})} />
     </section>

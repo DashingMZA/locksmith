@@ -231,9 +231,9 @@ export interface Channel {
 export const useChannels = createStore<Channel[]>([
   {
     id: "inapp",
-    use: "Always on. The bell and the Notifications inbox for every signed-in person.",
+    use: "Always on. The bell and the Notifications inbox for every signed-in user.",
     status: "connected",
-    target: "Every signed-in person",
+    target: "Every signed-in user",
   },
   {
     id: "slack",
@@ -243,7 +243,7 @@ export const useChannels = createStore<Channel[]>([
   },
   {
     id: "email",
-    use: "Detail a person may want to keep or forward.",
+    use: "Detail a user may want to keep or forward.",
     status: "connected",
     target: "security@acme.example",
   },
@@ -256,8 +256,8 @@ export const useChannels = createStore<Channel[]>([
   },
 ]);
 
-export type Who = "Owners and admins" | "Project admins" | "The person involved" | "Everyone";
-export const WHO: Who[] = ["Owners and admins", "Project admins", "The person involved", "Everyone"];
+export type Who = "Owners and admins" | "Project admins" | "The user involved" | "Everyone";
+export const WHO: Who[] = ["Owners and admins", "Project admins", "The user involved", "Everyone"];
 export interface EventKind {
   id: string;
   product: string;
@@ -314,7 +314,7 @@ export const EVENTS: EventKind[] = [
     id: "org.signin",
     product: "Organization",
     label: "New sign-in",
-    about: "A person signed in from a device not seen before.",
+    about: "A user signed in from a device not seen before.",
   },
 ];
 export interface Rule {
@@ -332,7 +332,7 @@ export const useRules = createStore<Record<string, Rule>>({
   "sc.critical": rule("Owners and admins", "slack", "email", "webhook"),
   "ce.expiring": rule("Owners and admins", "email"),
   "ab.session": rule("Owners and admins", "slack"),
-  "org.signin": rule("The person involved", "email"),
+  "org.signin": rule("The user involved", "email"),
 });
 
 /* ---------- MCP ---------- */
@@ -370,7 +370,7 @@ const t = (layer: Layer, name: string, about: string, kind: Kind, on = true, ris
 });
 
 export const useTools = createStore<Tool[]>([
-  t("hub", "list_projects", "List the projects the signed-in person can open.", "read"),
+  t("hub", "list_projects", "List the projects the signed-in user can open.", "read"),
   t("hub", "list_secret_names", "List the names of secrets in a project. Never their values.", "read"),
   t("hub", "read_activity", "Read recent activity: who used or changed what.", "read"),
   t("hub", "list_findings", "List exposed-secret findings and their status.", "read"),
@@ -379,7 +379,7 @@ export const useTools = createStore<Tool[]>([
   t(
     "hub",
     "approve_request",
-    "Approve an access request that is waiting for this person.",
+    "Approve an access request that is waiting for this user.",
     "change",
     false,
     "An assistant could approve a request for you. If it is misled by text it read somewhere, it could approve something you would refuse. It uses your permissions, so it can approve anything you can.",
@@ -414,7 +414,7 @@ export const useTools = createStore<Tool[]>([
   t(
     "agent",
     "request_access",
-    "Ask a person for access to a key the agent does not have. Nothing is granted until someone approves.",
+    "Ask a user for access to a key the agent does not have. Nothing is granted until someone approves.",
     "act",
   ),
   t("agent", "issue_short_lived_credential", CRED_ABOUT, "credential", false, CRED_RISK),

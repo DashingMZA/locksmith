@@ -491,7 +491,7 @@ export const products: Product[] = [
     icon: "db",
     tint: "b",
     group: "Products",
-    blurb: "People and agents reach databases and servers through brokered, recorded sessions. No standing passwords.",
+    blurb: "Users and agents reach databases and servers through brokered, recorded sessions. No standing passwords.",
   },
   {
     id: "scan",

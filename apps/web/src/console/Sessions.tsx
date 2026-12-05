@@ -66,8 +66,8 @@ const agentHref = (name: string) => `#/access/agents/${encodeURIComponent(name)}
 /** Whose agent it is, for the Person filter: the person's email, or "Service" for one nobody signed in as. */
 export function personOf(a: Agent | undefined): string {
   const p = a?.profile;
-  if (p?.person) return p.person.email ?? "Unknown person";
-  return p?.type === "person" || (!p && a?.icon === "s_claude") ? "Unknown person" : "Service";
+  if (p?.person) return p.person.email ?? "Unknown user";
+  return p?.type === "person" || (!p && a?.icon === "s_claude") ? "Unknown user" : "Service";
 }
 
 function rowOf(s: Session, agents: Agent[]): Row {
@@ -200,7 +200,7 @@ export function Sessions({ db }: { db: SessionsDb }) {
         className="mb-4"
         onChange={setFilters}
         filters={[
-          { key: "person", label: "Person", options: options((r) => personOf(r.agent)) },
+          { key: "person", label: "User", options: options((r) => personOf(r.agent)) },
           { key: "status", label: "Status", options: ["Live", "Ended"] },
           { key: "type", label: "Agent", options: [TYPE_LABEL.person, TYPE_LABEL.service] },
           { key: "client", label: "Client", options: options((r) => r.product || "Unknown") },
@@ -213,7 +213,7 @@ export function Sessions({ db }: { db: SessionsDb }) {
           </InputGroupAddon>
           <InputGroupInput
             aria-label="Search sessions"
-            placeholder="Agent, client, project or person"
+            placeholder="Agent, client, project or user"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />

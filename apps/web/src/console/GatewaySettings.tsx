@@ -68,7 +68,7 @@ export function GatewaySettings({ db, owner = false }: { db: GatewaySettingsDb; 
         <h2 id="gw-access">Who can use what</h2>
         <SettingRow
           title="A user's agent"
-          about="Claude Code, Cursor and other tools a person connects use what that person may use, through their projects and role. A viewer's agent sees secret names only."
+          about="Claude Code, Cursor and other tools a user connects use what that user may use, through their projects and role. A viewer's agent sees secret names only."
         >
           <Button asChild variant="outline" size="sm">
             <a href="#/access/agents">{plural(people, "agent")}</a>
@@ -95,7 +95,7 @@ export function GatewaySettings({ db, owner = false }: { db: GatewaySettingsDb; 
       <Card variant="panel" className="panel block" role="region" aria-labelledby="gw-policies">
         <h2 id="gw-policies">Policies</h2>
         <p className="muted">
-          On for every workspace from the start, for people and their agents alike.
+          On for every workspace from the start, for users and their agents alike.
           {owner ? "" : " Only the workspace owner can turn one off."}
         </p>
         {rules.map((p) => {
@@ -139,7 +139,7 @@ export function GatewaySettings({ db, owner = false }: { db: GatewaySettingsDb; 
           about={
             db.paused
               ? "No agent can use the gateway until you resume. Grants and sign-ins are kept."
-              : "Use it if you think an agent is doing something it should not. Within 10 seconds every agent is refused until you resume. Secrets, grants and sign-ins are kept, and people can still unlock and export."
+              : "Use it if you think an agent is doing something it should not. Within 10 seconds every agent is refused until you resume. Secrets, grants and sign-ins are kept, and users can still unlock and export."
           }
         >
           {db.paused ? (

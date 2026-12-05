@@ -681,7 +681,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
           <>
             <h2>Waiting for approval</h2>
             <p className="text-muted-foreground small">
-              Your request is in the “Waiting for approval” list on Sessions. A second person approves it, and then the
+              Your request is in the “Waiting for approval” list on Sessions. A second user approves it, and then the
               session opens.
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -760,7 +760,7 @@ function StartPanel({ onClose, say }: { onClose: () => void; say: PageProps["say
         {chosen && !r?.problem && (
           <p className="hint">
             {ask
-              ? `${res} needs approval (${w.cfg.approval.toLowerCase()}). This sends a request and nothing connects until a second person approves.`
+              ? `${res} needs approval (${w.cfg.approval.toLowerCase()}). This sends a request and nothing connects until a second user approves.`
               : "No approval is needed. The session opens at once and is recorded."}
           </p>
         )}
@@ -805,7 +805,7 @@ function Resources({ say }: PageProps) {
     <section>
       <Head
         title="Resources"
-        sub="The databases and servers people and agents can reach through the broker, without ever holding a password."
+        sub="The databases and servers users and agents can reach through the broker, without ever holding a password."
       >
         <Button type="button" disabled={adding} onClick={() => setAdding(true)}>
           <Icon name="plus" />
@@ -1011,7 +1011,7 @@ function Accounts({ say }: PageProps) {
     <section>
       <Head
         title="Accounts"
-        sub="The privileged logins the broker holds on each resource. People and agents borrow them for a session; nobody is ever shown the password."
+        sub="The privileged logins the broker holds on each resource. Users and agents borrow them for a session; nobody is ever shown the password."
       >
         <Button type="button" disabled={adding || w.res.length === 0} onClick={() => setAdding(true)}>
           <Icon name="plus" />
@@ -1130,13 +1130,13 @@ function Accounts({ say }: PageProps) {
                           set((x) => setWho(x, a.id, who));
                           say(
                             dropped.length
-                              ? `Saved. Ended ${plural(dropped.length, "session")} for people who lost access.`
+                              ? `Saved. Ended ${plural(dropped.length, "session")} for users who lost access.`
                               : `Updated ${a.id}`,
                           );
                           setEditing(null);
                         }}
                       >
-                        <WhoEditor label="People, groups and agents" draft={who} setDraft={setWhoDraft} />
+                        <WhoEditor label="Users, groups and agents" draft={who} setDraft={setWhoDraft} />
                         {dropped.length > 0 && (
                           <p className="hint !text-(--warning-text)" role="status">
                             Saving ends {plural(dropped.length, "live session")}: {dropped.map((s) => s.who).join(", ")}
@@ -1295,7 +1295,7 @@ function SessionList({ say }: { say: PageProps["say"] }) {
                             type="button"
                             title={
                               r.who === ME
-                                ? "Your own request needs a second person. This stands in for Dana Okafor approving it."
+                                ? "Your own request needs a second user. This stands in for Dana Okafor approving it."
                                 : undefined
                             }
                             aria-label={`Approve ${r.who}'s request`}
@@ -1341,8 +1341,8 @@ function SessionList({ say }: { say: PageProps["say"] }) {
       </div>
       {list.length === 0 ? (
         <Empty icon="clock">
-          <b>{view === "live" ? "Nobody is connected." : "No sessions yet."}</b> Sessions appear here as soon as a
-          person or agent opens a connection to a resource. Use “Start a session” to open one.
+          <b>{view === "live" ? "Nobody is connected." : "No sessions yet."}</b> Sessions appear here as soon as a user
+          or agent opens a connection to a resource. Use “Start a session” to open one.
         </Empty>
       ) : (
         <div className="table-wrap">
@@ -1668,7 +1668,7 @@ function BrokerSettings({ say }: PageProps) {
         <h2 id="br-limits">Session limits</h2>
         <SettingRow
           title="Longest session"
-          about="A session ends on its own after this long, even if it is busy. People can open a new one."
+          about="A session ends on its own after this long, even if it is busy. Users can open a new one."
         >
           {pick("maxLen", "Longest session", ["1 hour", "4 hours", "8 hours"])}
         </SettingRow>
@@ -1680,7 +1680,7 @@ function BrokerSettings({ say }: PageProps) {
         )}
         <SettingRow
           title="A session needs approval"
-          about="A second person must approve before the connection opens. Agents wait until someone does."
+          about="A second user must approve before the connection opens. Agents wait until someone does."
         >
           {pick("approval", "A session needs approval", ["Never", "Production only", "Always"])}
         </SettingRow>

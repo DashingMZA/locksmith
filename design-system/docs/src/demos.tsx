@@ -1017,7 +1017,7 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
       filters={[
         { key: "env", label: "Environment", options: ["production", "staging", "development"] },
         { key: "state", label: "State", options: ["Live", "Paused", "Revoked"] },
-        { key: "by", label: "Changed by", options: ["People", "Agents"] },
+        { key: "by", label: "Changed by", options: ["Users", "Agents"] },
       ]}
     >
       <Input className="w-60" aria-label="Filter secrets" placeholder="Filter by key" />
@@ -1093,7 +1093,7 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
     </Col>,
   ],
   avatar: [
-    "People are round. Agents are square and violet.",
+    "Users are round. Agents are square and violet.",
     <Row>
       <Avatar>
         <AvatarFallback>D</AvatarFallback>
@@ -1137,7 +1137,7 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
     <Secret value="example-secret-value-51NqT8xKf2" />,
   ],
   badge: [
-    "A key tag on a person or an action. Violet means an agent did it. Use it for a label that is a fact, not a state: for a state use Pill, for a permission ScopeChip, for a value someone picked Chip.",
+    "A key tag on a user or an action. Violet means an agent did it. Use it for a label that is a fact, not a state: for a state use Pill, for a permission ScopeChip, for a value someone picked Chip.",
     <Row>
       <Badge>charges:read</Badge>
       <Badge variant="secondary">Owner</Badge>
@@ -1764,7 +1764,7 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
     </Row>,
   ],
   "agent-logo": [
-    "A coding agent's product mark on a tile. An agent whose product is not known gets a bot (a person's agent) or a server (a service).",
+    "A coding agent's product mark on a tile. An agent whose product is not known gets a bot (a user's agent) or a server (a service).",
     <Row>
       <AgentLogo logo="claude" />
       <AgentLogo logo="cursor" />
@@ -1854,7 +1854,7 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
     <Card className="max-w-xl px-5">
       <SettingRow
         title="Require approval for write tools"
-        about="An agent waits for a person before it changes anything."
+        about="An agent waits for a user before it changes anything."
       >
         <Switch defaultChecked aria-label="Require approval for write tools" />
       </SettingRow>
@@ -1871,7 +1871,7 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
       </SettingRow>
       <SettingRow
         title="Single sign-on"
-        about="People sign in with your identity provider."
+        about="Users sign in with your identity provider."
         badge={<PlanBadge plan="Enterprise" />}
       >
         <Button variant="outline" size="sm">

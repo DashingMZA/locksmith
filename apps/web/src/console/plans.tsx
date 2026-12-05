@@ -39,13 +39,13 @@ export const FEATURES = {
   groups: {
     plan: "Team",
     title: "Groups and project roles",
-    about: "Give access to a group once instead of person by person, and choose what each role may do in a project.",
+    about: "Give access to a group once instead of user by user, and choose what each role may do in a project.",
   },
   approvals: {
     plan: "Team",
-    title: "Approvals from other people",
+    title: "Approvals from other users",
     about:
-      "Send an agent's or a teammate's request to another person or a group to approve. Approving your own agent's requests is in every plan.",
+      "Send an agent's or a teammate's request to another user or a group to approve. Approving your own agent's requests is in every plan.",
   },
   rotation: {
     plan: "Team",
@@ -61,7 +61,7 @@ export const FEATURES = {
   sso: {
     plan: "Team",
     title: "Single sign-on",
-    about: "People sign in through your identity provider, with OIDC or SAML.",
+    about: "Users sign in through your identity provider, with OIDC or SAML.",
   },
   dynamic: {
     plan: "Enterprise",
@@ -71,7 +71,7 @@ export const FEATURES = {
   scim: {
     plan: "Enterprise",
     title: "User provisioning",
-    about: "Your identity provider adds and removes people through SCIM.",
+    about: "Your identity provider adds and removes users through SCIM.",
   },
   customRoles: {
     plan: "Enterprise",

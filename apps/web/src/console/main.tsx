@@ -71,7 +71,7 @@ async function open(): Promise<boolean> {
     try {
       rememberOrg((await personal.acceptInvite(invite)).org_id); // open the organization just joined
     } catch {
-      throw new Error("This invite link does not work any more. Ask the person who invited you for a new one.");
+      throw new Error("This invite link does not work any more. Ask whoever invited you for a new one.");
     }
   }
   const mine = await personal.listOrgs();

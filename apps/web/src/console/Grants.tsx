@@ -1,15 +1,17 @@
 // Agent Gateway > Grants: who may use which secret, across the workspace. Agents: one row per agent grant, with
 // search, filters, a kebab per row and bulk changes for the rows ticked; reads and changes the console's one copy of
-// secrets (Console.tsx), so the agent panel and the Secrets pages agree at once. People: keys and environments given
-// to a person (PK-1 to PK-7), which add to their project role and reach every agent they connected.
+// secrets (Console.tsx), so the agent panel and the Secrets pages agree at once. Users: keys and environments given
+// to a user (PK-1 to PK-7), which add to their project role and reach every agent they connected.
 import { AGENT_TYPE } from "./agentName";
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { Bot, KeyRound, Layers, Search, ShieldCheck, User } from "lucide-react";
 import { ActionBar } from "@locksmith-hq/ui/action-bar";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
+import { Avatar, AvatarFallback } from "@locksmith-hq/ui/avatar";
 import { Badge } from "@locksmith-hq/ui/badge";
 import { Button } from "@locksmith-hq/ui/button";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@locksmith-hq/ui/command";
 import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
 import { DataTable, type DataTableRow } from "@locksmith-hq/ui/data-table";
 import {
@@ -22,11 +24,23 @@ import {
 } from "@locksmith-hq/ui/dialog";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
 import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+  FieldTitle,
+} from "@locksmith-hq/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
+import { Item, ItemActions } from "@locksmith-hq/ui/item";
 import { Label } from "@locksmith-hq/ui/label";
+import { RadioGroup, RadioGroupItem } from "@locksmith-hq/ui/radio-group";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@locksmith-hq/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Dropdown, Option } from "../Dropdown";
 import { members, personGrants, projects, type Agent, type Grant, type PersonGrant, type Secret } from "./data";
 import { DAY, HOUR, Head, Icon, NOW, ago, inTime, plural, warn } from "./kit";
@@ -43,7 +57,7 @@ const EXPIRY: [label: string, secs: number | null][] = [
   ["No expiry", null],
 ];
 const DEFAULT_EXPIRY = 3; // 7 days
-/** How long a key given to a person lasts (PK-7): until removed by default. */
+/** How long a key given to a user lasts (PK-7): until removed by default. */
 const PERSON_EXPIRY: [label: string, secs: number | null][] = [
   ["Until removed", null],
   ["1 day", DAY],
@@ -82,7 +96,7 @@ const agentHref = (name: string) => `#/access/agents/${encodeURIComponent(name)}
 function agentFromHash(): string | null {
   try {
     const a = decodeURIComponent(location.hash.split("/")[3] ?? "");
-    // `~people` opens the People tab; it names no agent.
+    // `~users` (or the older `~people`) opens the Users tab; it names no agent.
     return a && !a.startsWith("~") ? a : null;
   } catch {
     return null;
@@ -103,7 +117,7 @@ export function Grants({ db }: { db: GrantsDb }) {
   const [pick, setPick] = useState(DEFAULT_EXPIRY);
   const [giving, setGiving] = useState(false);
   const [tab, setTab] = useState<"agents" | "people">(() =>
-    location.hash.startsWith("#/access/grants/~people") ? "people" : "agents",
+    /^#\/access\/grants\/~(users|people)/.test(location.hash) ? "people" : "agents",
   );
   const [people, setPeopleState] = useState<PersonGrant[]>(() => [...personGrants]);
   /** Keeps the page's rows and the console's copy (other pages, the next visit) the same. */
@@ -230,7 +244,7 @@ export function Grants({ db }: { db: GrantsDb }) {
         <span className="grid justify-items-start gap-0.5">
           <Badge variant="secondary">{r.access}</Badge>
           <span className="small text-muted-foreground">
-            {r.agent?.profile?.type === "person" ? "From the person's access" : "Given"}
+            {r.agent?.profile?.type === "person" ? "From the user's access" : "Given"}
           </span>
         </span>
       ),
@@ -271,7 +285,7 @@ export function Grants({ db }: { db: GrantsDb }) {
     <section>
       <Head
         title="Grants"
-        sub="Who may use which secret: people and their agents, and service agents. A grant never hands anyone the value."
+        sub="Who may use which secret: users and their agents, and service agents. A grant never hands anyone the value."
       >
         <Button type="button" onClick={() => setGiving(true)}>
           <Icon name="plus" />
@@ -284,7 +298,7 @@ export function Grants({ db }: { db: GrantsDb }) {
             Agents <span className="n">{all.length}</span>
           </TabsTrigger>
           <TabsTrigger value="people">
-            People <span className="n">{people.length}</span>
+            Users <span className="n">{people.length}</span>
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -308,7 +322,7 @@ export function Grants({ db }: { db: GrantsDb }) {
               setPicked([]);
             }}
             filters={[
-              { key: "person", label: "Person", options: options((r) => r.person) },
+              { key: "person", label: "User", options: options((r) => r.person) },
               { key: "agent", label: "Agent", options: options((r) => r.g.agent) },
               { key: "type", label: "Agent type", options: [AGENT_TYPE.person, "Service"] },
               { key: "project", label: "Project", options: options((r) => r.s.project) },
@@ -329,7 +343,7 @@ export function Grants({ db }: { db: GrantsDb }) {
               <InputGroupInput
                 type="search"
                 aria-label="Search grants"
-                placeholder="Agent, person, secret or project"
+                placeholder="Agent, user, secret or project"
                 value={q}
                 onChange={(e) => {
                   setQ(e.target.value);
@@ -649,14 +663,14 @@ function PeopleGrants({
       {all.length === 0 ? (
         <EmptyState
           kind="first-use"
-          title="No key is given to a person yet"
+          title="No key is given to a user yet"
           action={
             <Button type="button" onClick={onGive}>
               Give access
             </Button>
           }
         >
-          A project role gives a person its secrets. Give one key, or one environment, to someone outside the project or
+          A project role gives a user its secrets. Give one key, or one environment, to someone outside the project or
           to a restricted secret here. Their agents follow at once.
         </EmptyState>
       ) : (
@@ -667,8 +681,8 @@ function PeopleGrants({
             </InputGroupAddon>
             <InputGroupInput
               type="search"
-              aria-label="Search people's grants"
-              placeholder="Person, secret or project"
+              aria-label="Search users' grants"
+              placeholder="User, secret or project"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -677,7 +691,7 @@ function PeopleGrants({
             <DataTable
               defaultSort={{ key: "given", dir: "desc" }}
               columns={[
-                { key: "who", label: "Person", sortable: true, sortBy: (row) => all.find((g) => g.id === row.id)?.who },
+                { key: "who", label: "User", sortable: true, sortBy: (row) => all.find((g) => g.id === row.id)?.who },
                 { key: "secret", label: "Access to" },
                 { key: "can", label: "Can" },
                 {
@@ -754,10 +768,110 @@ function PeopleGrants({
   );
 }
 
+/** Initials for a user's avatar: "Tomer Levy" is TL, "sam@acme.example" is S. */
+const initials = (name: string) =>
+  name
+    .split(/[\s@.]+/)
+    .filter(Boolean)
+    .slice(0, name.includes("@") ? 1 : 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("");
+
+/** Who Give access can choose: a workspace user, or an agent. */
+interface Recipient {
+  value: string;
+  kind: "user" | "agent";
+  /** The member's email, or the agent's name. */
+  id: string;
+  title: string;
+  sub: string;
+  agent?: Agent;
+}
+
+/** A user or an agent as one row: its picture, name, a line under it and what kind it is. */
+function RecipientRow({ r }: { r: Recipient }) {
+  const p = r.agent?.profile;
+  return (
+    <>
+      {r.kind === "user" ? (
+        <Avatar>
+          <AvatarFallback>{initials(r.title)}</AvatarFallback>
+        </Avatar>
+      ) : (
+        <AgentLogo
+          logo={p?.logo ?? p?.product ?? (r.agent?.icon === "s_claude" ? "claude" : null)}
+          name={r.id}
+          type={p?.type ?? "service"}
+          size={32}
+        />
+      )}
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="truncate font-semibold text-foreground">{r.title}</span>
+        <span className="small truncate font-normal text-muted-foreground">{r.sub}</span>
+      </span>
+      <TypeBadge kind={r.kind} />
+    </>
+  );
+}
+
+/** Whether a row is a user or an agent, so the two never look alike in one list. */
+function TypeBadge({ kind }: { kind: "user" | "agent" }) {
+  return kind === "user" ? (
+    <Badge variant="secondary">
+      <User />
+      User
+    </Badge>
+  ) : (
+    <Badge data-by="agent">
+      <Bot />
+      Agent
+    </Badge>
+  );
+}
+
+/** A choice already made, shown as a card with a way to change it. */
+function Chosen({ children, onChange, label }: { children: React.ReactNode; onChange: () => void; label: string }) {
+  return (
+    <Item variant="outline" className="flex-nowrap gap-3 px-3 py-2.5">
+      {children}
+      <ItemActions>
+        <Button type="button" variant="ghost" size="sm" onClick={onChange} aria-label={label}>
+          Change
+        </Button>
+      </ItemActions>
+    </Item>
+  );
+}
+
+/** The secret or environment a grant would cover, as one row: icon, name and where it lives. */
+function TargetRow({ value, db }: { value: string; db: GrantsDb }) {
+  const key = value.startsWith("key:") ? db.secrets.find((s) => s.id === value.slice(4)) : undefined;
+  const env = value.startsWith("env:") ? value.slice(4) : null;
+  const project = key?.project ?? env?.split("/")[0] ?? "";
+  const envName = key?.env ?? env?.split("/").slice(1).join("/") ?? "";
+  const prod = projects.find((x) => x.id === project)?.prod.includes(envName);
+  return (
+    <>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        {key ? <KeyRound className="size-4" /> : <Layers className="size-4" />}
+      </span>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className={`truncate font-semibold text-foreground ${key ? "mono" : ""}`}>
+          {key ? key.name : "All secrets"}
+        </span>
+        <span className="small truncate font-normal text-muted-foreground">
+          {project} / {envName}
+        </span>
+      </span>
+      {prod && <Badge className="tag-prod">Production</Badge>}
+    </>
+  );
+}
+
 /**
- * Give access, to a person or to an agent, from one picker (PK-1). A person gets one key or a whole environment, to
- * use or to use and change, and every agent they connected follows; an agent (chiefly a service agent, whose grants
- * are all it can use) gets one key.
+ * Give access, to a user or to an agent, from one picker (PK-1). Type to find a user or an agent; each result says
+ * which it is. A user gets one key or a whole environment, to use or to use and change, and every agent they
+ * connected follows; an agent (chiefly a service agent, whose grants are all it can use) gets one key.
  */
 function GiveAccess({
   open,
@@ -772,40 +886,53 @@ function GiveAccess({
   start: "person" | "agent";
   onGivenPerson: (g: PersonGrant) => void;
 }) {
-  const people = members.filter((m) => !m.invited && m.email);
   const services = db.agents.filter((a) => a.profile?.type !== "person");
-  const agentChoices = services.length ? services : db.agents;
-  const first =
-    start === "person" && people[0]
-      ? `person:${people[0].email}`
-      : agentChoices[0]
-        ? `agent:${agentChoices[0].name}`
-        : people[0]
-          ? `person:${people[0].email}`
-          : "";
-  const [to, setTo] = useState("");
+  const recipients: Recipient[] = [
+    ...members
+      .filter((m) => !m.invited && m.email)
+      .map((m): Recipient => ({
+        value: `person:${m.email}`,
+        kind: "user",
+        id: m.email,
+        title: m.name || m.email,
+        sub: m.name ? `${m.email} · ${m.role}` : m.role,
+      })),
+    ...(services.length ? services : db.agents).map((a): Recipient => ({
+      value: `agent:${a.name}`,
+      kind: "agent",
+      id: a.name,
+      title: agentLabel(a.name).name,
+      sub:
+        a.profile?.type === "person"
+          ? `${AGENT_TYPE.person}${a.profile.person?.email ? ` · ${a.profile.person.email}` : ""}`
+          : `Service agent${a.description ? ` · ${a.description}` : ""}`,
+      agent: a,
+    })),
+  ];
+  // The People tab opens on users; the Agents tab on everyone.
+  const [picked, setShow] = useState<"all" | "user" | "agent" | null>(null);
+  const show = picked ?? (start === "person" ? "user" : "all");
+  const [who, setWho] = useState("");
   const [target, setTarget] = useState("");
   const [canWrite, setCanWrite] = useState(false);
   const [expiry, setExpiry] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const who = to || first;
-  const [kind, name] = [who.slice(0, who.indexOf(":")), who.slice(who.indexOf(":") + 1)];
-  const toPerson = kind === "person";
+  const chosen = recipients.find((r) => r.value === who);
+  const toPerson = chosen?.kind === "user";
+  const name = chosen?.id ?? "";
   const sortKey = (x: Secret) => `${x.project}/${x.env}/${x.name}`;
-  // An agent is offered the secrets it does not hold yet; a person, every secret and every environment.
-  const keys = db.secrets
-    .filter((s) => toPerson || !s.grants.some((g) => g.agent === name))
-    .sort((x, y) => sortKey(x).localeCompare(sortKey(y)));
+  // An agent is offered the secrets it does not hold yet; a user, every secret and every environment.
+  const keys = !chosen
+    ? []
+    : db.secrets
+        .filter((s) => toPerson || !s.grants.some((g) => g.agent === name))
+        .sort((x, y) => sortKey(x).localeCompare(sortKey(y)));
   const envs = toPerson ? [...new Set(db.secrets.map((s) => `${s.project}/${s.env}`))].sort() : [];
-  const targets: [value: string, label: string][] = [
-    ...envs.map((e): [string, string] => [`env:${e}`, `All secrets in ${e.replace("/", " / ")}`]),
-    ...keys.map((s): [string, string] => [`key:${s.id}`, `${s.project} / ${s.env} / ${s.name}`]),
-  ];
   const chosenTarget =
-    targets.find(([v]) => v === target)?.[0] ??
-    (toPerson ? targets.find(([v]) => v.startsWith("key:"))?.[0] : targets[0]?.[0]) ??
-    "";
+    target && (target.startsWith("env:") ? envs.includes(target.slice(4)) : keys.some((s) => `key:${s.id}` === target))
+      ? target
+      : "";
   const chosenKey = chosenTarget.startsWith("key:")
     ? db.secrets.find((s) => s.id === chosenTarget.slice(4))
     : undefined;
@@ -821,7 +948,8 @@ function GiveAccess({
     if (busy) return;
     setError(null);
     setTarget("");
-    setTo("");
+    setWho("");
+    setShow(null);
     setExpiry(null);
     setCanWrite(false);
     onClose();
@@ -878,92 +1006,204 @@ function GiveAccess({
         setError(err.message);
       });
   };
+  const listed = recipients.filter((r) => show === "all" || r.kind === show);
+  const users = listed.filter((r) => r.kind === "user");
+  const agents = listed.filter((r) => r.kind === "agent");
+  const targetLabel = (v: string) => {
+    const s = v.startsWith("key:") ? db.secrets.find((x) => x.id === v.slice(4)) : undefined;
+    return s ? `${s.name} ${s.project} ${s.env}` : `all secrets ${v.slice(4).replace("/", " ")}`;
+  };
   return (
     <Sheet open={open} onOpenChange={(o) => !o && close()}>
-      <SheetContent>
-        <form className="flex h-full flex-col" onSubmit={give}>
+      <SheetContent className="data-[side=right]:sm:max-w-md">
+        <form className="flex h-full min-h-0 flex-col" onSubmit={give}>
           <SheetHeader>
             <SheetTitle>Give access</SheetTitle>
             <SheetDescription>
-              Nobody is handed the value: a person sees the key and their agents use it through the gateway. A person
-              already has what their project role gives; give them more here.
+              Give a user or an agent a key. Nobody is handed the value: users see the key, and agents use it through
+              the gateway.
             </SheetDescription>
           </SheetHeader>
-          <div className="grid gap-4 px-4">
-            <Label className="grid gap-1.5">
-              To
-              <Dropdown
-                value={who}
-                onChange={(v) => {
-                  setTo(v);
-                  setTarget("");
-                  setExpiry(null);
-                }}
-                aria-label="To"
-                className="w-full"
-              >
-                {people.map((m) => (
-                  <Option key={`person:${m.email}`} value={`person:${m.email}`}>
-                    {`${m.name || m.email} (person)`}
-                  </Option>
-                ))}
-                {agentChoices.map((a) => (
-                  <Option key={`agent:${a.name}`} value={`agent:${a.name}`}>
-                    {`${agentLabel(a.name).name} (agent)`}
-                  </Option>
-                ))}
-              </Dropdown>
-            </Label>
-            <Label className="grid gap-1.5">
-              {toPerson ? "Key or environment" : "Secret"}
-              <Dropdown
-                value={chosenTarget || "none"}
-                onChange={setTarget}
-                aria-label={toPerson ? "Key or environment" : "Secret"}
-                className="w-full"
-                disabled={targets.length === 0}
-              >
-                {targets.length === 0 ? (
-                  <Option value="none">No secret left to give</Option>
-                ) : (
-                  targets.map(([v, l]) => (
-                    <Option key={v} value={v}>
-                      {l}
-                    </Option>
-                  ))
+          <div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto px-4 pb-2">
+            <Field>
+              <div className="flex items-center justify-between gap-3">
+                <FieldLabel id="give-who">Who</FieldLabel>
+                {!chosen && (
+                  <ToggleGroup
+                    type="single"
+                    value={show}
+                    onValueChange={(v) => v && setShow(v as typeof show)}
+                    aria-label="Show"
+                    size="sm"
+                  >
+                    <ToggleGroupItem value="all">All</ToggleGroupItem>
+                    <ToggleGroupItem value="user">Users</ToggleGroupItem>
+                    <ToggleGroupItem value="agent">Agents</ToggleGroupItem>
+                  </ToggleGroup>
                 )}
-              </Dropdown>
-            </Label>
-            {toPerson && (
-              <Label className="grid gap-1.5">
-                Can
-                <Dropdown
-                  value={canWrite ? "write" : "use"}
-                  onChange={(v) => setCanWrite(v === "write")}
-                  aria-label="Can"
-                  className="w-full"
+              </div>
+              {chosen ? (
+                <Chosen
+                  label={`Change who: ${chosen.title}`}
+                  onChange={() => {
+                    setWho("");
+                    setTarget("");
+                    setExpiry(null);
+                    setCanWrite(false);
+                  }}
                 >
-                  <Option value="use">Use (see it; their agents use it)</Option>
-                  <Option value="write">Use and change (also new versions)</Option>
-                </Dropdown>
-              </Label>
+                  <RecipientRow r={chosen} />
+                </Chosen>
+              ) : (
+                <Command label="Search users and agents" className="h-auto shadow-none">
+                  <CommandInput autoFocus placeholder="Search users and agents" />
+                  <CommandList className="max-h-96">
+                    <CommandEmpty>No user or agent matches.</CommandEmpty>
+                    {users.length > 0 && (
+                      <CommandGroup heading="Users">
+                        {users.map((r) => (
+                          <CommandItem
+                            key={r.value}
+                            value={r.value}
+                            keywords={[r.title, r.sub, "user"]}
+                            onSelect={() => setWho(r.value)}
+                            className="gap-3"
+                          >
+                            <RecipientRow r={r} />
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
+                    {agents.length > 0 && (
+                      <CommandGroup heading="Agents">
+                        {agents.map((r) => (
+                          <CommandItem
+                            key={r.value}
+                            value={r.value}
+                            keywords={[r.title, r.sub, "agent"]}
+                            onSelect={() => setWho(r.value)}
+                            className="gap-3"
+                          >
+                            <RecipientRow r={r} />
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
+                  </CommandList>
+                </Command>
+              )}
+            </Field>
+
+            {chosen && (
+              <Field>
+                <FieldLabel id="give-what">{toPerson ? "Key or environment" : "Secret"}</FieldLabel>
+                {chosenTarget ? (
+                  <Chosen label="Change what" onChange={() => setTarget("")}>
+                    <TargetRow value={chosenTarget} db={db} />
+                  </Chosen>
+                ) : keys.length === 0 ? (
+                  <p className="small text-muted-foreground">
+                    {agentLabel(name).name} already holds every secret in this workspace.
+                  </p>
+                ) : (
+                  <Command
+                    label={toPerson ? "Search keys and environments" : "Search secrets"}
+                    className="h-auto shadow-none"
+                  >
+                    <CommandInput
+                      autoFocus
+                      placeholder={toPerson ? "Search secrets, projects and environments" : "Search secrets"}
+                    />
+                    <CommandList className="max-h-96">
+                      <CommandEmpty>No secret matches.</CommandEmpty>
+                      {envs.length > 0 && (
+                        <CommandGroup heading="Whole environments">
+                          {envs.map((e) => (
+                            <CommandItem
+                              key={e}
+                              value={`env:${e}`}
+                              keywords={[targetLabel(`env:${e}`)]}
+                              onSelect={() => setTarget(`env:${e}`)}
+                              className="gap-3"
+                            >
+                              <TargetRow value={`env:${e}`} db={db} />
+                            </CommandItem>
+                          ))}
+                        </CommandGroup>
+                      )}
+                      <CommandGroup heading={toPerson ? "One key" : "Secrets"}>
+                        {keys.map((s) => (
+                          <CommandItem
+                            key={s.id}
+                            value={`key:${s.id}`}
+                            keywords={[targetLabel(`key:${s.id}`)]}
+                            onSelect={() => setTarget(`key:${s.id}`)}
+                            className="gap-3"
+                          >
+                            <TargetRow value={`key:${s.id}`} db={db} />
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    </CommandList>
+                  </Command>
+                )}
+              </Field>
             )}
-            <Label className="grid gap-1.5">
-              Lasts for
-              <Dropdown
-                value={pickExpiry}
-                onChange={(v) => setExpiry(Number(v))}
-                aria-label="Lasts for"
-                className="w-full"
-              >
-                {expiries.map(([l], i) => (
-                  <Option key={l} value={i}>
-                    {l}
-                  </Option>
-                ))}
-              </Dropdown>
-            </Label>
-            {preview && <p className="small text-muted-foreground">{preview}</p>}
+
+            {where && toPerson && (
+              <FieldSet>
+                <FieldLegend variant="label">Can</FieldLegend>
+                <RadioGroup
+                  value={canWrite ? "write" : "use"}
+                  onValueChange={(v) => setCanWrite(v === "write")}
+                  aria-label="Can"
+                  className="grid-cols-2"
+                >
+                  {(
+                    [
+                      ["use", "Use", "See the key; their agents use it."],
+                      ["write", "Use and change", "Also save new versions."],
+                    ] as const
+                  ).map(([v, t, d]) => (
+                    <FieldLabel key={v} htmlFor={`give-can-${v}`}>
+                      <Field orientation="horizontal">
+                        <FieldContent>
+                          <FieldTitle>{t}</FieldTitle>
+                          <FieldDescription>{d}</FieldDescription>
+                        </FieldContent>
+                        <RadioGroupItem value={v} id={`give-can-${v}`} />
+                      </Field>
+                    </FieldLabel>
+                  ))}
+                </RadioGroup>
+              </FieldSet>
+            )}
+
+            {where && (
+              <Field>
+                <FieldLabel id="give-lasts">Lasts for</FieldLabel>
+                <ToggleGroup
+                  type="single"
+                  value={String(pickExpiry)}
+                  onValueChange={(v) => v && setExpiry(Number(v))}
+                  aria-labelledby="give-lasts"
+                  className="w-full flex-wrap"
+                >
+                  {expiries.map(([l], i) => (
+                    <ToggleGroupItem key={l} value={String(i)} className="min-w-fit flex-1 px-2">
+                      {l}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </Field>
+            )}
+
+            {preview && (
+              <Alert>
+                <ShieldCheck />
+                <AlertDescription>{preview}</AlertDescription>
+              </Alert>
+            )}
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>

@@ -964,7 +964,7 @@ export function Console() {
                 <Sharing say={say} />
               ) : page === "sm" && route[1] === "activity" ? (
                 <section>
-                  <Head title="Activity" sub="What agents and people did across the projects you can open." />
+                  <Head title="Activity" sub="What agents and users did across the projects you can open." />
                   <ActivityLog scope={visible.map((p) => p.id)} />
                 </section>
               ) : page === "sm" ? (
@@ -1337,7 +1337,7 @@ function Sharing({ say }: { say: (note: string) => void }) {
     <section>
       <Head
         title="Secret sharing"
-        sub="Hand one secret to a person outside this workspace through a link that expires and counts its views. Agents never get these links."
+        sub="Hand one secret to someone outside this workspace through a link that expires and counts its views. Agents never get these links."
       >
         <Button type="button" onClick={() => setAdding(true)} disabled={adding}>
           <Icon name="plus" />
@@ -1675,7 +1675,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                           variant="outline"
                           size="sm"
                           type="button"
-                          title="See the console as this person sees it"
+                          title="See the console as this user sees it"
                           onClick={() => {
                             acl.preview(u.i);
                             location.hash = "#/secrets";
@@ -1727,7 +1727,7 @@ function ProjectMembers({ acl, id }: { acl: Acl; id: string }) {
   if (!locked && Page) return <Page acl={acl} id={id} />;
   return (
     <section>
-      <Head title="Members" sub={`People who can open ${id}, and their role in it.`} />
+      <Head title="Members" sub={`Users who can open ${id}, and their role in it.`} />
       <Locked feature="groups" />
     </section>
   );
@@ -1781,7 +1781,7 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
     >
       <Head
         title="Create a workspace"
-        sub="A workspace holds your projects, agents and people. You can add people later, so start with whichever fits today."
+        sub="A workspace holds your projects, agents and users. You can add users later, so start with whichever fits today."
       />
       <ToggleGroup type="single" value={String(who)} aria-label="Who is this workspace for">
         {WHO.map((w, i) => (
@@ -2330,7 +2330,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   if (tab === "activity")
     return (
       <section>
-        <Head title="Activity" sub={`What agents and people did in ${id}.`} />
+        <Head title="Activity" sub={`What agents and users did in ${id}.`} />
         <ActivityLog scope={[id]} />
       </section>
     );
@@ -2366,7 +2366,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
         toast.success(s.restricted ? `${s.name} is open to the project again` : `Restricted ${s.name}`, {
           description: s.restricted
             ? "The project's developers and their agents use it again."
-            : "Only workspace owners and admins, project admins and people given it on the Grants page reach it.",
+            : "Only workspace owners and admins, project admins and users given it on the Grants page reach it.",
         });
       },
       warn,
@@ -2592,7 +2592,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                           ...(canRestrict
                             ? [
                                 { label: s.restricted ? "Open to the project" : "Restrict", run: () => restrict(s) },
-                                { label: "Give access", run: () => (location.hash = "#/access/grants/~people") },
+                                { label: "Give access", run: () => (location.hash = "#/access/grants/~users") },
                               ]
                             : []),
                           ...(canEdit ? [{ label: "Delete", run: () => setDeleting(s), danger: true }] : []),
@@ -3200,7 +3200,7 @@ function Agents({ db }: { db: Db }) {
     <section>
       <Head
         title="Agents"
-        sub="An agent is a person's coding tool connected from its MCP client, or a service you enroll. It uses secrets through the gateway and never receives a value."
+        sub="An agent is a user's coding tool connected from its MCP client, or a service you enroll. It uses secrets through the gateway and never receives a value."
       >
         <Button type="button" onClick={() => setAdding(true)} disabled={adding}>
           <Icon name="plus" />
@@ -3260,7 +3260,7 @@ function Agents({ db }: { db: Db }) {
         className="mb-4"
         onChange={setFilters}
         filters={[
-          { key: "person", label: "Person", options: options(personOf) },
+          { key: "person", label: "User", options: options(personOf) },
           { key: "type", label: "Agent", options: [AGENT_TYPE.person, "Service"] },
           { key: "client", label: "Client", options: options((a) => a.profile?.product || "Unknown") },
           { key: "status", label: "Status", options: ["Live", "Blocked", "Idle"] },
@@ -3272,7 +3272,7 @@ function Agents({ db }: { db: Db }) {
           </InputGroupAddon>
           <InputGroupInput
             aria-label="Search agents"
-            placeholder="Agent, person or client"
+            placeholder="Agent, user or client"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
