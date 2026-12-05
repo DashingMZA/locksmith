@@ -14,6 +14,7 @@ use crate::auth::abuse::{
 use crate::auth::human::HumanAuthConfig;
 use crate::auth::issuers::IssuerAccess;
 use crate::issuer_admin::IssuerAdminConfig;
+use crate::seal_keys::CoreConfig;
 
 pub const ENV_DATABASE_URL: &str = "DATABASE_URL";
 pub const ENV_DATABASE_OWNER_URL: &str = "DATABASE_OWNER_URL";
@@ -73,6 +74,10 @@ pub const ENV_WEB_ORIGINS: &str = "LOCKSMITH_WEB_ORIGINS";
 /// M1 4.2: the server base URL of the issuer's admin API, e.g. `http://localhost:8180` for
 /// Keycloak. It is used to revoke a person's consent for an MCP client after the database
 /// revoke. This and the three variables below go together; unset skips the step.
+/// The core's base URL (seal keys, t7). Unset: an environment without a seal key cannot get one.
+pub const ENV_CORE_URL: &str = "LOCKSMITH_CORE_URL";
+/// The service token this API presents to the core. Required with [`ENV_CORE_URL`].
+pub const ENV_CORE_SERVICE_TOKEN: &str = "LOCKSMITH_CORE_SERVICE_TOKEN";
 pub const ENV_ISSUER_ADMIN_URL: &str = "LOCKSMITH_ISSUER_ADMIN_URL";
 /// The realm whose users and clients the admin client manages.
 pub const ENV_ISSUER_ADMIN_REALM: &str = "LOCKSMITH_ISSUER_ADMIN_REALM";
@@ -163,6 +168,9 @@ pub struct Config {
     /// The issuer admin client for the consent revoke (M1 4.2). `None` when
     /// `LOCKSMITH_ISSUER_ADMIN_URL` is unset: the issuer step is then skipped.
     pub issuer_admin: Option<IssuerAdminConfig>,
+    /// The core, which makes environment seal keys (t7). `None` when `LOCKSMITH_CORE_URL` is
+    /// unset: an environment without a seal key then answers `503`.
+    pub core: Option<CoreConfig>,
     /// The web console's origins allowed by CORS (`LOCKSMITH_WEB_ORIGINS`). Public values only.
     pub web_origins: Vec<String>,
 }
@@ -332,6 +340,7 @@ impl Config {
         };
 
         let issuer_admin = issuer_admin_from(&get, human_auth.is_some())?;
+        let core = core_from(&get)?;
 
         let workload_issuers = IssuerAccess {
             allow_private_hosts: match get(ENV_WORKLOAD_ALLOW_PRIVATE_ISSUERS).as_deref() {
@@ -395,6 +404,7 @@ impl Config {
             workload_limits,
             mcp_resource_url,
             issuer_admin,
+            core,
             web_origins,
         })
     }
@@ -421,6 +431,28 @@ fn human_auth_from(
         issuer,
         audience,
         jwks_url,
+    }))
+}
+
+/// `LOCKSMITH_CORE_URL` with `LOCKSMITH_CORE_SERVICE_TOKEN`, or neither (an unset or empty URL
+/// means none).
+fn core_from(get: &impl Fn(&str) -> Option<String>) -> Result<Option<CoreConfig>, ConfigError> {
+    let value = |var: &'static str| {
+        get(var)
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    let Some(url) = value(ENV_CORE_URL) else {
+        return Ok(None);
+    };
+    if !is_http_url(&url) {
+        return Err(ConfigError::Invalid(ENV_CORE_URL));
+    }
+    Ok(Some(CoreConfig {
+        url,
+        service_token: SecretString::from(
+            value(ENV_CORE_SERVICE_TOKEN).ok_or(ConfigError::Missing(ENV_CORE_SERVICE_TOKEN))?,
+        ),
     }))
 }
 
@@ -638,6 +670,31 @@ mod tests {
             c.mcp_resource_url.as_deref(),
             Some("https://hub.example/mcp")
         );
+    }
+
+    #[test]
+    fn core_needs_its_url_and_token_together() {
+        assert!(
+            Config::from_lookup(lookup(&DB))
+                .ok()
+                .unwrap()
+                .core
+                .is_none()
+        );
+        let url = (ENV_CORE_URL, "http://127.0.0.1:8090");
+        let err = Config::from_lookup(lookup(&with(&[url]))).err().unwrap();
+        assert_eq!(err, ConfigError::Missing(ENV_CORE_SERVICE_TOKEN));
+        let c = Config::from_lookup(lookup(&with(&[
+            url,
+            (ENV_CORE_SERVICE_TOKEN, "core-token"),
+        ])))
+        .ok()
+        .unwrap();
+        assert_eq!(c.core.unwrap().url, "http://127.0.0.1:8090");
+        let err = Config::from_lookup(lookup(&with(&[(ENV_CORE_URL, "not a url")])))
+            .err()
+            .unwrap();
+        assert_eq!(err, ConfigError::Invalid(ENV_CORE_URL));
     }
 
     #[test]

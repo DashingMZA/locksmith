@@ -37,5 +37,3 @@ export const NewSealedVersion = z.strictObject({
   service: z.string().max(32).optional(),
 });
 export type NewSealedVersion = z.infer<typeof NewSealedVersion>;
-
-export const SealKeyParams = z.object({ project_id: z.string(), environment_id: z.string() });

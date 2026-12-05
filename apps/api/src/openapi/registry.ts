@@ -5,7 +5,6 @@ import {
   WorkloadIdentityParams,
   WorkloadIdentitySchema,
 } from "../workload-identities/workload-identities.schemas.js";
-import { NewSealedVersion, SealKey, SealKeyParams } from "../secrets/sealed.schemas.js";
 import { NewSecret, Secret, SecretParams, SecretVersion, SecretVersionListSchema } from "../secrets/secrets.schemas.js";
 import {
   NewNotificationChannels,
@@ -37,23 +36,6 @@ export const routes: RouteDef[] = [];
 
 const E = (...c: number[]) => Object.fromEntries(c.map((s) => [s, null]));
 const envPath = "/v1/projects/{project_id}/environments";
-// t7 browser-sealed writes: Nest-only (the Rust control plane has no core client to provision seal keys).
-routes.push(
-  defineRoute({
-    method: "GET",
-    path: `${envPath}/{environment_id}/seal-key`,
-    params: SealKeyParams,
-    responses: { 200: SealKey, ...E(401, 403, 404, 503) },
-  }),
-  defineRoute({
-    method: "POST",
-    path: `${envPath}/{environment_id}/secrets/{secret_id}/sealed-versions`,
-    params: SecretParams,
-    body: NewSealedVersion,
-    responses: { 201: SecretVersion, ...E(400, 401, 403, 404, 409, 503) },
-  }),
-);
-
 // c1-connect-agent: the agent sign-in for MCP clients (OAuth 2.1 authorization server). Nest-only (NC-1).
 routes.push(
   ...[

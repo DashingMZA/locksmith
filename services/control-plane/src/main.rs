@@ -241,6 +241,22 @@ async fn main() -> ExitCode {
             config::ENV_ISSUER_ADMIN_URL
         ),
     }
+    match &config.core {
+        Some(core) => match ls_control_plane::seal_keys::CoreSealKeys::new(core) {
+            Ok(keys) => {
+                tracing::info!("seal keys are made by the core");
+                state = state.with_seal_keys(std::sync::Arc::new(keys));
+            }
+            Err(e) => {
+                tracing::error!(reason = e.reason(), "invalid core configuration");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => tracing::info!(
+            "{} is not set: an environment without a seal key cannot get one",
+            config::ENV_CORE_URL
+        ),
+    }
     let router = app::build(state);
 
     let listener = match tokio::net::TcpListener::bind(config.bind).await {

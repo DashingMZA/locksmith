@@ -31,6 +31,7 @@ use crate::mcp_endpoint::{self, McpEndpoint};
 use crate::problem::ApiError;
 use crate::project_access::{Access, OpenAccess, ProjectAccessSource};
 use crate::readiness::Readiness;
+use crate::seal_keys::SealKeySource;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest request body. 100 KB, as the NestJS API had: a workspace icon is up to 64 KB of
@@ -103,6 +104,7 @@ pub struct AppState {
     issuer_admin: Option<Arc<IssuerAdmin>>,
     web_origins: Vec<HeaderValue>,
     project_access: Arc<dyn ProjectAccessSource>,
+    seal_keys: Option<Arc<dyn SealKeySource>>,
 }
 
 impl AppState {
@@ -122,6 +124,7 @@ impl AppState {
             issuer_admin: None,
             web_origins: Vec::new(),
             project_access: Arc::new(OpenAccess),
+            seal_keys: None,
         }
     }
 
@@ -239,6 +242,18 @@ impl AppState {
     /// The project access seam, bound to this request's caller.
     pub fn access(&self, org: OrgBinding) -> Access {
         Access::new(Arc::clone(&self.project_access), org)
+    }
+
+    /// Where environment seal keys are made (the core). Without one, `seal-key` answers `503`
+    /// for an environment that has no key yet.
+    pub fn with_seal_keys(mut self, source: Arc<dyn SealKeySource>) -> Self {
+        self.seal_keys = Some(source);
+        self
+    }
+
+    /// The seal key source, if configured.
+    pub fn seal_keys(&self) -> Option<&Arc<dyn SealKeySource>> {
+        self.seal_keys.as_ref()
     }
 
     /// The database, reachable only through tenant transactions ([`Database::with_org`]).

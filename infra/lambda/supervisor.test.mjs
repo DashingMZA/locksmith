@@ -113,6 +113,8 @@ test("each server gets only what it reads", () => {
   const withMaster = childEnvs({ ...p, "db-master-password": "master-fixture" }, { DB_HOST: "db" });
   assert.ok(!JSON.stringify(withMaster).includes("master-fixture"));
   assert.equal(e.nest.LOCKSMITH_CORE_URL, "http://127.0.0.1:8090");
+  assert.equal(e.rust.LOCKSMITH_CORE_URL, "http://127.0.0.1:8090");
+  assert.equal(e.rust.LOCKSMITH_CORE_SERVICE_TOKEN, e.nest.LOCKSMITH_CORE_SERVICE_TOKEN);
   // No mail queue: the API holds no AWS credentials.
   assert.equal(e.nest.AWS_ACCESS_KEY_ID, undefined);
   assert.equal(e.nest.LOCKSMITH_MAIL_QUEUE_URL, undefined);

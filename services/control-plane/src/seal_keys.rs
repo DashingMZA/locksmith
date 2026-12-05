@@ -1,0 +1,227 @@
+//! Where environment seal keys come from (t7 design decisions 2 and 5).
+//!
+//! The core makes each environment's X25519 key pair, wraps the private half with the KMS and
+//! signs the public half (`POST /v1/seal-keys/provision` in `services/core`). This API stores
+//! the answer and hands the public half to clients; it never holds a seal private key and
+//! cannot sign a key of its own, so a key it made up would fail every client's signature check.
+//!
+//! [`SealKeySource`] is that dependency. [`CoreSealKeys`] asks the core over HTTP with the
+//! service token. Nothing here logs or returns a token or a response body: a failure is a
+//! static label.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
+use reqwest::{StatusCode, Url};
+use secrecy::{ExposeSecret, SecretString};
+use serde::Deserialize;
+use uuid::Uuid;
+
+/// The core's settings (`LOCKSMITH_CORE_URL`, `LOCKSMITH_CORE_SERVICE_TOKEN`). No
+/// `Debug`/`Clone`: it holds the service token.
+pub struct CoreConfig {
+    /// The core's base URL, e.g. `http://127.0.0.1:8090`.
+    pub url: String,
+    pub service_token: SecretString,
+}
+
+/// A seal key the core made. Public data and the KMS-wrapped private half only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProvisionedSealKey {
+    pub key_id: Uuid,
+    /// X25519 public key.
+    pub public_key: [u8; 32],
+    /// The private half as the KMS wrapped it (an A0-7 `dek-wrap` blob), never the key.
+    pub wrapped_private_key: Vec<u8>,
+    pub wrap_key_id: String,
+    /// Ed25519 over `(org, environment, key id, public key)`.
+    pub signature: [u8; 64],
+    pub signing_key_id: String,
+}
+
+/// Why no key was made. A static label per case, never response text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SealKeyError {
+    /// The client could not be built or the URL could not be formed.
+    Setup,
+    /// The core did not answer, or answered with a status other than 200.
+    Unavailable,
+    /// The core answered 200 with something that is not a seal key.
+    Malformed,
+}
+
+impl SealKeyError {
+    /// The static log reason.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Setup => "seal_key_setup",
+            Self::Unavailable => "seal_key_unavailable",
+            Self::Malformed => "seal_key_malformed",
+        }
+    }
+}
+
+pub type SealKeyFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<ProvisionedSealKey, SealKeyError>> + Send + 'a>>;
+
+/// Makes a fresh seal key for one environment.
+pub trait SealKeySource: Send + Sync {
+    fn provision(&self, org_id: Uuid, environment_id: Uuid) -> SealKeyFuture<'_>;
+}
+
+/// The core's answer, as sent.
+#[derive(Deserialize)]
+struct Wire {
+    key_id: Uuid,
+    public_key: String,
+    wrapped_private_key: String,
+    wrap_key_id: String,
+    signature: String,
+    signing_key_id: String,
+}
+
+/// Strict standard base64 of exactly `N` bytes.
+fn fixed<const N: usize>(s: &str) -> Option<[u8; N]> {
+    B64.decode(s.as_bytes()).ok()?.try_into().ok()
+}
+
+impl Wire {
+    /// The checks the table's constraints would otherwise fail on, made before any write.
+    fn checked(self) -> Option<ProvisionedSealKey> {
+        let wrapped = B64.decode(self.wrapped_private_key.as_bytes()).ok()?;
+        if !(21..=1044).contains(&wrapped.len())
+            || self.wrap_key_id.trim().is_empty()
+            || self.signing_key_id.trim().is_empty()
+        {
+            return None;
+        }
+        Some(ProvisionedSealKey {
+            key_id: self.key_id,
+            public_key: fixed(&self.public_key)?,
+            wrapped_private_key: wrapped,
+            wrap_key_id: self.wrap_key_id,
+            signature: fixed(&self.signature)?,
+            signing_key_id: self.signing_key_id,
+        })
+    }
+}
+
+/// Parse a `200` body of the core's provision route.
+fn parse(body: &[u8]) -> Result<ProvisionedSealKey, SealKeyError> {
+    serde_json::from_slice::<Wire>(body)
+        .ok()
+        .and_then(Wire::checked)
+        .ok_or(SealKeyError::Malformed)
+}
+
+/// Asks the core over HTTP.
+pub struct CoreSealKeys {
+    client: reqwest::Client,
+    url: Url,
+    token: SecretString,
+}
+
+impl CoreSealKeys {
+    pub fn new(config: &CoreConfig) -> Result<Self, SealKeyError> {
+        let client = ls_http::builder()
+            .map_err(|_| SealKeyError::Setup)?
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(8))
+            .build()
+            .map_err(|_| SealKeyError::Setup)?;
+        let mut url = Url::parse(&config.url).map_err(|_| SealKeyError::Setup)?;
+        url.path_segments_mut()
+            .map_err(|_| SealKeyError::Setup)?
+            .pop_if_empty()
+            .extend(["v1", "seal-keys", "provision"]);
+        Ok(Self {
+            client,
+            url,
+            token: SecretString::from(config.service_token.expose_secret().to_owned()),
+        })
+    }
+}
+
+impl SealKeySource for CoreSealKeys {
+    fn provision(&self, org_id: Uuid, environment_id: Uuid) -> SealKeyFuture<'_> {
+        Box::pin(async move {
+            let body = serde_json::json!({ "org_id": org_id, "environment_id": environment_id });
+            let resp = self
+                .client
+                .post(self.url.clone())
+                .bearer_auth(self.token.expose_secret())
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body.to_string())
+                .send()
+                .await
+                .map_err(|_| SealKeyError::Unavailable)?;
+            if resp.status() != StatusCode::OK {
+                return Err(SealKeyError::Unavailable);
+            }
+            let bytes = resp.bytes().await.map_err(|_| SealKeyError::Unavailable)?;
+            if bytes.len() > 16 * 1024 {
+                return Err(SealKeyError::Malformed);
+            }
+            parse(&bytes)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wire(public: usize, wrapped: usize, signature: usize) -> Vec<u8> {
+        serde_json::json!({
+            "key_id": "0198c0de-0000-7000-8000-000000000001",
+            "public_key": B64.encode(vec![1u8; public]),
+            "wrapped_private_key": B64.encode(vec![2u8; wrapped]),
+            "wrap_key_id": "gateway:v1",
+            "signature": B64.encode(vec![3u8; signature]),
+            "signing_key_id": "seal-sign:0011223344556677",
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    #[test]
+    fn parses_a_core_answer() {
+        let key = parse(&wire(32, 80, 64)).unwrap();
+        assert_eq!(key.public_key, [1u8; 32]);
+        assert_eq!(key.wrapped_private_key.len(), 80);
+        assert_eq!(key.signature, [3u8; 64]);
+        assert_eq!(key.wrap_key_id, "gateway:v1");
+    }
+
+    #[test]
+    fn refuses_wrong_sizes_and_other_bodies() {
+        for body in [
+            wire(31, 80, 64),
+            wire(32, 80, 63),
+            wire(32, 20, 64),
+            wire(32, 1045, 64),
+            b"{}".to_vec(),
+            b"not json".to_vec(),
+        ] {
+            assert_eq!(parse(&body), Err(SealKeyError::Malformed));
+        }
+    }
+
+    #[test]
+    fn builds_the_provision_url() {
+        for base in ["http://127.0.0.1:8090", "http://127.0.0.1:8090/"] {
+            let keys = CoreSealKeys::new(&CoreConfig {
+                url: base.to_owned(),
+                service_token: SecretString::from("t".to_owned()),
+            })
+            .unwrap();
+            assert_eq!(
+                keys.url.as_str(),
+                "http://127.0.0.1:8090/v1/seal-keys/provision"
+            );
+        }
+    }
+}

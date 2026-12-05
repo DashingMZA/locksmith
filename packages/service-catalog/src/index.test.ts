@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CATALOG, detectService, serviceById } from "./index.js";
 
@@ -36,5 +37,13 @@ describe("service catalog", () => {
       expect(s.template.split("{secret}").length, s.id).toBe(2);
       expect(s.prefixes.length, s.id).toBeGreaterThan(0);
     }
+  });
+
+  it("matches the catalog the Rust API binds from", () => {
+    // The API looks a service id up in its own copy; a service added here must be added there too.
+    const rust = JSON.parse(
+      readFileSync(new URL("../../../services/control-plane/src/service_catalog.json", import.meta.url), "utf8"),
+    );
+    expect(rust).toEqual(CATALOG.map(({ id, origin, header, template }) => ({ id, origin, header, template })));
   });
 });

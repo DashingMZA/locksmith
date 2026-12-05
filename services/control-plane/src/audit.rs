@@ -201,6 +201,17 @@ pub fn agent_blocked(actor: Actor, agent_id: Uuid, blocked: bool) -> Event {
     admin(kind, actor, Target::Agent(agent_id), Attrs::new())
 }
 
+/// `secret.version_created`: who saved which version of a secret. Ids and the version number
+/// only, never the material.
+pub fn secret_version_created(actor: Actor, secret_id: Uuid, version: u32) -> Event {
+    admin(
+        kind::SECRET_VERSION_CREATED,
+        actor,
+        Target::Secret(secret_id),
+        Attrs::new().int(attr::VERSION, i64::from(version)),
+    )
+}
+
 /// A gateway binding change (`binding.created`, `binding.updated`, `binding.deleted`): the org,
 /// with the binding's id, its kind and the secret it binds. Never the origin, header or template.
 pub fn binding_changed(
