@@ -18,8 +18,8 @@ const RUST_AGENT_PROFILES =
   "Served by Rust only since AR-7 (agent profiles and blocks): no second server to compare; covered by services/control-plane tests/agent_control.rs";
 const RUST_PROJECT_ROLES =
   "Served by Rust only since AR-7 (project roles seam): no second server to compare; covered by services/control-plane tests/projects.rs";
-const NEST_ONLY_BINDINGS =
-  "Nest-only (GW-1, GW-2): the Rust service has no gateway-bindings route to compare; covered by apps/api gateway-bindings.test.ts";
+const RUST_BINDINGS =
+  "Served by Rust only since AR-7 (GW-1, GW-2 gateway bindings): no second server to compare; covered by services/control-plane tests/gateway_bindings.rs";
 const NEST_ONLY_OAUTH =
   "Nest-only (c1-connect-agent): the Rust service has no OAuth authorization server to compare; covered by apps/api oauth.test.ts";
 export const EXCLUDED: Record<string, string> = {
@@ -31,12 +31,12 @@ export const EXCLUDED: Record<string, string> = {
   "POST /v1/oauth/authorize": NEST_ONLY_OAUTH,
   "POST /v1/oauth/register": NEST_ONLY_OAUTH,
   "POST /v1/oauth/token": NEST_ONLY_OAUTH,
-  "GET /v1/gateway-bindings": NEST_ONLY_BINDINGS,
-  "POST /v1/gateway-bindings": NEST_ONLY_BINDINGS,
-  "PUT /v1/gateway-bindings/{binding_id}": NEST_ONLY_BINDINGS,
-  "DELETE /v1/gateway-bindings/{binding_id}": NEST_ONLY_BINDINGS,
-  "GET /internal/v1/gateway/org-bindings": NEST_ONLY_BINDINGS,
-  "POST /internal/v1/gateway/org-bindings/pin": NEST_ONLY_BINDINGS,
+  "GET /v1/gateway-bindings": RUST_BINDINGS,
+  "POST /v1/gateway-bindings": RUST_BINDINGS,
+  "PUT /v1/gateway-bindings/{binding_id}": RUST_BINDINGS,
+  "DELETE /v1/gateway-bindings/{binding_id}": RUST_BINDINGS,
+  "GET /internal/v1/gateway/org-bindings": RUST_BINDINGS,
+  "POST /internal/v1/gateway/org-bindings/pin": RUST_BINDINGS,
   "GET /v1/orgs/current/project-roles": RUST_PROJECT_ROLES,
   "GET /v1/orgs/current/icon": RUST_ICON,
   "PUT /v1/orgs/current/icon": RUST_ICON,

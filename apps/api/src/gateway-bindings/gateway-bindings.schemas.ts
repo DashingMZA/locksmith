@@ -166,9 +166,6 @@ export const GatewayBinding = z.object({
 });
 export type GatewayBinding = z.infer<typeof GatewayBinding>;
 
-export const GatewayBindingList = z.object({ items: z.array(GatewayBinding) });
-export const GatewayBindingParams = z.object({ binding_id: z.string() });
-
 /**
  * `POST /internal/v1/gateway/org-bindings/pin` (GW-2): the shared gateway asks to pin a secret with no binding to the
  * origin an agent relayed it to. Create-only: a secret that has any binding keeps it.
@@ -181,14 +178,6 @@ export const PinRequest = z.strictObject({
   template,
 });
 export type PinRequest = z.infer<typeof PinRequest>;
-
-/** The secret's relay binding after the pin, as the gateway's document names its fields. */
-export const PinnedBinding = z.object({
-  secret_id: z.string(),
-  origin: z.string(),
-  header: z.string(),
-  template: z.string(),
-});
 
 /** What `GET /internal/v1/gateway/org-bindings` serves: the gateway's bindings document, as JSON. */
 export const OrgBindingsDocument = z.object({

@@ -201,6 +201,47 @@ pub fn agent_blocked(actor: Actor, agent_id: Uuid, blocked: bool) -> Event {
     admin(kind, actor, Target::Agent(agent_id), Attrs::new())
 }
 
+/// A gateway binding change (`binding.created`, `binding.updated`, `binding.deleted`): the org,
+/// with the binding's id, its kind and the secret it binds. Never the origin, header or template.
+pub fn binding_changed(
+    kind: Code,
+    actor: Actor,
+    org_id: Uuid,
+    binding_id: Uuid,
+    binding_kind: ls_audit::Text,
+    secret_id: Option<Uuid>,
+) -> Event {
+    let mut attrs = Attrs::new()
+        .id(attr::BINDING_ID, binding_id)
+        .text(attr::BINDING_KIND, binding_kind);
+    if let Some(secret_id) = secret_id {
+        attrs = attrs.id(attr::SECRET_ID, secret_id);
+    }
+    admin(kind, actor, Target::Org(org_id), attrs)
+}
+
+/// `binding.pinned`: the gateway pinned a secret to the host an agent first relayed it to.
+pub fn binding_pinned(
+    agent_id: Uuid,
+    org_id: Uuid,
+    binding_id: Uuid,
+    binding_kind: ls_audit::Text,
+    secret_id: Uuid,
+    host: ls_audit::Text,
+) -> Event {
+    let attrs = Attrs::new()
+        .id(attr::BINDING_ID, binding_id)
+        .text(attr::BINDING_KIND, binding_kind)
+        .id(attr::SECRET_ID, secret_id)
+        .text(attr::HOST, host);
+    admin(
+        kind::BINDING_PINNED,
+        Actor::Agent(agent_id),
+        Target::Org(org_id),
+        attrs,
+    )
+}
+
 /// The attributes every workload-identity event starts with: the mapped agent and the issuer
 /// host. Each builder adds its own outcome, reason and claims.
 fn workload_attrs(agent_id: Uuid, issuer: &str) -> Attrs {

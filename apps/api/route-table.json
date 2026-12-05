@@ -464,32 +464,32 @@
     {
       "method": "GET",
       "path": "/internal/v1/gateway/org-bindings",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
       "path": "/v1/gateway-bindings",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "POST",
       "path": "/v1/gateway-bindings",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "PUT",
       "path": "/v1/gateway-bindings/{binding_id}",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "DELETE",
       "path": "/v1/gateway-bindings/{binding_id}",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "POST",
       "path": "/internal/v1/gateway/org-bindings/pin",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",

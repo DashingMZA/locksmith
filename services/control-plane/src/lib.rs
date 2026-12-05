@@ -11,6 +11,7 @@ pub mod client_product;
 pub mod config;
 pub mod db;
 pub mod enrollment;
+pub mod gateway_binding_spec;
 pub mod invite_token;
 pub mod issuer_admin;
 pub mod kms;
