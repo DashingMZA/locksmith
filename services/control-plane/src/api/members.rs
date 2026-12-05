@@ -1,0 +1,736 @@
+//! Members and invites of the bound org (T6).
+//!
+//! Every write runs in one tenant transaction and appends its ledger event before that
+//! transaction commits, so no action succeeds unaudited (T6 decision 8). Writes need a signed-in
+//! person: the dev header names an org but nobody to hold accountable, so it is refused as
+//! unauthenticated.
+//!
+//! The role rules ("Roles and the last owner"): an owner manages everyone; an admin manages
+//! admins and members but never touches an owner nor makes one; a member manages nobody. An org
+//! always keeps at least one owner.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use ls_audit::Text;
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::agents::no_store;
+use super::extract::{ApiJson, ApiPath, ApiQuery};
+use super::responses::{DeleteErrors, ListErrors, WriteErrors};
+use super::{PageParams, Paged, all, one, utc};
+use crate::app::AppState;
+use crate::audit;
+use crate::auth::{OrgBinding, OrgRole};
+use crate::db::bind_org;
+use crate::db::sql::{self, PgConnection, Row};
+use crate::invite_token::{InviteToken, PresentedInvite};
+use crate::problem::{ApiError, Kind};
+
+/// The longest address an invite takes (RFC 5321 path limit).
+const MAX_EMAIL_CHARS: usize = 254;
+
+/// One member of the bound org. `email` is null for an identity whose issuer gave none.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Member {
+    pub user_id: Uuid,
+    #[schema(required = true)]
+    pub email: Option<String>,
+    pub role: OrgRole,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PatchMember {
+    pub role: OrgRole,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewInvite {
+    /// Trimmed and lower-cased before it is checked: an invite is bound to that exact form.
+    pub email: String,
+    pub role: OrgRole,
+}
+
+/// An invite as it is listed: never its token, nor the token's hash.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Invite {
+    pub id: Uuid,
+    pub email: String,
+    pub role: OrgRole,
+    pub invited_by: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub expires_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime, required = true)]
+    pub accepted_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime, required = true)]
+    pub revoked_at: Option<OffsetDateTime>,
+}
+
+/// The create response: the only place the invite token is ever returned (T6 decision 3). No
+/// `Debug`: it carries the token.
+#[derive(Serialize, ToSchema)]
+pub struct InviteCreated {
+    pub invite: Invite,
+    /// Shown only in this response; only its hash is stored.
+    #[schema(value_type = String, format = Password, read_only)]
+    pub token: InviteToken,
+}
+
+/// The token travels in the body, never a query string, so it stays out of access logs. No
+/// `Debug`.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AcceptInvite {
+    #[schema(value_type = String, format = Password, write_only)]
+    pub token: PresentedInvite,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AcceptedInvite {
+    pub org_id: Uuid,
+    pub role: OrgRole,
+}
+
+macro_rules! invite_cols {
+    () => {
+        "id, email, role, invited_by, created_at, expires_at, accepted_at, revoked_at"
+    };
+}
+
+fn role_col(r: &sql::PgRow, column: &str) -> sql::Result<OrgRole> {
+    OrgRole::parse(r.try_get(column)?).ok_or_else(|| sql::Error::Decode("unknown org role".into()))
+}
+
+fn utc_opt(r: &sql::PgRow, column: &str) -> sql::Result<Option<OffsetDateTime>> {
+    Ok(r.try_get::<Option<OffsetDateTime>, _>(column)?
+        .map(|t| t.to_offset(time::UtcOffset::UTC)))
+}
+
+fn invite_from_row(r: &sql::PgRow) -> sql::Result<Invite> {
+    Ok(Invite {
+        id: r.try_get("id")?,
+        email: r.try_get("email")?,
+        role: role_col(r, "role")?,
+        invited_by: r.try_get("invited_by")?,
+        created_at: utc(r, "created_at")?,
+        expires_at: utc(r, "expires_at")?,
+        accepted_at: utc_opt(r, "accepted_at")?,
+        revoked_at: utc_opt(r, "revoked_at")?,
+    })
+}
+
+fn member_from_row(r: &sql::PgRow) -> sql::Result<Member> {
+    Ok(Member {
+        user_id: r.try_get("user_id")?,
+        email: r.try_get("email")?,
+        role: role_col(r, "role")?,
+        created_at: utc(r, "created_at")?,
+    })
+}
+
+/// A role as ledger text.
+fn role_text(role: OrgRole) -> Result<Text, ApiError> {
+    Text::parse(role.as_str()).map_err(|_| ApiError::bare(Kind::Internal))
+}
+
+/// The role rules of member management: may `actor` change or remove a member who is `target`,
+/// leaving them as `next` (when it is a role change)?
+pub fn may_manage(actor: Option<OrgRole>, target: OrgRole, next: Option<OrgRole>) -> bool {
+    match actor {
+        Some(OrgRole::Owner) => true,
+        Some(OrgRole::Admin) => target != OrgRole::Owner && next != Some(OrgRole::Owner),
+        _ => false,
+    }
+}
+
+/// An address as zod's `z.email()` accepted it, so an invite made before and after the move to
+/// Rust is held to one rule: a local part of letters, digits and `_'+-.` that neither starts nor
+/// ends with a dot nor has two in a row, then dot-separated labels that start with a letter or
+/// digit, ending in a top-level name of at least two letters.
+fn is_email(address: &str) -> bool {
+    let Some((local, domain)) = address.rsplit_once('@') else {
+        return false;
+    };
+    let local_ok = !local.is_empty()
+        && !local.starts_with('.')
+        && !local.ends_with(['.', '\''])
+        && !local.contains("..")
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_'+-.".contains(&b));
+    let mut labels: Vec<&str> = domain.split('.').collect();
+    let Some(top) = labels.pop() else {
+        return false;
+    };
+    local_ok
+        && !labels.is_empty()
+        && top.len() >= 2
+        && top.bytes().all(|b| b.is_ascii_alphabetic())
+        && labels.iter().all(|l| {
+            l.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+async fn role_of(
+    c: &mut PgConnection,
+    org_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<OrgRole>, ApiError> {
+    let role: Option<String> =
+        sql::query_scalar("SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2")
+            .bind(org_id)
+            .bind(user_id)
+            .fetch_optional(c)
+            .await?;
+    Ok(role.as_deref().and_then(OrgRole::parse))
+}
+
+/// What a role change or removal needs to know, read under the owners' row locks.
+struct Locked {
+    owners: usize,
+    mine: Option<OrgRole>,
+    theirs: Option<OrgRole>,
+}
+
+/// Locks the org's owner rows (T6 decision 5), in a fixed order so two requests cannot deadlock,
+/// then reads the caller's and the target's roles. Every role change and removal takes this lock
+/// first, so two owners acting on each other run one after the other; the one that waited finds
+/// its own role changed and is answered `409`.
+async fn locked(
+    c: &mut PgConnection,
+    org_id: Uuid,
+    me: Uuid,
+    target: Uuid,
+) -> Result<Locked, ApiError> {
+    let before = role_of(c, org_id, me).await?;
+    let owners = sql::query(
+        "SELECT user_id FROM memberships WHERE org_id = $1 AND role = 'owner' \
+         ORDER BY user_id FOR UPDATE",
+    )
+    .bind(org_id)
+    .fetch_all(&mut *c)
+    .await?
+    .len();
+    let mine = role_of(c, org_id, me).await?;
+    if mine != before {
+        return Err(ApiError::conflict(
+            "the caller's membership changed during the request",
+        ));
+    }
+    let theirs = role_of(c, org_id, target).await?;
+    Ok(Locked {
+        owners,
+        mine,
+        theirs,
+    })
+}
+
+fn last_owner() -> ApiError {
+    ApiError::conflict("the organization must keep at least one owner")
+}
+
+/// `GET /v1/orgs/current/members`: the members of the bound org, ordered by user id (the cursor).
+#[utoipa::path(
+    get,
+    path = "/v1/orgs/current/members",
+    operation_id = "list_members",
+    tag = "members",
+    summary = "List the bound org's members",
+    params(PageParams),
+    responses(
+        (status = 200, description = "OK", body = Paged<Member>),
+        ListErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn list(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiQuery(page): ApiQuery<PageParams>,
+) -> Result<Json<Paged<Member>>, ApiError> {
+    let page = page.resolve()?;
+    let org_id = org.org_id;
+    let rows = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let rows = sql::query(
+                    "SELECT m.user_id, u.email, m.role, m.created_at \
+                     FROM memberships m JOIN users u ON u.id = m.user_id \
+                     WHERE m.org_id = $1 AND ($2::uuid IS NULL OR m.user_id > $2) \
+                     ORDER BY m.user_id LIMIT $3",
+                )
+                .bind(org_id)
+                .bind(page.after)
+                .bind(page.fetch())
+                .fetch_all(c)
+                .await?;
+                Ok::<_, ApiError>(rows)
+            })
+        })
+        .await?;
+    Ok(Json(Paged::new(all(&rows, member_from_row)?, page, |m| {
+        m.user_id
+    })))
+}
+
+/// `PATCH /v1/orgs/current/members/{user_id}`: change a member's role.
+#[utoipa::path(
+    patch,
+    path = "/v1/orgs/current/members/{user_id}",
+    operation_id = "set_member_role",
+    tag = "members",
+    summary = "Change a member's role",
+    params(("user_id" = Uuid, Path, description = "The member's user id")),
+    request_body = PatchMember,
+    responses(
+        (status = 200, description = "OK", body = Member),
+        WriteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn set_role(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(target): ApiPath<Uuid>,
+    ApiJson(input): ApiJson<PatchMember>,
+) -> Result<Json<Member>, ApiError> {
+    let me = org.user.ok_or_else(ApiError::unauthenticated)?;
+    let org_id = org.org_id;
+    let next = input.role;
+    let member = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let l = locked(c, org_id, me, target).await?;
+                if !matches!(l.mine, Some(OrgRole::Owner | OrgRole::Admin)) {
+                    return Err(ApiError::forbidden());
+                }
+                let theirs = l.theirs.ok_or_else(ApiError::not_found)?;
+                if !may_manage(l.mine, theirs, Some(next)) {
+                    return Err(ApiError::forbidden());
+                }
+                if theirs != next {
+                    if theirs == OrgRole::Owner && l.owners <= 1 {
+                        return Err(last_owner());
+                    }
+                    sql::query(
+                        "UPDATE memberships SET role = $3 WHERE org_id = $1 AND user_id = $2",
+                    )
+                    .bind(org_id)
+                    .bind(target)
+                    .bind(next.as_str())
+                    .execute(&mut *c)
+                    .await?;
+                    let event = audit::member_role_changed(me, org_id, target, role_text(next)?);
+                    audit::append(c, org_id, &event).await?;
+                }
+                let row = sql::query(
+                    "SELECT m.user_id, u.email, m.role, m.created_at \
+                     FROM memberships m JOIN users u ON u.id = m.user_id \
+                     WHERE m.org_id = $1 AND m.user_id = $2",
+                )
+                .bind(org_id)
+                .bind(target)
+                .fetch_optional(c)
+                .await?;
+                one(row, member_from_row)
+            })
+        })
+        .await?;
+    Ok(Json(member))
+}
+
+/// `DELETE /v1/orgs/current/members/{user_id}`: remove a member, or leave when the target is the
+/// caller.
+#[utoipa::path(
+    delete,
+    path = "/v1/orgs/current/members/{user_id}",
+    operation_id = "remove_member",
+    tag = "members",
+    summary = "Remove a member, or leave",
+    params(("user_id" = Uuid, Path, description = "The member's user id")),
+    responses(
+        (status = 204, description = "Removed"),
+        DeleteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn remove(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(target): ApiPath<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let me = org.user.ok_or_else(ApiError::unauthenticated)?;
+    let org_id = org.org_id;
+    state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let l = locked(c, org_id, me, target).await?;
+                let leaving = target == me;
+                if !leaving && !matches!(l.mine, Some(OrgRole::Owner | OrgRole::Admin)) {
+                    return Err(ApiError::forbidden());
+                }
+                let theirs = l.theirs.ok_or_else(ApiError::not_found)?;
+                if !leaving && !may_manage(l.mine, theirs, None) {
+                    return Err(ApiError::forbidden());
+                }
+                if theirs == OrgRole::Owner && l.owners <= 1 {
+                    return Err(last_owner());
+                }
+                // A request with no org selected acts in the person's personal org without a
+                // membership check, so that membership must not end while the org is still
+                // their default.
+                let personal: bool = sql::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND personal_org_id = $2)",
+                )
+                .bind(target)
+                .bind(org_id)
+                .fetch_one(&mut *c)
+                .await?;
+                if personal {
+                    return Err(ApiError::conflict(
+                        "a person cannot be removed from their personal organization",
+                    ));
+                }
+                sql::query("DELETE FROM memberships WHERE org_id = $1 AND user_id = $2")
+                    .bind(org_id)
+                    .bind(target)
+                    .execute(&mut *c)
+                    .await?;
+                let event = if leaving {
+                    audit::member_left(me, org_id)
+                } else {
+                    audit::member_removed(me, org_id, target)
+                };
+                audit::append(c, org_id, &event).await?;
+                Ok(())
+            })
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /v1/orgs/current/invites`: an owner or admin invites an address. Only the token's hash
+/// is stored and the token is returned this once. No email is sent (T6 decision 4): the inviter
+/// passes the token on.
+#[utoipa::path(
+    post,
+    path = "/v1/orgs/current/invites",
+    operation_id = "create_invite",
+    tag = "members",
+    summary = "Invite a person to the bound org",
+    request_body = NewInvite,
+    responses(
+        (status = 201, description = "Created. The only response that carries the invite token.", body = InviteCreated),
+        WriteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn invite(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiJson(input): ApiJson<NewInvite>,
+) -> Result<Response, ApiError> {
+    let email = input.email.trim().to_lowercase();
+    if email.chars().count() > MAX_EMAIL_CHARS || !is_email(&email) {
+        return Err(ApiError::validation("invalid field: email"));
+    }
+    let me = org.manager(true)?;
+    if input.role == OrgRole::Owner && org.role != Some(OrgRole::Owner) {
+        return Err(ApiError::forbidden());
+    }
+    let (token, token_hash) =
+        InviteToken::mint().ok_or_else(|| ApiError::bare(Kind::Unavailable))?;
+    let org_id = org.org_id;
+    let role = input.role;
+    let invite = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let row = sql::query(concat!(
+                    "INSERT INTO invites (org_id, email, role, token_hash, invited_by, expires_at) \
+                     VALUES ($1, $2, $3, $4, $5, now() + interval '7 days') RETURNING ",
+                    invite_cols!()
+                ))
+                .bind(org_id)
+                .bind(email)
+                .bind(role.as_str())
+                .bind(token_hash.as_slice())
+                .bind(me)
+                .fetch_one(&mut *c)
+                .await?;
+                let invite = invite_from_row(&row)?;
+                let event = audit::member_invited(me, org_id, invite.id, role_text(role)?);
+                audit::append(c, org_id, &event).await?;
+                Ok::<_, ApiError>(invite)
+            })
+        })
+        .await?;
+    let body = InviteCreated { invite, token };
+    Ok(no_store((StatusCode::CREATED, Json(body)).into_response()))
+}
+
+/// `GET /v1/orgs/current/invites`: every invite of the org, pending or not, ordered by id, for
+/// its owners and admins.
+#[utoipa::path(
+    get,
+    path = "/v1/orgs/current/invites",
+    operation_id = "list_invites",
+    tag = "members",
+    summary = "List the bound org's invites",
+    params(PageParams),
+    responses(
+        (status = 200, description = "OK", body = Paged<Invite>),
+        ListErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn invites(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiQuery(page): ApiQuery<PageParams>,
+) -> Result<Json<Paged<Invite>>, ApiError> {
+    let page = page.resolve()?;
+    org.manager(true)?;
+    let org_id = org.org_id;
+    let rows = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let rows = sql::query(concat!(
+                    "SELECT ",
+                    invite_cols!(),
+                    " FROM invites WHERE org_id = $1 AND ($2::uuid IS NULL OR id > $2) \
+                     ORDER BY id LIMIT $3"
+                ))
+                .bind(org_id)
+                .bind(page.after)
+                .bind(page.fetch())
+                .fetch_all(c)
+                .await?;
+                Ok::<_, ApiError>(rows)
+            })
+        })
+        .await?;
+    Ok(Json(Paged::new(all(&rows, invite_from_row)?, page, |i| {
+        i.id
+    })))
+}
+
+/// `DELETE /v1/orgs/current/invites/{invite_id}`: only an invite that is still open can be
+/// revoked.
+#[utoipa::path(
+    delete,
+    path = "/v1/orgs/current/invites/{invite_id}",
+    operation_id = "revoke_invite",
+    tag = "members",
+    summary = "Revoke an open invite",
+    params(("invite_id" = Uuid, Path, description = "Invite id")),
+    responses(
+        (status = 204, description = "Revoked"),
+        DeleteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn revoke(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(invite_id): ApiPath<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let me = org.manager(true)?;
+    let org_id = org.org_id;
+    state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let revoked = sql::query(
+                    "UPDATE invites SET revoked_at = now() \
+                     WHERE org_id = $1 AND id = $2 AND accepted_at IS NULL AND revoked_at IS NULL",
+                )
+                .bind(org_id)
+                .bind(invite_id)
+                .execute(&mut *c)
+                .await?
+                .rows_affected();
+                if revoked == 0 {
+                    return Err(ApiError::not_found());
+                }
+                audit::append(c, org_id, &audit::invite_revoked(me, org_id, invite_id)).await?;
+                Ok(())
+            })
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /v1/invites/accept`. The invite belongs to another org than the one bound, so it is
+/// reached through the transaction-local `app.invite_hash` and `app.login_user` settings
+/// (migration 0023), which show exactly that invite and allow exactly one membership for the
+/// invited role. Every failure is the same `404` (T6 decision 3): a token that is malformed,
+/// unknown, expired, revoked or used, an address that does not match, or a person who is a
+/// member already.
+#[utoipa::path(
+    post,
+    path = "/v1/invites/accept",
+    operation_id = "accept_invite",
+    tag = "members",
+    summary = "Accept an invite",
+    request_body = AcceptInvite,
+    responses(
+        (status = 200, description = "Joined", body = AcceptedInvite),
+        WriteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn accept(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiJson(input): ApiJson<AcceptInvite>,
+) -> Result<Json<AcceptedInvite>, ApiError> {
+    let me = org.user.ok_or_else(ApiError::unauthenticated)?;
+    let token_hash = input.token.hash().ok_or_else(ApiError::not_found)?;
+    let accepted = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let user = sql::query("SELECT email, email_verified FROM users WHERE id = $1")
+                    .bind(me)
+                    .fetch_optional(&mut *c)
+                    .await?;
+                sql::query(
+                    "SELECT set_config('app.login_user', $1, true), \
+                            set_config('app.invite_hash', $2, true)",
+                )
+                .bind(me.to_string())
+                .bind(hex::encode(token_hash))
+                .execute(&mut *c)
+                .await?;
+                // The row lock makes the invite single use: a second accept waits here, then
+                // finds it accepted.
+                let invite = sql::query(
+                    "SELECT id, org_id, email, role FROM invites \
+                     WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL \
+                       AND expires_at > now() FOR UPDATE",
+                )
+                .bind(token_hash.as_slice())
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+                let invited: String = invite.try_get("email")?;
+                let matches = match &user {
+                    Some(u) => {
+                        u.try_get::<bool, _>("email_verified")?
+                            && u.try_get::<Option<String>, _>("email")?
+                                .is_some_and(|e| e.to_lowercase() == invited)
+                    }
+                    None => false,
+                };
+                if !matches {
+                    return Err(ApiError::not_found());
+                }
+                let invite_id: Uuid = invite.try_get("id")?;
+                let invite_org: Uuid = invite.try_get("org_id")?;
+                let role = role_col(&invite, "role")?;
+                // The membership goes in while the invite is still open: that is what its
+                // insert policy checks.
+                let joined = sql::query(
+                    "INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3) \
+                     ON CONFLICT (org_id, user_id) DO NOTHING",
+                )
+                .bind(invite_org)
+                .bind(me)
+                .bind(role.as_str())
+                .execute(&mut *c)
+                .await?
+                .rows_affected();
+                if joined == 0 {
+                    return Err(ApiError::not_found());
+                }
+                sql::query("UPDATE invites SET accepted_at = now() WHERE id = $1")
+                    .bind(invite_id)
+                    .execute(&mut *c)
+                    .await?;
+                // The ledger event belongs to the invite's org, so the rest of the transaction
+                // is bound to it: its chain is only writable from inside that org.
+                bind_org(c, invite_org).await?;
+                let event = audit::invite_accepted(me, invite_org, invite_id, role_text(role)?);
+                audit::append(c, invite_org, &event).await?;
+                Ok(AcceptedInvite {
+                    org_id: invite_org,
+                    role,
+                })
+            })
+        })
+        .await?;
+    Ok(Json(accepted))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use OrgRole::{Admin, Member as Plain, Owner};
+
+    #[test]
+    fn an_owner_manages_everyone_an_admin_never_an_owner_a_member_nobody() {
+        for target in [Owner, Admin, Plain] {
+            for next in [None, Some(Owner), Some(Admin), Some(Plain)] {
+                assert!(may_manage(Some(Owner), target, next));
+                assert!(!may_manage(Some(Plain), target, next));
+                assert!(!may_manage(None, target, next));
+            }
+        }
+        assert!(may_manage(Some(Admin), Admin, Some(Plain)));
+        assert!(may_manage(Some(Admin), Plain, None));
+        assert!(!may_manage(Some(Admin), Owner, None));
+        assert!(!may_manage(Some(Admin), Owner, Some(Plain)));
+        assert!(!may_manage(Some(Admin), Plain, Some(Owner)));
+    }
+
+    #[test]
+    fn email_follows_the_rule_invites_were_always_held_to() {
+        for ok in [
+            "a@b.co",
+            "dave@acme.test",
+            "first.last+tag@sub.example.com",
+            "o'neil_1@x-y.io",
+        ] {
+            assert!(is_email(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "plain",
+            "@acme.test",
+            "a@",
+            "a@acme",
+            "a@acme.t",
+            "a@.acme.test",
+            "a@-acme.test",
+            ".a@acme.test",
+            "a.@acme.test",
+            "a..b@acme.test",
+            "a b@acme.test",
+            "a@acme.t3st",
+            "a@b@acme.test",
+        ] {
+            assert!(!is_email(bad), "{bad}");
+        }
+    }
+}

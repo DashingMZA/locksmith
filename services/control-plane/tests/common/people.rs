@@ -187,16 +187,30 @@ impl World {
         q.execute(&mut c).await.unwrap();
     }
 
-    /// Give `user` a role in `org`, as the superuser.
+    /// Give `user` a role in `org`, or change the one they have, as the superuser.
     pub async fn plant(&self, org: Uuid, user: Uuid, role: &str) {
         let mut c = self.pg.admin().await;
-        sql::query("INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)")
+        sql::query(
+            "INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3) \
+             ON CONFLICT (org_id, user_id) DO UPDATE SET role = $3",
+        )
+        .bind(org)
+        .bind(user)
+        .bind(role)
+        .execute(&mut c)
+        .await
+        .unwrap();
+    }
+
+    /// The role of `user` in `org`, if they are a member.
+    pub async fn role_of(&self, org: Uuid, user: Uuid) -> Option<String> {
+        let mut c = self.pg.admin().await;
+        sql::query_scalar("SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2")
             .bind(org)
             .bind(user)
-            .bind(role)
-            .execute(&mut c)
+            .fetch_optional(&mut c)
             .await
-            .unwrap();
+            .unwrap()
     }
 
     /// The ledger of `org` as `(kind, actor, target, attrs)`, oldest first.

@@ -174,7 +174,7 @@
     {
       "method": "POST",
       "path": "/v1/invites/accept",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
@@ -219,32 +219,32 @@
     {
       "method": "GET",
       "path": "/v1/orgs/current/invites",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "POST",
       "path": "/v1/orgs/current/invites",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "DELETE",
       "path": "/v1/orgs/current/invites/{invite_id}",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",
       "path": "/v1/orgs/current/members",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "DELETE",
       "path": "/v1/orgs/current/members/{user_id}",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "PATCH",
       "path": "/v1/orgs/current/members/{user_id}",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "DELETE",
