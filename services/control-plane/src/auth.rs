@@ -33,7 +33,8 @@ pub const SERVICE_ORG_HEADER: &str = "x-locksmith-org";
 pub const ORG_HEADER: &str = SERVICE_ORG_HEADER;
 
 /// A person's role in an org (T6 design decision 6): data for member management, not a policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum OrgRole {
     Owner,
     Admin,
@@ -41,7 +42,8 @@ pub enum OrgRole {
 }
 
 impl OrgRole {
-    fn parse(role: &str) -> Option<Self> {
+    /// The role a `memberships.role` value names.
+    pub fn parse(role: &str) -> Option<Self> {
         match role {
             "owner" => Some(Self::Owner),
             "admin" => Some(Self::Admin),
@@ -62,6 +64,22 @@ pub struct OrgBinding {
     /// transaction of the request then checks their membership again (see [`crate::db::Scope`]).
     /// `None` for the personal org, which needs no membership, and with the dev header.
     pub member: Option<Uuid>,
+    /// The signed-in person, in whichever org they act. `None` with the dev header, which names
+    /// an org but nobody to hold accountable.
+    pub user: Option<Uuid>,
+}
+
+impl OrgBinding {
+    /// The signed-in person acting as an owner of the bound org, or as an admin too when `admin`
+    /// is set: `401` with the dev header (no person), `403` for any lower role.
+    pub fn manager(&self, admin: bool) -> Result<Uuid, ApiError> {
+        let user = self.user.ok_or_else(ApiError::unauthenticated)?;
+        match self.role {
+            Some(OrgRole::Owner) => Ok(user),
+            Some(OrgRole::Admin) if admin => Ok(user),
+            _ => Err(ApiError::forbidden()),
+        }
+    }
 }
 
 impl From<OrgBinding> for crate::db::Scope {
@@ -129,6 +147,7 @@ impl FromRequestParts<AppState> for OrgBinding {
                 org_id,
                 role,
                 member,
+                user: Some(user.user_id),
             });
         }
         if !state.dev_auth() {
@@ -148,6 +167,7 @@ impl FromRequestParts<AppState> for OrgBinding {
             org_id,
             role: None,
             member: None,
+            user: None,
         })
     }
 }
@@ -168,6 +188,27 @@ async fn human_login(
         .map_err(|_| ApiError::unauthenticated())?;
     let user = users::resolve(state.db(), &identity).await?;
     Ok((identity, user))
+}
+
+/// The person behind a request that acts before any org is bound (`POST /v1/orgs`). A bearer
+/// token is verified and its user resolved, and a bad one is the usual `401`; a request with no
+/// token is `Person(None)`, and the handler decides what an anonymous caller may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Person(pub Option<Uuid>);
+
+impl FromRequestParts<AppState> for Person {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let Some(value) = parts.headers.get(header::AUTHORIZATION) else {
+            return Ok(Self(None));
+        };
+        let (_, user) = human_login(state, value.as_bytes()).await?;
+        Ok(Self(Some(user.user_id)))
+    }
 }
 
 /// A signed-in human: requires a verified bearer token (the dev header is never accepted) and

@@ -3,6 +3,8 @@
 //! helper.
 #![allow(dead_code)]
 
+pub mod people;
+
 use std::io;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, OnceLock};

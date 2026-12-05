@@ -48,9 +48,10 @@ pub const MAX_PAGE_LIMIT: u32 = 100;
 /// The `/v1` routes (without layers or state), with their OpenAPI path items.
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(orgs::create))
+        .routes(routes!(orgs::create, orgs::list))
         .routes(routes!(orgs::get_current))
-        .routes(routes!(orgs::get_one))
+        .routes(routes!(orgs::get_icon, orgs::set_icon))
+        .routes(routes!(orgs::get_one, orgs::rename, orgs::delete))
         .routes(routes!(projects::create, projects::list))
         .routes(routes!(
             projects::get_one,

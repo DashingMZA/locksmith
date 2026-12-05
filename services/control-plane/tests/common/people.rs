@@ -1,0 +1,286 @@
+//! Signed-in people for the integration tests: a mock OIDC issuer (wiremock serving a JWKS), a
+//! migrated Postgres and the whole app, with requests made as a named person.
+//!
+//! A person is their token subject: `world.as_("alice")`. A first request signs them in, which
+//! creates their user and personal org. A subject that starts with `x` has an unverified email.
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use http_body_util::BodyExt as _;
+use jsonwebtoken::{Algorithm, EncodingKey, Header};
+use ls_control_plane::app::{self, AppState};
+use ls_control_plane::auth::human::{HumanAuth, HumanAuthConfig};
+use ls_control_plane::db::sql::{self, PgRow, Row as _};
+use ls_control_plane::readiness::ReadyFlag;
+use p256::pkcs8::EncodePrivateKey as _;
+use serde_json::{Value, json};
+use sqlx_core::sql_str::AssertSqlSafe;
+use tower::ServiceExt as _;
+use uuid::Uuid;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const ISSUER: &str = "https://id.example.test/realms/acme";
+const AUDIENCE: &str = "locksmith-api";
+const KID: &str = "people";
+pub const ORG: &str = "x-locksmith-org";
+pub const DEV_ORG: &str = "x-locksmith-dev-org";
+
+/// The app with dev auth on, a mock issuer and a migrated database.
+pub struct World {
+    pub pg: super::Pg,
+    pub app: Router,
+    signing: p256::ecdsa::SigningKey,
+    _issuer: MockServer,
+}
+
+/// A person's user id and personal org.
+#[derive(Debug, Clone, Copy)]
+pub struct Person {
+    pub id: Uuid,
+    pub org: Uuid,
+}
+
+/// A response: status, headers and the JSON body (`Null` when empty).
+#[derive(Debug)]
+pub struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Value,
+}
+
+impl Reply {
+    /// Assert the status and hand the reply back.
+    #[track_caller]
+    pub fn expect(self, status: StatusCode) -> Self {
+        assert_eq!(self.status, status, "{}", self.body);
+        self
+    }
+}
+
+impl World {
+    pub async fn start() -> Self {
+        let pg = super::Pg::migrated().await;
+        // A deterministic throwaway P-256 key (test only).
+        let signing = p256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
+        let point = signing.verifying_key().to_sec1_point(false);
+        let jwks = json!({ "keys": [{
+            "kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "kid": KID,
+            "x": URL_SAFE_NO_PAD.encode(point.x().unwrap()),
+            "y": URL_SAFE_NO_PAD.encode(point.y().unwrap()),
+        }]});
+        let issuer = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/jwks"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(jwks))
+            .mount(&issuer)
+            .await;
+        let human = HumanAuth::with_refresh(
+            &HumanAuthConfig {
+                issuer: ISSUER.to_owned(),
+                audience: AUDIENCE.to_owned(),
+                jwks_url: format!("{}/jwks", issuer.uri()),
+            },
+            Duration::from_secs(3600),
+            Duration::from_secs(3600),
+        )
+        .unwrap();
+        let state = AppState::new(
+            true,
+            Arc::new(ReadyFlag::new(true)),
+            pg.app_db(Default::default()),
+        )
+        .with_human_auth(human);
+        Self {
+            app: app::build(state),
+            pg,
+            signing,
+            _issuer: issuer,
+        }
+    }
+
+    /// A bearer token for `subject`.
+    pub fn token(&self, subject: &str) -> String {
+        let exp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 600;
+        let claims = json!({
+            "iss": ISSUER, "aud": AUDIENCE, "sub": subject, "exp": exp,
+            "email": format!("{subject}@acme.test"), "email_verified": !subject.starts_with('x'),
+        });
+        let mut header = Header::new(Algorithm::ES256);
+        header.kid = Some(KID.to_owned());
+        let der = self.signing.to_pkcs8_der().unwrap();
+        jsonwebtoken::encode(&header, &claims, &EncodingKey::from_ec_der(der.as_bytes())).unwrap()
+    }
+
+    /// A request as the person `subject`.
+    pub fn as_(&self, subject: &str) -> Call<'_> {
+        self.anonymous()
+            .header("authorization", &format!("Bearer {}", self.token(subject)))
+    }
+
+    /// A request with no credential (add the dev header with [`Call::dev`]).
+    pub fn anonymous(&self) -> Call<'_> {
+        Call {
+            world: self,
+            headers: Vec::new(),
+        }
+    }
+
+    /// Sign `subject` in (the first request creates the user and personal org) and read them back.
+    pub async fn person(&self, subject: &str) -> Person {
+        self.as_(subject)
+            .get("/v1/orgs/current")
+            .await
+            .expect(StatusCode::OK);
+        let row = self
+            .row(
+                "SELECT id, personal_org_id FROM users WHERE subject = $1",
+                subject,
+            )
+            .await;
+        Person {
+            id: row.get("id"),
+            org: row.get("personal_org_id"),
+        }
+    }
+
+    /// One row of a superuser query with one text parameter.
+    pub async fn row(&self, query: &'static str, param: &str) -> PgRow {
+        let mut c = self.pg.admin().await;
+        sql::query(query)
+            .bind(param)
+            .fetch_one(&mut c)
+            .await
+            .unwrap()
+    }
+
+    /// A superuser `count(*)` of `table` rows of `org` that match `filter` (`true` for all).
+    pub async fn count(&self, table: &str, org: Uuid, filter: &str) -> i64 {
+        let mut c = self.pg.admin().await;
+        // Test-only: `table` and `filter` are literals in the tests, never request data.
+        sql::query_scalar(AssertSqlSafe(format!(
+            "SELECT count(*) FROM {table} WHERE org_id = $1 AND {filter}"
+        )))
+        .bind(org)
+        .fetch_one(&mut c)
+        .await
+        .unwrap()
+    }
+
+    /// Run a superuser statement with uuid parameters.
+    pub async fn exec(&self, statement: &'static str, ids: &[Uuid]) {
+        let mut c = self.pg.admin().await;
+        let mut q = sql::query(statement);
+        for id in ids {
+            q = q.bind(*id);
+        }
+        q.execute(&mut c).await.unwrap();
+    }
+
+    /// Give `user` a role in `org`, as the superuser.
+    pub async fn plant(&self, org: Uuid, user: Uuid, role: &str) {
+        let mut c = self.pg.admin().await;
+        sql::query("INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)")
+            .bind(org)
+            .bind(user)
+            .bind(role)
+            .execute(&mut c)
+            .await
+            .unwrap();
+    }
+
+    /// The ledger of `org` as `(kind, actor, target, attrs)`, oldest first.
+    pub async fn ledger(&self, org: Uuid) -> Vec<(String, String, Option<String>, String)> {
+        let mut c = self.pg.admin().await;
+        sql::query_as(
+            "SELECT kind, actor, target, attrs::text FROM audit_events WHERE org_id = $1 ORDER BY seq",
+        )
+        .bind(org)
+        .fetch_all(&mut c)
+        .await
+        .unwrap()
+    }
+}
+
+/// A request being built.
+pub struct Call<'w> {
+    world: &'w World,
+    headers: Vec<(String, String)>,
+}
+
+impl Call<'_> {
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// Select an org with `X-Locksmith-Org`.
+    pub fn org(self, org: Uuid) -> Self {
+        self.header(ORG, &org.to_string())
+    }
+
+    /// Name an org with the dev-only header.
+    pub fn dev(self, org: Uuid) -> Self {
+        self.header(DEV_ORG, &org.to_string())
+    }
+
+    pub async fn get(self, uri: &str) -> Reply {
+        self.send(Method::GET, uri, None).await
+    }
+
+    pub async fn delete(self, uri: &str) -> Reply {
+        self.send(Method::DELETE, uri, None).await
+    }
+
+    pub async fn post(self, uri: &str, body: Value) -> Reply {
+        self.send(Method::POST, uri, Some(body)).await
+    }
+
+    pub async fn put(self, uri: &str, body: Value) -> Reply {
+        self.send(Method::PUT, uri, Some(body)).await
+    }
+
+    pub async fn patch(self, uri: &str, body: Value) -> Reply {
+        self.send(Method::PATCH, uri, Some(body)).await
+    }
+
+    pub async fn send(self, verb: Method, uri: &str, body: Option<Value>) -> Reply {
+        let mut b = Request::builder().method(verb).uri(uri);
+        for (name, value) in &self.headers {
+            b = b.header(name, value);
+        }
+        let body = match body {
+            Some(v) => {
+                b = b.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&v).unwrap())
+            }
+            None => Body::empty(),
+        };
+        let resp = self
+            .world
+            .app
+            .clone()
+            .oneshot(b.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Reply {
+            status,
+            headers,
+            body,
+        }
+    }
+}

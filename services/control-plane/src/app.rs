@@ -32,7 +32,9 @@ use crate::problem::ApiError;
 use crate::readiness::Readiness;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-pub const BODY_LIMIT_BYTES: usize = 64 * 1024;
+/// The largest request body. 100 KB, as the NestJS API had: a workspace icon is up to 64 KB of
+/// image as a base64 data URL (90,000 characters), which a 64 KB limit would refuse.
+pub const BODY_LIMIT_BYTES: usize = 100 * 1024;
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
 
 /// Document-level OpenAPI metadata; paths and schemas are collected from the routes.

@@ -61,6 +61,27 @@ fn admin(kind: Code, actor: Actor, target: Target, attrs: Attrs) -> Event {
     }
 }
 
+/// A team org event (`org.created`, `org.renamed`, `org.deleted`): the person and the org, and
+/// nothing else. An org's name never goes to the ledger.
+fn org(kind: Code, user: Uuid, org_id: Uuid) -> Event {
+    admin(kind, Actor::User(user), Target::Org(org_id), Attrs::new())
+}
+
+/// `org.created`: a signed-in person created a team org and owns it.
+pub fn org_created(user: Uuid, org_id: Uuid) -> Event {
+    org(kind::ORG_CREATED, user, org_id)
+}
+
+/// `org.renamed`.
+pub fn org_renamed(user: Uuid, org_id: Uuid) -> Event {
+    org(kind::ORG_RENAMED, user, org_id)
+}
+
+/// `org.deleted`: the org was marked deleted (its rows stay until the retention purge).
+pub fn org_deleted(user: Uuid, org_id: Uuid) -> Event {
+    org(kind::ORG_DELETED, user, org_id)
+}
+
 /// `agent.created`.
 pub fn agent_created(actor: Actor, agent_id: Uuid) -> Event {
     admin(
