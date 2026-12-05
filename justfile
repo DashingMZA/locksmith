@@ -253,6 +253,8 @@ api:
     root={{quote(justfile_directory())}}
     set -a; . "$root/infra/compose/.env.example"; set +a
     export LOCKSMITH_DEV_AUTH=1 LOCKSMITH_ALLOW_DEV_AUTH=1 LOCKSMITH_BIND=127.0.0.1:8080 LOCKSMITH_MCP_RESOURCE_URL=http://127.0.0.1:8080/mcp OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+    # The core makes environment seal keys (t7); its service token comes from .env.example.
+    export LOCKSMITH_CORE_URL="http://127.0.0.1:${LOCKSMITH_CORE_PORT}"
     cd "$root" && exec cargo run -q -p ls-control-plane --bin locksmith-api
 
 # B4 API contract suite: `just api-contract <url>` records a normalised transcript under target/api-contract/;

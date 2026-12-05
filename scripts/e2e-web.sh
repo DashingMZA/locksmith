@@ -79,6 +79,7 @@ if [ "$prepare" = 1 ]; then
   exit 0
 fi
 LOCKSMITH_BIND=127.0.0.1:8080 LOCKSMITH_MCP_RESOURCE_URL=http://127.0.0.1:8080/mcp \
+  LOCKSMITH_CORE_URL="http://127.0.0.1:${LOCKSMITH_CORE_PORT}" \
   target/debug/locksmith-api >"$logs/control-plane.log" 2>&1 &
 pids+=($!)
 wait_for http://127.0.0.1:8080/readyz "the control plane" "$logs/control-plane.log"

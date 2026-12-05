@@ -374,12 +374,12 @@
     {
       "method": "GET",
       "path": "/v1/projects/{project_id}/environments/{environment_id}/seal-key",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "POST",
       "path": "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions",
-      "owner": "nest"
+      "owner": "rust"
     },
     {
       "method": "GET",

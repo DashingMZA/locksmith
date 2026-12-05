@@ -4,8 +4,8 @@ const RUST_MEMBERS =
   "Served by Rust only since AR-7 (members and invites): no second server to compare; covered by services/control-plane tests/members.rs";
 const RUST_ORG =
   "Served by Rust only since AR-7 (list, rename, delete): no second server to compare; covered by services/control-plane tests/orgs.rs";
-const NEST_ONLY_SEAL =
-  "Nest-only (T7): the Rust service has no such route to compare; covered by apps/api sealed.test.ts";
+const RUST_SEAL =
+  "Served by Rust only since AR-7 (sealed secrets): no second server to compare; covered by services/control-plane tests/sealed.rs";
 const RUST_DEFAULTS =
   "Served by Rust only since AR-7 (default environments): no second server to compare; covered by services/control-plane tests/projects.rs";
 const RUST_SESSIONS =
@@ -70,6 +70,6 @@ export const EXCLUDED: Record<string, string> = {
   "POST /v1/invites/accept": RUST_MEMBERS,
   "PATCH /v1/orgs/{org_id}": RUST_ORG,
   "DELETE /v1/orgs/{org_id}": RUST_ORG,
-  "GET /v1/projects/{project_id}/environments/{environment_id}/seal-key": NEST_ONLY_SEAL,
-  "POST /v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions": NEST_ONLY_SEAL,
+  "GET /v1/projects/{project_id}/environments/{environment_id}/seal-key": RUST_SEAL,
+  "POST /v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions": RUST_SEAL,
 };

@@ -1,0 +1,15 @@
+[
+  { "id": "github", "origin": "https://api.github.com", "header": "Authorization", "template": "Bearer {secret}" },
+  { "id": "gitlab", "origin": "https://gitlab.com", "header": "PRIVATE-TOKEN", "template": "{secret}" },
+  { "id": "anthropic", "origin": "https://api.anthropic.com", "header": "x-api-key", "template": "{secret}" },
+  { "id": "openai", "origin": "https://api.openai.com", "header": "Authorization", "template": "Bearer {secret}" },
+  { "id": "stripe", "origin": "https://api.stripe.com", "header": "Authorization", "template": "Bearer {secret}" },
+  { "id": "slack", "origin": "https://slack.com", "header": "Authorization", "template": "Bearer {secret}" },
+  { "id": "sendgrid", "origin": "https://api.sendgrid.com", "header": "Authorization", "template": "Bearer {secret}" },
+  { "id": "resend", "origin": "https://api.resend.com", "header": "Authorization", "template": "Bearer {secret}" },
+  { "id": "huggingface", "origin": "https://huggingface.co", "header": "Authorization", "template": "Bearer {secret}" },
+  { "id": "npm", "origin": "https://registry.npmjs.org", "header": "Authorization", "template": "Bearer {secret}" },
+  { "id": "linear", "origin": "https://api.linear.app", "header": "Authorization", "template": "{secret}" },
+  { "id": "groq", "origin": "https://api.groq.com", "header": "Authorization", "template": "Bearer {secret}" },
+  { "id": "digitalocean", "origin": "https://api.digitalocean.com", "header": "Authorization", "template": "Bearer {secret}" }
+]

@@ -1040,6 +1040,23 @@ export interface paths {
         patch: operations["update_environment"];
         trace?: never;
     };
+    "/v1/projects/{project_id}/environments/{environment_id}/seal-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The environment's seal key (public half and its signature) */
+        get: operations["get_seal_key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/environments/{environment_id}/secrets": {
         parameters: {
             query?: never;
@@ -1075,6 +1092,23 @@ export interface paths {
         head?: never;
         /** Update secret metadata */
         patch: operations["update_secret"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Store a secret version sealed by the client (the server never sees the value) */
+        post: operations["create_sealed_secret_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/versions": {
@@ -2115,163 +2149,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/projects/{project_id}/environments/{environment_id}/seal-key": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: string;
-                    environment_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            environment_id: string;
-                            key_id: string;
-                            org_id: string;
-                            public_key: string;
-                            signature: string;
-                            signing_key_id: string;
-                        };
-                    };
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: string;
-                    environment_id: string;
-                    secret_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        ciphertext: string;
-                        key_id: string;
-                        service?: string;
-                        version: number;
-                        wrapped_dek: string;
-                    };
-                };
-            };
-            responses: {
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            created_at: string;
-                            key_id: string;
-                            secret_id: string;
-                            version: number;
-                        };
-                    };
-                };
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3142,6 +3019,31 @@ export interface components {
             /** Format: int32 */
             version?: number | null;
         };
+        /**
+         * @description A version sealed in the browser: the A0-7 payload under a fresh data key, and that data key
+         *     sealed with HPKE to the environment's seal key. The server never sees the value or the data
+         *     key.
+         */
+        NewSealedVersion: {
+            /** @description A0-7 `secret-payload` blob, base64. */
+            ciphertext: string;
+            /** @description The seal key the data key was sealed to (`SealKey.key_id`). */
+            key_id: string;
+            /**
+             * @description A known service the client detected from the value's prefix before sealing (GW-2), by
+             *     its catalog id. The secret gets that service's relay binding unless it already has one
+             *     a person or a first use set. Never the value.
+             */
+            service?: string | null;
+            /**
+             * Format: int32
+             * @description Must be the next version (the secret's `version_count` + 1); the AEAD binds it, so it
+             *     is fixed before sealing.
+             */
+            version: number;
+            /** @description A0-7 `dek-wrap` blob with alg_id 3 (HPKE), 100 bytes, base64. */
+            wrapped_dek: string;
+        };
         NewSecret: {
             description?: string;
             name: string;
@@ -3630,6 +3532,24 @@ export interface components {
         RevokedSessions: {
             /** Format: int64 */
             revoked: number;
+        };
+        /**
+         * @description An environment's seal key: the public half and the core's Ed25519 signature over
+         *     (org, environment, key id, public key). Public data only: the wrapped private key is never
+         *     returned.
+         */
+        SealKey: {
+            /** Format: uuid */
+            environment_id: string;
+            /** Format: uuid */
+            key_id: string;
+            /** Format: uuid */
+            org_id: string;
+            /** @description X25519 public key, 32 bytes, base64. */
+            public_key: string;
+            /** @description Ed25519 signature, 64 bytes, base64. */
+            signature: string;
+            signing_key_id: string;
         };
         /** @description The KMS-wrapped private half of an environment seal key (t7). Never the key itself. */
         SealKeyMaterial: {
@@ -8895,6 +8815,67 @@ export interface operations {
             };
         };
     };
+    get_seal_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project id */
+                project_id: string;
+                /** @description Environment id */
+                environment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SealKey"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The key service is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_secrets: {
         parameters: {
             query?: {
@@ -9263,6 +9244,111 @@ export interface operations {
                 };
             };
             /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_sealed_secret_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project id */
+                project_id: string;
+                /** @description Environment id */
+                environment_id: string;
+                /** @description Secret id */
+                secret_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSealedVersion"];
+            };
+        };
+        responses: {
+            /** @description Created; version metadata only */
+            201: {
+                headers: {
+                    /** @description URL of the secret's versions */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretVersion"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The seal key changed or `version` is not the next one: re-seal */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported media type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service or key service unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

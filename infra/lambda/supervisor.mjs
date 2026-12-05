@@ -276,6 +276,9 @@ export function childEnvs(p, env = process.env) {
       LOCKSMITH_MIGRATE_ON_START: "0",
       LOCKSMITH_AGENT_SIGNING_KEY: p["agent-signing-key"],
       LOCKSMITH_GATEWAY_SERVICE_TOKEN: p["gateway-service-token"],
+      // The core makes environment seal keys (t7); the Rust API asks it and stores the answer.
+      LOCKSMITH_CORE_URL: `http://127.0.0.1:${ports.core}`,
+      LOCKSMITH_CORE_SERVICE_TOKEN: p["core-service-token"],
     },
     nest: {
       ...base,

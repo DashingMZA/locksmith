@@ -24,6 +24,7 @@ mod members;
 mod orgs;
 pub(crate) mod projects;
 mod responses;
+mod sealed;
 pub(crate) mod secrets;
 mod session;
 pub(crate) mod versions;
@@ -92,6 +93,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(secrets::create, secrets::list))
         .routes(routes!(secrets::get_one, secrets::patch, secrets::delete))
         .routes(routes!(versions::create, versions::list))
+        .routes(routes!(sealed::key))
+        .routes(routes!(sealed::create))
         .routes(routes!(agents::create, agents::list))
         .routes(routes!(agents::get_one, agents::delete))
         .routes(routes!(agents::rotate_enrollment))

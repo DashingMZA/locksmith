@@ -183,6 +183,66 @@ async fn record(
     Ok(())
 }
 
+/// Give a known service's secret that service's relay binding (GW-2), in the caller's
+/// transaction. A secret with no binding gets one; a catalog binding follows the catalog; a
+/// binding a person or a first use set is left alone.
+pub(super) async fn bind_catalog(
+    c: &mut PgConnection,
+    org: OrgBinding,
+    secret_id: Uuid,
+    service: &crate::service_catalog::Service,
+) -> Result<(), ApiError> {
+    let wanted = serde_json::to_value(service.spec(secret_id))
+        .map_err(|_| ApiError::bare(Kind::Internal))?;
+    let rows = sql::query(
+        "SELECT id, kind, source, spec::text AS spec FROM gateway_binding_defs \
+         WHERE spec ->> 'secret_id' = $1",
+    )
+    .bind(secret_id.to_string())
+    .fetch_all(&mut *c)
+    .await?;
+    if rows.is_empty() {
+        let name = format!("{}-{}", service.id, &secret_id.to_string()[..6]);
+        // A name or secret bound meanwhile wins: nothing is made.
+        let made: Option<Uuid> = sql::query_scalar(
+            "INSERT INTO gateway_binding_defs (org_id, kind, name, spec, source, created_by) \
+             VALUES ($1, 'http', $2, $3::jsonb, 'catalog', $4) \
+             ON CONFLICT DO NOTHING RETURNING id",
+        )
+        .bind(org.org_id)
+        .bind(name)
+        .bind(json_param(&wanted)?)
+        .bind(org.user)
+        .fetch_optional(&mut *c)
+        .await?;
+        if let Some(id) = made {
+            let created = kind::BINDING_CREATED;
+            record(c, created, org, id, BindingKind::Http, Some(secret_id)).await?;
+        }
+        return Ok(());
+    }
+    for r in &rows {
+        let source: String = r.try_get("source")?;
+        if stored_kind(r)? != BindingKind::Http || source != "catalog" {
+            continue;
+        }
+        if json_column::<Value>(r, "spec")? == wanted {
+            return Ok(());
+        }
+        let id: Uuid = r.try_get("id")?;
+        sql::query(
+            "UPDATE gateway_binding_defs SET spec = $2::jsonb, updated_at = now() WHERE id = $1",
+        )
+        .bind(id)
+        .bind(json_param(&wanted)?)
+        .execute(&mut *c)
+        .await?;
+        let updated = kind::BINDING_UPDATED;
+        return record(c, updated, org, id, BindingKind::Http, Some(secret_id)).await;
+    }
+    Ok(())
+}
+
 #[utoipa::path(
     get,
     path = "/v1/gateway-bindings",

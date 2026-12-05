@@ -85,7 +85,7 @@ impl<'de> Deserialize<'de> for SecretValue {
     }
 }
 
-fn from_row(secret_id: Uuid, r: &sql::PgRow) -> sql::Result<SecretVersion> {
+pub(super) fn from_row(secret_id: Uuid, r: &sql::PgRow) -> sql::Result<SecretVersion> {
     let version: i32 = r.try_get("version")?;
     Ok(SecretVersion {
         secret_id,

@@ -1,0 +1,509 @@
+//! Browser-sealed secret writes (t7).
+//!
+//! `GET .../seal-key` gives a client the environment's seal key: the public half and the core's
+//! signature over it, which the client checks against its pinned verifying key before sealing.
+//! `POST .../secrets/{secret_id}/sealed-versions` stores what the client sealed. This API never
+//! holds a value, a data key or a seal private key: it stores ciphertext, and the key pair is
+//! made in the core ([`crate::seal_keys`]).
+
+use axum::Json;
+use axum::extract::State;
+use axum::response::Response;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::extract::{ApiJson, ApiPath};
+use super::responses::{ReadErrors, VersionWriteErrors};
+use super::versions::{self, SecretVersion};
+use super::{created, exists_or_404, gateway_bindings};
+use crate::app::AppState;
+use crate::audit;
+use crate::auth::OrgBinding;
+use crate::db::sql::{self, PgConnection, PgRow, Row};
+use crate::problem::{ApiError, Kind, Problem};
+use crate::project_access::ProjectRole;
+use crate::service_catalog;
+
+/// A0-7 header: magic "LS" | format 1 | alg_id | key_id(16).
+const HEADER_LEN: usize = 20;
+/// Header, nonce and tag around an empty payload.
+const MIN_PAYLOAD: usize = 48;
+const ALG_AES_256_GCM: u8 = 1;
+const ALG_HPKE: u8 = 3;
+/// header(20) || enc(32) || ct(32) || tag(16).
+const HPKE_WRAP_LEN: usize = 100;
+const MAX_CIPHERTEXT_CHARS: usize = 100_000;
+const MAX_WRAPPED_CHARS: usize = 200;
+const MAX_SERVICE_CHARS: usize = 32;
+
+/// An environment's seal key: the public half and the core's Ed25519 signature over
+/// (org, environment, key id, public key). Public data only: the wrapped private key is never
+/// returned.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SealKey {
+    pub key_id: Uuid,
+    pub org_id: Uuid,
+    pub environment_id: Uuid,
+    /// X25519 public key, 32 bytes, base64.
+    pub public_key: String,
+    /// Ed25519 signature, 64 bytes, base64.
+    pub signature: String,
+    pub signing_key_id: String,
+}
+
+/// A version sealed in the browser: the A0-7 payload under a fresh data key, and that data key
+/// sealed with HPKE to the environment's seal key. The server never sees the value or the data
+/// key.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewSealedVersion {
+    /// Must be the next version (the secret's `version_count` + 1); the AEAD binds it, so it
+    /// is fixed before sealing.
+    #[schema(minimum = 1, maximum = 2147483647)]
+    pub version: i32,
+    /// The seal key the data key was sealed to (`SealKey.key_id`).
+    pub key_id: String,
+    /// A0-7 `secret-payload` blob, base64.
+    #[schema(max_length = 100000)]
+    pub ciphertext: String,
+    /// A0-7 `dek-wrap` blob with alg_id 3 (HPKE), 100 bytes, base64.
+    #[schema(max_length = 200)]
+    pub wrapped_dek: String,
+    /// A known service the client detected from the value's prefix before sealing (GW-2), by
+    /// its catalog id. The secret gets that service's relay binding unless it already has one
+    /// a person or a first use set. Never the value.
+    #[serde(default)]
+    #[schema(max_length = 32)]
+    pub service: Option<String>,
+}
+
+/// The key id inside an A0-7 blob of algorithm `alg`.
+fn header(blob: &[u8], alg: u8) -> Option<[u8; 16]> {
+    if blob.len() < HEADER_LEN || blob[..4] != [0x4c, 0x53, 1, alg] {
+        return None;
+    }
+    blob[4..HEADER_LEN].try_into().ok()
+}
+
+/// What a request body can be checked for without any key.
+struct Checked {
+    version: i32,
+    number: u32,
+    key_id: Uuid,
+    ciphertext: Vec<u8>,
+    wrapped_dek: Vec<u8>,
+    service: Option<&'static service_catalog::Service>,
+}
+
+fn check(input: NewSealedVersion) -> Result<Checked, ApiError> {
+    let number = u32::try_from(input.version)
+        .ok()
+        .filter(|v| *v >= 1)
+        .ok_or_else(|| ApiError::validation("`version` must be at least 1"))?;
+    if input.ciphertext.len() > MAX_CIPHERTEXT_CHARS {
+        return Err(ApiError::validation("`ciphertext` is too long"));
+    }
+    if input.wrapped_dek.len() > MAX_WRAPPED_CHARS {
+        return Err(ApiError::validation("`wrapped_dek` is too long"));
+    }
+    let ciphertext = B64
+        .decode(input.ciphertext.as_bytes())
+        .ok()
+        .filter(|b| b.len() >= MIN_PAYLOAD && header(b, ALG_AES_256_GCM).is_some())
+        .ok_or_else(|| ApiError::validation("`ciphertext` is not a sealed payload"))?;
+    let wrapped_dek = B64
+        .decode(input.wrapped_dek.as_bytes())
+        .ok()
+        .filter(|b| b.len() == HPKE_WRAP_LEN)
+        .ok_or_else(|| ApiError::validation("`wrapped_dek` is not an HPKE-sealed data key"))?;
+    let sealed_to = header(&wrapped_dek, ALG_HPKE)
+        .ok_or_else(|| ApiError::validation("`wrapped_dek` is not an HPKE-sealed data key"))?;
+    let key_id = Uuid::try_parse(&input.key_id)
+        .ok()
+        .filter(|id| input.key_id.len() == 36 && *id.as_bytes() == sealed_to)
+        .ok_or_else(|| ApiError::validation("`wrapped_dek` was not sealed to `key_id`"))?;
+    let service = match input.service.as_deref() {
+        None => None,
+        Some(id) => Some(
+            Some(id)
+                .filter(|id| id.len() <= MAX_SERVICE_CHARS)
+                .and_then(service_catalog::by_id)
+                .ok_or_else(|| ApiError::validation("`service` is not a known service"))?,
+        ),
+    };
+    Ok(Checked {
+        version: input.version,
+        number,
+        key_id,
+        ciphertext,
+        wrapped_dek,
+        service,
+    })
+}
+
+fn seal_key(r: &PgRow) -> Result<SealKey, ApiError> {
+    let public_key: Vec<u8> = r.try_get("public_key")?;
+    let signature: Vec<u8> = r.try_get("signature")?;
+    Ok(SealKey {
+        key_id: r.try_get("id")?,
+        org_id: r.try_get("org_id")?,
+        environment_id: r.try_get("environment_id")?,
+        public_key: B64.encode(public_key),
+        signature: B64.encode(signature),
+        signing_key_id: r.try_get("signing_key_id")?,
+    })
+}
+
+/// The environment's active seal key, if it has one.
+async fn active(c: &mut PgConnection, environment_id: Uuid) -> Result<Option<SealKey>, ApiError> {
+    sql::query(
+        "SELECT id, org_id, environment_id, public_key, signature, signing_key_id \
+         FROM environment_seal_keys WHERE environment_id = $1 AND status = 'active'",
+    )
+    .bind(environment_id)
+    .fetch_optional(c)
+    .await?
+    .as_ref()
+    .map(seal_key)
+    .transpose()
+}
+
+fn unavailable() -> ApiError {
+    ApiError::new(Kind::Unavailable, "the key service is unavailable")
+}
+
+/// Made by the core on first use. Only someone who may write a value needs the key to seal
+/// one, so it takes the project role `developer`.
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project_id}/environments/{environment_id}/seal-key",
+    operation_id = "get_seal_key",
+    tag = "secrets",
+    summary = "The environment's seal key (public half and its signature)",
+    params(("project_id" = Uuid, Path, description = "Project id"), ("environment_id" = Uuid, Path, description = "Environment id")),
+    responses(
+        (status = 200, description = "OK", body = SealKey),
+        ReadErrors,
+        (status = 503, description = "The key service is unavailable", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn key(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath((project_id, environment_id)): ApiPath<(Uuid, Uuid)>,
+) -> Result<Json<SealKey>, ApiError> {
+    let org_id = org.org_id;
+    let access = state.access(org);
+    let existing = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                access
+                    .require(c, project_id, ProjectRole::Developer)
+                    .await?;
+                exists_or_404(
+                    c,
+                    sql::query_scalar(
+                        "SELECT 1 FROM environments WHERE id = $1 AND project_id = $2",
+                    )
+                    .bind(environment_id)
+                    .bind(project_id),
+                )
+                .await?;
+                active(c, environment_id).await
+            })
+        })
+        .await?;
+    if let Some(key) = existing {
+        return Ok(Json(key));
+    }
+
+    // The core is asked outside any transaction, so a slow key service holds no database
+    // connection. The cause is never forwarded: only its static label is logged.
+    let Some(source) = state.seal_keys() else {
+        tracing::warn!("no seal key source is configured");
+        return Err(unavailable());
+    };
+    let made = source
+        .provision(org_id, environment_id)
+        .await
+        .map_err(|e| {
+            tracing::warn!(reason = e.reason(), "seal key provisioning failed");
+            unavailable()
+        })?;
+
+    // Two first uses at once: the partial unique index keeps one active key, and the loser
+    // reads the winner's. An environment deleted meanwhile fails the foreign key: a 404.
+    let key = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                exists_or_404(
+                    c,
+                    sql::query_scalar(
+                        "SELECT 1 FROM environments WHERE id = $1 AND project_id = $2 FOR SHARE",
+                    )
+                    .bind(environment_id)
+                    .bind(project_id),
+                )
+                .await?;
+                sql::query(
+                    "INSERT INTO environment_seal_keys \
+                     (id, org_id, project_id, environment_id, public_key, wrapped_private_key, \
+                      wrap_key_id, signature, signing_key_id) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+                     ON CONFLICT (org_id, environment_id) WHERE status = 'active' DO NOTHING",
+                )
+                .bind(made.key_id)
+                .bind(org_id)
+                .bind(project_id)
+                .bind(environment_id)
+                .bind(made.public_key.to_vec())
+                .bind(made.wrapped_private_key)
+                .bind(made.wrap_key_id)
+                .bind(made.signature.to_vec())
+                .bind(made.signing_key_id)
+                .execute(&mut *c)
+                .await?;
+                active(c, environment_id)
+                    .await?
+                    .ok_or_else(|| ApiError::bare(Kind::Internal))
+            })
+        })
+        .await?;
+    Ok(Json(key))
+}
+
+/// Checks what can be checked without a key: both A0-7 headers, that the data key was sealed
+/// to this environment's active seal key, and that `version` is the next one (`409` otherwise,
+/// so the client re-seals: the version is inside the AEAD binding). A blob that passes but was
+/// sealed wrongly fails to open at the gateway, which then refuses the call.
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/sealed-versions",
+    operation_id = "create_sealed_secret_version",
+    tag = "secrets",
+    summary = "Store a secret version sealed by the client (the server never sees the value)",
+    params(("project_id" = Uuid, Path, description = "Project id"), ("environment_id" = Uuid, Path, description = "Environment id"), ("secret_id" = Uuid, Path, description = "Secret id")),
+    request_body = NewSealedVersion,
+    responses(
+        (status = 201, description = "Created; version metadata only", body = SecretVersion, headers(("Location" = String, description = "URL of the secret's versions"))),
+        VersionWriteErrors,
+        (status = 409, description = "The seal key changed or `version` is not the next one: re-seal", body = Problem, content_type = "application/problem+json"),
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn create(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath((project_id, environment_id, secret_id)): ApiPath<(Uuid, Uuid, Uuid)>,
+    ApiJson(input): ApiJson<NewSealedVersion>,
+) -> Result<Response, ApiError> {
+    let input = check(input)?;
+    let org_id = org.org_id;
+    let access = state.access(org);
+    let version = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                access
+                    .require(c, project_id, ProjectRole::Developer)
+                    .await?;
+                // The lock gives concurrent writes to one secret consecutive versions.
+                exists_or_404(
+                    c,
+                    sql::query_scalar(
+                        "SELECT 1 FROM secrets WHERE id = $1 AND project_id = $2 \
+                         AND environment_id = $3 FOR UPDATE",
+                    )
+                    .bind(secret_id)
+                    .bind(project_id)
+                    .bind(environment_id),
+                )
+                .await?;
+                let key = active(c, environment_id).await?;
+                if key.map(|k| k.key_id) != Some(input.key_id) {
+                    return Err(ApiError::conflict(
+                        "the environment's seal key changed; fetch it again and re-seal",
+                    ));
+                }
+                let next: i32 = sql::query_scalar(
+                    "SELECT COALESCE(max(version), 0) + 1 FROM secret_versions \
+                     WHERE org_id = $1 AND secret_id = $2",
+                )
+                .bind(org_id)
+                .bind(secret_id)
+                .fetch_one(&mut *c)
+                .await?;
+                if input.version != next {
+                    return Err(ApiError::conflict(
+                        "`version` is not the next version; re-seal for the next one",
+                    ));
+                }
+                let row = sql::query(
+                    "INSERT INTO secret_versions \
+                     (org_id, secret_id, version, ciphertext, wrapped_dek, key_id) \
+                     VALUES ($1, $2, $3, $4, $5, $6) RETURNING version, key_id, created_at",
+                )
+                .bind(org_id)
+                .bind(secret_id)
+                .bind(input.version)
+                .bind(input.ciphertext)
+                .bind(input.wrapped_dek)
+                .bind(format!("seal:{}", input.key_id))
+                .fetch_one(&mut *c)
+                .await?;
+                let version = versions::from_row(secret_id, &row)?;
+                // Who saved which version, in this transaction: a failed append rolls the
+                // version back, so a value is never saved unrecorded.
+                let event = audit::secret_version_created(org.actor(), secret_id, input.number);
+                audit::append(c, org_id, &event).await?;
+                // A known service's relay binding, in the same transaction as the version.
+                if let Some(service) = input.service {
+                    gateway_bindings::bind_catalog(c, org, secret_id, service).await?;
+                }
+                Ok::<_, ApiError>(version)
+            })
+        })
+        .await?;
+    tracing::info!(
+        secret.id = %secret_id,
+        secret.version = version.version,
+        "sealed secret version stored"
+    );
+    Ok(created(
+        format!(
+            "/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/versions"
+        ),
+        version,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blob(alg: u8, key: Uuid, len: usize) -> String {
+        let mut b = vec![0x4c, 0x53, 1, alg];
+        b.extend_from_slice(key.as_bytes());
+        b.resize(len, 9);
+        B64.encode(b)
+    }
+
+    fn body(key: Uuid) -> NewSealedVersion {
+        NewSealedVersion {
+            version: 1,
+            key_id: key.to_string(),
+            ciphertext: blob(ALG_AES_256_GCM, Uuid::from_u128(5), 64),
+            wrapped_dek: blob(ALG_HPKE, key, HPKE_WRAP_LEN),
+            service: None,
+        }
+    }
+
+    fn refused(input: NewSealedVersion) -> String {
+        check(input)
+            .err()
+            .map(|e| format!("{e:?}"))
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn accepts_a_sealed_body() {
+        let key = Uuid::from_u128(0x0198_c0de_0000_7000_8000_0000_0000_0001);
+        let ok = check(NewSealedVersion {
+            service: Some("github".to_owned()),
+            ..body(key)
+        })
+        .ok()
+        .unwrap();
+        assert_eq!(ok.key_id, key);
+        assert_eq!(ok.number, 1);
+        assert_eq!(ok.wrapped_dek.len(), HPKE_WRAP_LEN);
+        assert_eq!(ok.service.unwrap().id, "github");
+    }
+
+    #[test]
+    fn refuses_what_is_not_sealed() {
+        let key = Uuid::from_u128(77);
+        let cases = [
+            (
+                NewSealedVersion {
+                    version: 0,
+                    ..body(key)
+                },
+                "version",
+            ),
+            (
+                NewSealedVersion {
+                    ciphertext: "aHVudGVyMg==".to_owned(),
+                    ..body(key)
+                },
+                "ciphertext",
+            ),
+            (
+                NewSealedVersion {
+                    ciphertext: "not base64!".to_owned(),
+                    ..body(key)
+                },
+                "ciphertext",
+            ),
+            (
+                NewSealedVersion {
+                    ciphertext: blob(ALG_HPKE, key, 64),
+                    ..body(key)
+                },
+                "ciphertext",
+            ),
+            (
+                NewSealedVersion {
+                    ciphertext: blob(ALG_AES_256_GCM, key, 47),
+                    ..body(key)
+                },
+                "ciphertext",
+            ),
+            (
+                NewSealedVersion {
+                    wrapped_dek: blob(ALG_HPKE, key, 99),
+                    ..body(key)
+                },
+                "wrapped_dek",
+            ),
+            (
+                NewSealedVersion {
+                    wrapped_dek: blob(ALG_AES_256_GCM, key, 100),
+                    ..body(key)
+                },
+                "wrapped_dek",
+            ),
+            (
+                NewSealedVersion {
+                    key_id: Uuid::from_u128(78).to_string(),
+                    ..body(key)
+                },
+                "key_id",
+            ),
+            (
+                NewSealedVersion {
+                    key_id: "nope".to_owned(),
+                    ..body(key)
+                },
+                "key_id",
+            ),
+            (
+                NewSealedVersion {
+                    service: Some("unknown".to_owned()),
+                    ..body(key)
+                },
+                "service",
+            ),
+        ];
+        for (input, field) in cases {
+            let problem = refused(input);
+            assert!(problem.contains(field), "{field}: {problem}");
+        }
+    }
+}
