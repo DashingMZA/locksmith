@@ -42,7 +42,7 @@ base64 = "0.22"
 # Not the sqlx facade: it pulls sqlx-sqlite into resolution, which conflicts with ls-vault's
 # rusqlite (see crates/a0-spikes/Cargo.toml). `_rt-tokio` is the facade's `runtime-tokio`.
 # TLS to Postgres (ring, as elsewhere): the cloud database (Aurora) is reached with sslmode=verify-full and
-# the RDS CA bundle as sslrootcert (infra/lambda). Locally the URL has no sslmode and nothing changes.
+# the RDS CA bundle as sslrootcert. Locally the URL has no sslmode and nothing changes.
 sqlx-core = { version = "0.9.0", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-webpki", "migrate", "uuid", "time"] }
 sqlx-postgres = { version = "0.9.0", default-features = false, features = ["migrate", "uuid", "time"] }
 utoipa = { version = "6.0.0", features = ["uuid"] }

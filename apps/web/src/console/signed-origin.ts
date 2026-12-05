@@ -1,6 +1,6 @@
-// The API behind CloudFront's origin access control (the dev console on AWS: infra/lambda). CloudFront signs each
-// request to the Lambda function URL with SigV4, which takes the Authorization header, and it refuses a request body
-// that comes without its SHA-256. So for this origin's API calls the person's bearer token travels in
+// The API behind CloudFront's origin access control (the dev console on AWS, deployed from locksmith-cloud). CloudFront
+// signs each request to the Lambda function URL with SigV4, which takes the Authorization header, and it refuses a
+// request body that comes without its SHA-256. So for this origin's API calls the person's bearer token travels in
 // X-Locksmith-Authorization (the server in front of the API puts it back in Authorization) and every body carries
 // x-amz-content-sha256. Calls to other origins (the sign-in provider) are not touched.
 
