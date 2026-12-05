@@ -23,7 +23,7 @@ import {
 } from "@locksmith/control-plane-client";
 import { buildAuditExport } from "./audit-export";
 import * as seed from "./data";
-import { hostsFrom, requestsFrom } from "./pages/gateway-live";
+import { gatewayBindingHost, hostsFrom, requestsFrom, type BoundHost } from "./pages/gateway-live";
 import { toAction } from "./session-actions";
 import { live } from "./paid";
 import { PLAN_LIMIT, setLivePlan } from "./plans";
@@ -1004,7 +1004,13 @@ export async function load(
     (x) => secretName.get(x) ?? "A removed secret",
   );
   gateway.useReqs.set(reqs);
-  gateway.useHosts.set(hostsFrom(bindings, reqs, NOW));
+  // The org's stored bindings (the Bindings page) name their secret; the published inventory is a self-hosted
+  // gateway's, and the shared cloud gateway publishes none.
+  const stored = gatewayBindings
+    .map(gatewayBindingHost)
+    .filter((b): b is BoundHost => !!b)
+    .map((b) => (b.secret ? { ...b, secret: secretName.get(b.secret) ?? "A removed secret" } : b));
+  gateway.useHosts.set(hostsFrom(bindings, reqs, NOW, stored));
   platform.useNotices.set((notices ?? { items: [] }).items.map(toNotice));
   platform.useChannels.set([]);
   setApi(client);
