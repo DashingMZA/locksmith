@@ -71,7 +71,10 @@ async fn the_catalog_is_seeded_and_a_workspace_with_no_plan_is_on_free_with_no_l
         project(&w, a, n).await.expect(StatusCode::CREATED);
     }
     let e = entitlements(&w, a).await;
-    assert_eq!(e["plan"], json!({ "id": "free", "name": "Free", "rank": 0 }));
+    assert_eq!(
+        e["plan"],
+        json!({ "id": "free", "name": "Free", "rank": 0 })
+    );
     assert_eq!(e["source"], "default");
     assert_eq!(e["features"], json!([]));
     assert_eq!((&e["seats"], &e["ends_at"]), (&Value::Null, &Value::Null));
@@ -288,7 +291,10 @@ async fn an_assigned_plan_gives_its_features_and_seats_until_it_ends_and_stays_i
     )
     .await;
     let e = entitlements(&w, a).await;
-    assert_eq!(e["plan"], json!({ "id": "team", "name": "Team", "rank": 1 }));
+    assert_eq!(
+        e["plan"],
+        json!({ "id": "team", "name": "Team", "rank": 1 })
+    );
     assert_eq!((&e["source"], &e["seats"]), (&json!("assigned"), &json!(4)));
     assert_eq!(e["ends_at"], Value::Null);
     assert!(e["features"].as_array().unwrap().contains(&json!("groups")));
@@ -347,9 +353,11 @@ async fn the_app_role_reads_the_catalog_but_cannot_add_or_remove_a_plan() {
     let (plans, org_plans): (i64, i64) = db
         .without_org(|c| {
             Box::pin(async move {
-                sql::query_as("SELECT (SELECT count(*) FROM plans), (SELECT count(*) FROM org_plans)")
-                    .fetch_one(c)
-                    .await
+                sql::query_as(
+                    "SELECT (SELECT count(*) FROM plans), (SELECT count(*) FROM org_plans)",
+                )
+                .fetch_one(c)
+                .await
             })
         })
         .await

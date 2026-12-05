@@ -221,11 +221,7 @@ pub async fn read(c: &mut PgConnection, org_id: Uuid) -> Result<Entitlements, Ap
 
 /// Call at the top of a paid code path that creates or changes something: `403 plan-feature`
 /// when the workspace's plan does not include `feature`.
-pub async fn require(
-    c: &mut PgConnection,
-    org_id: Uuid,
-    feature: Feature,
-) -> Result<(), ApiError> {
+pub async fn require(c: &mut PgConnection, org_id: Uuid, feature: Feature) -> Result<(), ApiError> {
     if read(c, org_id).await?.has(feature) {
         return Ok(());
     }
