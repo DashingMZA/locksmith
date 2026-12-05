@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::extract::ApiQuery;
 use super::responses::{ListErrors, ReadErrors};
 use super::{DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, all, utc};
+use crate::agent_rights;
 use crate::app::AppState;
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
@@ -231,6 +232,16 @@ const LIST_SQL: &str = "\
            OR target IN (SELECT 'secret:' || s.id FROM secrets s WHERE strpos(lower(s.name), $13) > 0) \
            OR actor IN (SELECT 'user:' || u.id FROM memberships m JOIN users u ON u.id = m.user_id \
                         WHERE strpos(lower(u.email), $13) > 0)) \
+      AND (NOT $14 \
+           OR actor = 'user:' || $15::uuid OR target = 'user:' || $15::uuid \
+           OR strpos(attrs::text, $15::uuid::text) > 0 \
+           OR actor = ANY($17::text[]) OR target = ANY($17::text[]) \
+           OR EXISTS (SELECT 1 FROM secrets s WHERE ($16::uuid[] IS NULL OR s.project_id = ANY($16)) \
+                AND (e.target = 'secret:' || s.id OR strpos(e.attrs::text, s.id::text) > 0)) \
+           OR EXISTS (SELECT 1 FROM projects p WHERE ($16::uuid[] IS NULL OR p.id = ANY($16)) \
+                AND strpos(e.attrs::text, p.id::text) > 0) \
+           OR EXISTS (SELECT 1 FROM environments v WHERE ($16::uuid[] IS NULL OR v.project_id = ANY($16)) \
+                AND strpos(e.attrs::text, v.id::text) > 0)) \
     ORDER BY seq DESC LIMIT $2";
 
 /// The cursor is the last `seq` returned, so paging stays stable while new events are appended.
@@ -291,10 +302,21 @@ pub async fn list_events(
         .map(|c| decode_cursor(c).ok_or_else(|| ApiError::validation("`cursor` is not valid")))
         .transpose()?;
     let f = params.filters()?;
+    let access = state.access(org);
     let mut rows = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                // Owners and admins read every event. A member reads the events of the projects
+                // they may open, the events about themselves and those about their own agents.
+                let restricted = !agent_rights::manages_workspace(&org);
+                let (visible, own_agents) = match org.user.filter(|_| restricted) {
+                    Some(me) => (
+                        agent_rights::visible_projects(c, &org, &access).await?,
+                        agent_rights::own_agent_refs(c, me).await?,
+                    ),
+                    None => (None, Vec::new()),
+                };
                 let rows = sql::query(LIST_SQL)
                     .bind(before)
                     .bind(i64::from(limit) + 1)
@@ -309,6 +331,10 @@ pub async fn list_events(
                     .bind(f.from)
                     .bind(f.to)
                     .bind(f.q)
+                    .bind(restricted)
+                    .bind(org.user)
+                    .bind(visible)
+                    .bind(own_agents)
                     .fetch_all(c)
                     .await?;
                 all(&rows, event_from_row)

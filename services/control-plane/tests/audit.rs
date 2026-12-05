@@ -1159,8 +1159,12 @@ async fn admin_events_are_chained_and_hold_no_canary() {
         ]
     );
     let attrs = |i: usize| rows[i].attrs.as_ref().unwrap().to_json();
+    // A service agent's grant that names no expiry gets the six-month default (GP-7).
+    let mut first = attrs(1);
+    assert!(first["expires_at"]["int"].is_i64(), "{first}");
+    first.as_object_mut().unwrap().remove("expires_at");
     assert_eq!(
-        attrs(1),
+        first,
         json!({"agent_id": {"id": agent}, "mode": {"code": "relay"}, "secret_id": {"id": secret}})
     );
     assert_eq!(attrs(3), json!({"agent_id": {"id": agent}}));

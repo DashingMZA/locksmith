@@ -21,6 +21,7 @@ use super::agents::optional_utc;
 use super::extract::{ApiJson, ApiPath, ApiQuery};
 use super::responses::{ListErrors, ReadErrors, WriteErrors};
 use super::{Page, PageParams, Paged, all, one, utc};
+use crate::agent_rights;
 use crate::app::AppState;
 use crate::audit::DEV_AUTH_ACTOR;
 use crate::auth::OrgBinding;
@@ -219,6 +220,8 @@ pub async fn update_tool(
     ApiPath((layer, tool)): ApiPath<(McpLayer, String)>,
     ApiJson(input): ApiJson<McpToolSettingUpdate>,
 ) -> Result<Json<McpToolSetting>, ApiError> {
+    // A switch applies to everyone in the workspace: owners and admins only.
+    agent_rights::require_manager(&org)?;
     let def = layer
         .tools()
         .into_iter()
@@ -315,6 +318,9 @@ pub async fn revoke_client(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                if !agent_rights::manages_workspace(&org) {
+                    require_own_client(c, &org, row_id).await?;
+                }
                 let row = sql::query(sqlx_core::sql_str::AssertSqlSafe(format!(
                     "UPDATE mcp_clients SET revoked_at = now() \
                      WHERE id = $1 RETURNING {CLIENT_COLS}"
@@ -331,6 +337,43 @@ pub async fn revoke_client(
         revoke_consent_at_issuer(&state, org, &client).await;
     }
     Ok(Json(client))
+}
+
+/// A member revokes only their own clients: on the hub layer one they signed in with (the row's
+/// person is their sign-in), on the agent layer one of their own agents. `404` for an unknown
+/// row, `403` for someone else's.
+async fn require_own_client(
+    c: &mut sqlx_postgres::PgConnection,
+    org: &OrgBinding,
+    row_id: Uuid,
+) -> Result<(), ApiError> {
+    let me = org.user.ok_or_else(ApiError::forbidden)?;
+    let (layer, client_id, principal): (String, String, String) =
+        sql::query_as("SELECT layer, client_id, principal FROM mcp_clients WHERE id = $1")
+            .bind(row_id)
+            .fetch_optional(&mut *c)
+            .await?
+            .ok_or_else(ApiError::not_found)?;
+    let own = if layer == McpLayer::Hub.as_str() {
+        let who: Option<String> =
+            sql::query_scalar("SELECT issuer || '|' || subject FROM users WHERE id = $1")
+                .bind(me)
+                .fetch_optional(&mut *c)
+                .await?;
+        who.as_deref() == Some(principal.as_str())
+    } else {
+        match Uuid::parse_str(&client_id) {
+            Ok(agent_id) => agent_rights::agent_people(c, agent_id)
+                .await?
+                .is_some_and(|p| p.includes(me)),
+            Err(_) => false,
+        }
+    };
+    if own {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden())
+    }
 }
 
 /// Best-effort issuer step after the database revoke (task 4.2). The revoke has committed and the

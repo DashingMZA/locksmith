@@ -32,9 +32,10 @@ use super::{
     Page, PageParams, Paged, all, created, deleted_or_404, exists_or_404, one, utc,
     validate_description, validate_name,
 };
+use crate::agent_rights;
 use crate::agent_token::{AUDIENCE, JwkSet, MintedToken};
 use crate::app::AppState;
-use crate::audit::{self, DEV_AUTH_ACTOR};
+use crate::audit;
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, Row};
 use crate::enrollment::{EnrollmentInput, EnrollmentSecret};
@@ -316,8 +317,8 @@ pub async fn create(
             Box::pin(async move {
                 plans::room(c, org.org_id, Counted::Agents).await?;
                 let row = sql::query(concat!(
-                    "INSERT INTO agents (id, org_id, name, description, enrollment_hash) \
-                     VALUES ($1, $2, $3, $4, $5) RETURNING ",
+                    "INSERT INTO agents (id, org_id, name, description, enrollment_hash, created_by) \
+                     VALUES ($1, $2, $3, $4, $5, $6) RETURNING ",
                     agent_cols!()
                 ))
                 .bind(agent_id)
@@ -325,13 +326,14 @@ pub async fn create(
                 .bind(input.name)
                 .bind(input.description)
                 .bind(hash)
+                .bind(org.user)
                 .fetch_one(&mut *c)
                 .await?;
                 let agent = agent_from_row(&row)?;
                 audit::append(
                     c,
                     org.org_id,
-                    &audit::agent_created(DEV_AUTH_ACTOR, agent_id),
+                    &audit::agent_created(org.actor(), agent_id),
                 )
                 .await?;
                 Ok::<_, ApiError>(agent)
@@ -447,6 +449,7 @@ pub async fn delete(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                agent_rights::require_own_agent(c, &org, agent_id).await?;
                 // The grants go with the agent (ON DELETE CASCADE); count them for the event.
                 let grants: i64 =
                     sql::query_scalar("SELECT count(*) FROM agent_grants WHERE agent_id = $1")
@@ -468,7 +471,7 @@ pub async fn delete(
                 audit::append(
                     c,
                     org.org_id,
-                    &audit::agent_deleted(DEV_AUTH_ACTOR, agent_id, grants),
+                    &audit::agent_deleted(org.actor(), agent_id, grants),
                 )
                 .await?;
                 Ok::<_, ApiError>(status)
@@ -504,6 +507,7 @@ pub async fn rotate_enrollment(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                agent_rights::require_own_agent(c, &org, agent_id).await?;
                 let row = sql::query(concat!(
                     "UPDATE agents SET enrollment_hash = $2, updated_at = now() \
                      WHERE id = $1 RETURNING ",
@@ -514,12 +518,7 @@ pub async fn rotate_enrollment(
                 .fetch_optional(&mut *c)
                 .await?;
                 let agent = one(row, agent_from_row)?;
-                audit::append(
-                    c,
-                    org.org_id,
-                    &audit::agent_rotated(DEV_AUTH_ACTOR, agent_id),
-                )
-                .await?;
+                audit::append(c, org.org_id, &audit::agent_rotated(org.actor(), agent_id)).await?;
                 Ok::<_, ApiError>(agent)
             })
         })
@@ -583,11 +582,12 @@ pub async fn create_grant(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                exists_or_404(
-                    &mut *c,
-                    sql::query_scalar("SELECT 1 FROM agents WHERE id = $1").bind(agent_id),
-                )
-                .await?;
+                // Only to your own agent or a service agent, unless you manage the workspace: a
+                // person's agent never gets another person's access.
+                let people = agent_rights::agent_people(c, agent_id)
+                    .await?
+                    .ok_or_else(ApiError::not_found)?;
+                agent_rights::may_grant_to(&org, &people)?;
                 let (project_id, production): (Uuid, bool) = sql::query_as(
                     "SELECT s.project_id, e.production FROM secrets s \
                      JOIN environments e ON e.org_id = s.org_id AND e.id = s.environment_id \
@@ -687,6 +687,7 @@ pub async fn list_grants(
 ) -> Result<Json<Paged<AgentGrant>>, ApiError> {
     let page: Page = params.resolve()?;
     let source = state.project_access();
+    let access = state.access(org);
     let rows = state
         .db()
         .with_org(org, move |c| {
@@ -698,15 +699,19 @@ pub async fn list_grants(
                 .await?;
                 // A person's agent shows what its person may use now.
                 policy::sync_agent(c, source, org.org_id, agent_id).await?;
+                // Only grants on secrets of projects the caller may open.
+                let visible = agent_rights::visible_projects(c, &org, &access).await?;
                 let rows = sql::query(concat!(
                     "SELECT ",
                     grant_cols!(),
                     " FROM agent_grants g JOIN secrets s ON s.org_id = g.org_id AND s.id = g.secret_id \
-                     WHERE g.agent_id = $1 AND ($2::uuid IS NULL OR g.id > $2) ORDER BY g.id LIMIT $3"
+                     WHERE g.agent_id = $1 AND ($2::uuid IS NULL OR g.id > $2) \
+                     AND ($4::uuid[] IS NULL OR s.project_id = ANY($4)) ORDER BY g.id LIMIT $3"
                 ))
                 .bind(agent_id)
                 .bind(page.after)
                 .bind(page.fetch())
+                .bind(visible)
                 .fetch_all(c)
                 .await?;
                 all(&rows, grant_from_row)
@@ -735,11 +740,14 @@ pub async fn delete_grant(
     org: OrgBinding,
     ApiPath((agent_id, grant_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    revoke_grant_as(&state, org, DEV_AUTH_ACTOR, agent_id, grant_id).await
+    revoke_grant_as(&state, org, org.actor(), agent_id, grant_id).await
 }
 
-/// Revoke a grant, attributing the `grant.revoked` event to `actor` (the console uses the dev
-/// actor until its session lands; the MCP tool passes the verified person).
+/// Revoke a grant, attributing the `grant.revoked` event to `actor` (the console passes the
+/// signed-in person; the MCP tool passes the verified person). Allowed for a workspace manager,
+/// the agent's own people, and anyone who could have given the grant (developer or admin on the
+/// secret's project; production only for those who manage it). A grant on a secret the caller
+/// may not see is a `404`.
 pub async fn revoke_grant_as(
     state: &AppState,
     org: OrgBinding,
@@ -747,10 +755,30 @@ pub async fn revoke_grant_as(
     agent_id: Uuid,
     grant_id: Uuid,
 ) -> Result<StatusCode, ApiError> {
+    let access = state.access(org);
     let status = state
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                if !agent_rights::manages_workspace(&org) {
+                    let secret_id: Uuid = sql::query_scalar(
+                        "SELECT secret_id FROM agent_grants WHERE id = $1 AND agent_id = $2",
+                    )
+                    .bind(grant_id)
+                    .bind(agent_id)
+                    .fetch_optional(&mut *c)
+                    .await?
+                    .ok_or_else(ApiError::not_found)?;
+                    let could = agent_rights::could_give(c, &access, secret_id)
+                        .await?
+                        .ok_or_else(ApiError::not_found)?;
+                    let own = agent_rights::agent_people(c, agent_id)
+                        .await?
+                        .is_some_and(|p| agent_rights::owns(&org, &p));
+                    if !could && !own {
+                        return Err(ApiError::forbidden());
+                    }
+                }
                 let n = sql::query("DELETE FROM agent_grants WHERE id = $1 AND agent_id = $2")
                     .bind(grant_id)
                     .bind(agent_id)
