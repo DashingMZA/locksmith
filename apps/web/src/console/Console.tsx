@@ -762,7 +762,7 @@ export function Console() {
                         <SidebarGroupLabel asChild>
                           <li className="nav-h">Administration</li>
                         </SidebarGroupLabel>
-                        {ws.org && link("members", "User Management", "sessions", seed.members.length)}
+                        {link("members", "User Management", "sessions", seed.members.length)}
                         {link("billing", "Plan and billing", "clock")}
                         {link("projects", "Projects", "s_folder")}
                         {link("environments", "Environments", "s_layers")}

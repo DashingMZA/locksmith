@@ -1,15 +1,21 @@
 import { describe, expect, it, test } from "vitest";
 import {
   type Binding,
+  authOf,
   blankFields,
   fieldsOf,
+  guessFor,
   hostOf,
+  nameFromHost,
   problem,
+  problems,
   sourceLabel,
   specOf,
   targetOf,
+  uniqueName,
   usageFrom,
   usageOf,
+  withAuth,
 } from "./bindings-data";
 
 const S = "0190a3b4-1111-7222-8333-444455556666";
@@ -98,6 +104,54 @@ describe("binding source", () => {
     expect(sourceLabel("first_use")).toBe("First use");
     expect(sourceLabel("manual")).toBe("Manual");
     expect(sourceLabel(undefined)).toBe("Manual");
+  });
+
+  it("reads the auth type from a header and template, and writes it back", () => {
+    expect(authOf("Authorization", "Bearer {secret}")).toBe("bearer");
+    expect(authOf("x-api-key", "{secret}")).toBe("header");
+    expect(authOf("Authorization", "{secret}")).toBe("custom");
+    expect(authOf("Authorization", "Token {secret}")).toBe("custom");
+    const f = { ...blankFields(S), name: "x", origin: "https://api.example.com" };
+    expect(withAuth(f, "header")).toMatchObject({ auth: "header", header: "X-API-Key", template: "{secret}" });
+    expect(withAuth({ ...f, header: "Api-Key" }, "header")).toMatchObject({ header: "Api-Key" });
+    expect(withAuth(withAuth(f, "header"), "bearer")).toMatchObject({
+      header: "Authorization",
+      template: "Bearer {secret}",
+    });
+    // Every auth type that is offered round-trips through the spec the API stores.
+    for (const auth of ["bearer", "header"] as const) {
+      const spec = specOf(withAuth(f, auth));
+      expect(fieldsOf({ id: "b", kind: "http", name: "x", spec }).auth).toBe(auth);
+    }
+  });
+
+  it("refuses an auth type the gateway does not offer yet", () => {
+    const f = { ...blankFields(S), name: "jira", origin: "https://acme.atlassian.net" };
+    expect(problems(f)).toEqual({});
+    expect(problems({ ...f, auth: "basic" }).header).toMatch(/coming soon/);
+  });
+
+  it("fills in a new binding from a secret's name or the host it was used with, never its value", () => {
+    expect(guessFor("STRIPE_SECRET_KEY", [])).toMatchObject({
+      from: "Stripe",
+      name: "stripe",
+      patch: { origin: "https://api.stripe.com", auth: "bearer" },
+    });
+    expect(guessFor("ANTHROPIC_API_KEY", [])?.patch).toMatchObject({ header: "x-api-key", auth: "header" });
+    expect(guessFor("MAPBOX_TOKEN", [{ host: "api.mapbox.com", names: ["MAPBOX_TOKEN"] }])).toMatchObject({
+      from: "api.mapbox.com",
+      name: "mapbox",
+      patch: { origin: "https://api.mapbox.com" },
+    });
+    expect(guessFor("AWS_DEPLOY_KEYS", [])?.kind).toBe("aws");
+    expect(guessFor("TAX_API_KEY", [])).toBeNull();
+  });
+
+  it("names a binding from its host, unique in the workspace", () => {
+    expect(nameFromHost("api.mapbox.com")).toBe("mapbox");
+    expect(nameFromHost("localhost")).toBe("localhost");
+    expect(uniqueName("stripe", ["stripe", "stripe-2"])).toBe("stripe-3");
+    expect(uniqueName("jira", ["stripe"])).toBe("jira");
   });
 });
 
