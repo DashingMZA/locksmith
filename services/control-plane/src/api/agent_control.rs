@@ -22,6 +22,7 @@ use uuid::Uuid;
 use super::extract::{ApiJson, ApiPath};
 use super::responses::{ReadErrors, WriteErrors};
 use super::utc;
+use crate::agent_rights;
 use crate::app::AppState;
 use crate::audit;
 use crate::auth::OrgBinding;
@@ -206,6 +207,7 @@ pub async fn revoke(
                 .ok_or_else(ApiError::not_found)?;
                 let agent_id: Uuid = row.try_get("agent_id")?;
                 let token_jti: Uuid = row.try_get("token_jti")?;
+                agent_rights::require_own_agent(c, &org, agent_id).await?;
                 sql::query(
                     "UPDATE agent_sessions SET revoked_at = now() \
                      WHERE token_jti = $1 AND revoked_at IS NULL",
@@ -244,6 +246,7 @@ pub async fn revoke_all(
     State(state): State<AppState>,
     org: OrgBinding,
 ) -> Result<Json<RevokedSessions>, ApiError> {
+    agent_rights::require_manager(&org)?;
     let revoked = state
         .db()
         .with_org(org, move |c| {
@@ -331,6 +334,7 @@ pub async fn set_pause(
     org: OrgBinding,
     ApiJson(input): ApiJson<NewAgentPause>,
 ) -> Result<Json<AgentPause>, ApiError> {
+    agent_rights::require_manager(&org)?;
     let paused = input.paused;
     state
         .db()
@@ -453,17 +457,19 @@ pub async fn block(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
+                agent_rights::require_own_agent(c, &org, agent_id).await?;
                 let row = sql::query(
                     "UPDATE agents SET blocked_until = CASE \
                        WHEN $2::timestamptz IS NOT NULL THEN $2 \
                        WHEN $3::text IS NOT NULL THEN now() + $3::interval \
-                       ELSE 'infinity'::timestamptz END \
+                       ELSE 'infinity'::timestamptz END, blocked_by = $4 \
                      WHERE id = $1 \
                      RETURNING CASE WHEN isfinite(blocked_until) THEN blocked_until END AS until",
                 )
                 .bind(agent_id)
                 .bind(at)
                 .bind(interval)
+                .bind(org.user)
                 .fetch_optional(&mut *c)
                 .await?
                 .ok_or_else(ApiError::not_found)?;
@@ -514,13 +520,23 @@ pub async fn unblock(
         .db()
         .with_org(org, move |c| {
             Box::pin(async move {
-                super::exists_or_404(
-                    c,
-                    sql::query_scalar("SELECT 1 FROM agents WHERE id = $1").bind(agent_id),
-                )
-                .await?;
+                agent_rights::require_own_agent(c, &org, agent_id).await?;
+                // A member lifts only a block they set themselves on their own agent: a block an
+                // owner or admin set stays until one of them lifts it.
+                if !agent_rights::manages_workspace(&org) {
+                    // Outer `None`: not blocked. Inner `None`: blocked by the dev header.
+                    let block: Option<Option<Uuid>> = sql::query_scalar(
+                        "SELECT blocked_by FROM agents WHERE id = $1 AND blocked_until > now()",
+                    )
+                    .bind(agent_id)
+                    .fetch_optional(&mut *c)
+                    .await?;
+                    if block.is_some_and(|by| by.is_none() || by != org.user) {
+                        return Err(ApiError::forbidden());
+                    }
+                }
                 let changed = sql::query(
-                    "UPDATE agents SET blocked_until = NULL \
+                    "UPDATE agents SET blocked_until = NULL, blocked_by = NULL \
                      WHERE id = $1 AND blocked_until > now()",
                 )
                 .bind(agent_id)

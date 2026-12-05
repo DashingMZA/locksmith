@@ -1,0 +1,401 @@
+//! Who may act on agents, grants, workspace-wide switches and Activity (owner decision
+//! 2026-12-05): members act on their own agents, owners and admins on all of them; a grant goes
+//! only to your own agent or a service agent; a grant is revoked by whoever could give it or the
+//! agent's own person; members read the Activity of their projects, themselves and their agents.
+
+mod common;
+
+use axum::http::StatusCode;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use common::people::World;
+use ls_control_plane::agent_token::AgentTokenSigner;
+use ls_control_plane::app::{AgentOAuth, AppState};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const CONSOLE: &str = "https://console.example.test";
+const REDIRECT: &str = "http://localhost:53682/callback";
+
+fn configure(s: AppState) -> AppState {
+    let signer = AgentTokenSigner::from_seed(Zeroizing::new([0x5c; 32])).unwrap();
+    s.with_agent_signer(signer)
+        .with_agent_oauth(AgentOAuth::new(CONSOLE, None))
+}
+
+fn id(v: &Value) -> Uuid {
+    v["id"].as_str().unwrap().parse().unwrap()
+}
+
+/// A workspace olga owns with bob as a member, one project with a development and a production
+/// secret.
+struct Team {
+    w: World,
+    org: Uuid,
+    bob: Uuid,
+    dev_key: Uuid,
+    prod_key: Uuid,
+}
+
+impl Team {
+    async fn new() -> Self {
+        let w = World::start_with(configure).await;
+        w.person("olga").await;
+        let bob = w.person("bob").await.id;
+        let org = id(&w
+            .as_("olga")
+            .post("/v1/orgs", json!({ "name": "roles" }))
+            .await
+            .expect(StatusCode::CREATED)
+            .body);
+        w.plant(org, bob, "member").await;
+        let project = id(&w
+            .as_("olga")
+            .org(org)
+            .post("/v1/projects", json!({ "name": "payments" }))
+            .await
+            .expect(StatusCode::CREATED)
+            .body);
+        let envs = w
+            .as_("olga")
+            .org(org)
+            .get(&format!("/v1/projects/{project}/environments"))
+            .await
+            .expect(StatusCode::OK)
+            .body;
+        let env = |production: bool| -> Uuid {
+            id(envs["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["production"] == production)
+                .unwrap())
+        };
+        let (dev_env, prod_env) = (env(false), env(true));
+        let secret = |env: Uuid, name: &'static str| {
+            let w = &w;
+            async move {
+                id(&w
+                    .as_("olga")
+                    .org(org)
+                    .post(
+                        &format!("/v1/projects/{project}/environments/{env}/secrets"),
+                        json!({ "name": name }),
+                    )
+                    .await
+                    .expect(StatusCode::CREATED)
+                    .body)
+            }
+        };
+        let dev_key = secret(dev_env, "DEV_KEY").await;
+        let prod_key = secret(prod_env, "PROD_KEY").await;
+        Self {
+            w,
+            org,
+            bob,
+            dev_key,
+            prod_key,
+        }
+    }
+
+    async fn register(&self, who: &str, name: &str) -> Uuid {
+        id(&self
+            .w
+            .as_(who)
+            .org(self.org)
+            .post("/v1/agents", json!({ "name": name }))
+            .await
+            .expect(StatusCode::CREATED)
+            .body["agent"])
+    }
+
+    async fn grant(&self, who: &str, agent: Uuid, secret: Uuid) -> common::people::Reply {
+        self.w
+            .as_(who)
+            .org(self.org)
+            .post(
+                &format!("/v1/agents/{agent}/grants"),
+                json!({ "secret_id": secret }),
+            )
+            .await
+    }
+
+    async fn block(&self, who: &str, agent: Uuid) -> common::people::Reply {
+        self.w
+            .as_(who)
+            .org(self.org)
+            .put(
+                &format!("/v1/agents/{agent}/block"),
+                json!({ "duration": "1h" }),
+            )
+            .await
+    }
+
+    async fn unblock(&self, who: &str, agent: Uuid) -> common::people::Reply {
+        self.w
+            .as_(who)
+            .org(self.org)
+            .delete(&format!("/v1/agents/{agent}/block"))
+            .await
+    }
+
+    /// Connect an MCP client as `who` (sign in + Allow) and return its agent.
+    async fn connect(&self, who: &str) -> Uuid {
+        let r = self
+            .w
+            .anonymous()
+            .post(
+                "/v1/oauth/register",
+                json!({ "client_name": "Claude Code", "redirect_uris": [REDIRECT] }),
+            )
+            .await
+            .expect(StatusCode::CREATED);
+        let client_id = r.body["client_id"].as_str().unwrap().to_owned();
+        let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let r = self
+            .w
+            .as_(who)
+            .org(self.org)
+            .post(
+                "/v1/oauth/authorize",
+                json!({
+                    "client_id": client_id, "redirect_uri": REDIRECT,
+                    "code_challenge": challenge, "code_challenge_method": "S256",
+                }),
+            )
+            .await
+            .expect(StatusCode::OK);
+        id(&r.body["agent"])
+    }
+
+    /// The event codes `who` reads in Activity, with their targets.
+    async fn activity(&self, who: &str) -> Vec<(String, String)> {
+        let r = self
+            .w
+            .as_(who)
+            .org(self.org)
+            .get("/v1/audit/events?limit=100")
+            .await
+            .expect(StatusCode::OK);
+        r.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e["kind"].as_str().unwrap().to_owned(),
+                    e["target"].as_str().unwrap_or("").to_owned(),
+                )
+            })
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn members_act_on_their_own_agents_and_owners_on_every_agent() {
+    let t = Team::new().await;
+    let olga_bot = t.register("olga", "olga-bot").await;
+    let bob_bot = t.register("bob", "bob-bot").await;
+
+    // Someone else's agent: no delete, no reset, no block.
+    let path = format!("/v1/agents/{olga_bot}");
+    t.w.as_("bob")
+        .org(t.org)
+        .delete(&path)
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    t.w.as_("bob")
+        .org(t.org)
+        .post(&format!("{path}/enrollment-secret"), json!({}))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    t.block("bob", olga_bot).await.expect(StatusCode::FORBIDDEN);
+
+    // His own agent: he blocks it and lifts his own block.
+    t.block("bob", bob_bot).await.expect(StatusCode::OK);
+    t.unblock("bob", bob_bot).await.expect(StatusCode::OK);
+
+    // A block the owner set stays until an owner or admin lifts it.
+    t.block("olga", bob_bot).await.expect(StatusCode::OK);
+    t.unblock("bob", bob_bot)
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    t.unblock("olga", bob_bot).await.expect(StatusCode::OK);
+
+    // The owner resets any agent; bob deletes his own.
+    t.w.as_("olga")
+        .org(t.org)
+        .post(
+            &format!("/v1/agents/{bob_bot}/enrollment-secret"),
+            json!({}),
+        )
+        .await
+        .expect(StatusCode::OK);
+    t.w.as_("bob")
+        .org(t.org)
+        .delete(&format!("/v1/agents/{bob_bot}"))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_grant_goes_only_to_your_own_agent_or_a_service_agent() {
+    let t = Team::new().await;
+    let olga_agent = t.connect("olga").await;
+    let bob_agent = t.connect("bob").await;
+    let service = t.register("olga", "deploy-bot").await;
+
+    // Another person's agent never gets bob's access.
+    t.grant("bob", olga_agent, t.dev_key)
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    // A service agent, or his own agent, does.
+    t.grant("bob", service, t.dev_key)
+        .await
+        .expect(StatusCode::CREATED);
+    t.w.as_("olga")
+        .org(t.org)
+        .post(
+            &format!("/v1/agents/{bob_agent}/grants"),
+            json!({ "secret_id": t.prod_key }),
+        )
+        .await
+        .expect(StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn a_grant_is_revoked_by_whoever_could_give_it_or_the_agents_own_person() {
+    let t = Team::new().await;
+    let service = t.register("olga", "deploy-bot").await;
+    let dev = id(&t
+        .grant("olga", service, t.dev_key)
+        .await
+        .expect(StatusCode::CREATED)
+        .body);
+    let prod = id(&t
+        .grant("olga", service, t.prod_key)
+        .await
+        .expect(StatusCode::CREATED)
+        .body);
+    // Bob could not give production, so he cannot take it away; development he can.
+    t.w.as_("bob")
+        .org(t.org)
+        .delete(&format!("/v1/agents/{service}/grants/{prod}"))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    t.w.as_("bob")
+        .org(t.org)
+        .delete(&format!("/v1/agents/{service}/grants/{dev}"))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    // His own agent's production grant he may revoke, though he could not give it.
+    let mine = t.register("bob", "bob-bot").await;
+    let given = id(&t
+        .grant("olga", mine, t.prod_key)
+        .await
+        .expect(StatusCode::CREATED)
+        .body);
+    t.w.as_("bob")
+        .org(t.org)
+        .delete(&format!("/v1/agents/{mine}/grants/{given}"))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    // The ledger names the person, not the dev service.
+    let actors: Vec<String> = t.w.ledger(t.org).await.into_iter().map(|e| e.1).collect();
+    assert!(
+        actors.iter().any(|a| a == &format!("user:{}", t.bob)),
+        "{actors:?}"
+    );
+}
+
+#[tokio::test]
+async fn workspace_wide_switches_are_for_owners_and_admins() {
+    let t = Team::new().await;
+    let bob = |m: &str| t.w.as_("bob").org(t.org).header("x-test", m);
+    bob("pause")
+        .put("/v1/orgs/current/agent-pause", json!({ "paused": true }))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    bob("revoke-all")
+        .post("/v1/agent-sessions/revoke-all", json!({}))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    let tools =
+        t.w.as_("olga")
+            .org(t.org)
+            .get("/v1/mcp/tools")
+            .await
+            .expect(StatusCode::OK);
+    let tool = tools.body["items"][0].clone();
+    let path = format!(
+        "/v1/mcp/tools/{}/{}",
+        tool["layer"].as_str().unwrap(),
+        tool["tool"].as_str().unwrap()
+    );
+    bob("tool")
+        .put(&path, json!({ "enabled": false }))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    bob("workload")
+        .delete(&format!("/v1/workload-identities/{}", Uuid::now_v7()))
+        .await
+        .expect(StatusCode::FORBIDDEN);
+
+    // The owner may; an admin too.
+    t.w.as_("olga")
+        .org(t.org)
+        .put("/v1/orgs/current/agent-pause", json!({ "paused": true }))
+        .await
+        .expect(StatusCode::OK);
+    t.w.exec(
+        "UPDATE memberships SET role = 'admin' WHERE org_id = $1 AND user_id = $2",
+        &[t.org, t.bob],
+    )
+    .await;
+    bob("pause")
+        .put("/v1/orgs/current/agent-pause", json!({ "paused": false }))
+        .await
+        .expect(StatusCode::OK);
+    bob("tool")
+        .put(&path, json!({ "enabled": false }))
+        .await
+        .expect(StatusCode::OK);
+}
+
+#[tokio::test]
+async fn members_read_the_activity_of_their_projects_themselves_and_their_agents() {
+    let t = Team::new().await;
+    let olga_bot = t.register("olga", "olga-bot").await;
+    let bob_bot = t.register("bob", "bob-bot").await;
+    t.grant("olga", olga_bot, t.dev_key)
+        .await
+        .expect(StatusCode::CREATED);
+    t.w.as_("olga")
+        .org(t.org)
+        .put("/v1/orgs/current/agent-pause", json!({ "paused": true }))
+        .await
+        .expect(StatusCode::OK);
+
+    let has = |events: &[(String, String)], kind: &str, target: &str| {
+        events.iter().any(|(k, g)| k == kind && g == target)
+    };
+    let olga_bot_ref = format!("agent:{olga_bot}");
+    let bob_bot_ref = format!("agent:{bob_bot}");
+
+    // The owner reads everything.
+    let all = t.activity("olga").await;
+    assert!(has(&all, "agent.created", &olga_bot_ref), "{all:?}");
+    assert!(has(&all, "agent.created", &bob_bot_ref), "{all:?}");
+    assert!(all.iter().any(|(k, _)| k == "agents.paused"), "{all:?}");
+
+    // Bob reads his own agent, and the grant on a secret of his project, but not olga's agent
+    // being registered or the workspace being paused.
+    let mine = t.activity("bob").await;
+    assert!(has(&mine, "agent.created", &bob_bot_ref), "{mine:?}");
+    assert!(mine.iter().any(|(k, _)| k == "grant.created"), "{mine:?}");
+    assert!(!has(&mine, "agent.created", &olga_bot_ref), "{mine:?}");
+    assert!(!mine.iter().any(|(k, _)| k == "agents.paused"), "{mine:?}");
+}
