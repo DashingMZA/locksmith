@@ -1,6 +1,7 @@
 // The Activity pages: the audit ledger with filters. Connected to the API, every filter runs on the server
 // (`GET /v1/audit/events`), so a filter reaches the whole ledger and not only the page loaded. On sample data the same
 // picks filter the sample events in the browser.
+import { AGENT_TYPE } from "./agentName";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import type { AuditFilter } from "@locksmith/control-plane-client";
@@ -81,7 +82,7 @@ const ACTOR_TYPES: [label: string, type: "user" | "agent" | "service"][] = [
   ["Agents", "agent"],
   ["Locksmith", "service"],
 ];
-const AGENT_TYPES = { person: "Person's agent", service: "Service" } as const;
+const AGENT_TYPES = AGENT_TYPE;
 /** The When filter: a window ending now, in seconds. */
 const WINDOWS: [label: string, secs: number][] = [
   ["Last hour", 3600],

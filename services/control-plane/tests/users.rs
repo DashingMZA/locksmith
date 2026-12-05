@@ -198,6 +198,16 @@ async fn users_email_claim_is_refreshed_on_sign_in() {
         .await
         .unwrap();
     assert_eq!(email.as_deref(), Some("new@example.com"));
+
+    // A token without an email claim keeps the address on record.
+    users::resolve(&db, &identity("s", None, true))
+        .await
+        .unwrap();
+    let kept: Option<String> = sql::query_scalar("SELECT email FROM users")
+        .fetch_one(&mut c)
+        .await
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some("new@example.com"));
 }
 
 fn sqlstate(e: &sql::Error) -> Option<String> {

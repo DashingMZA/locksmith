@@ -65,7 +65,7 @@ describe("auditFilterOf", () => {
   });
 
   test("filters on who acted combine with AND, and an empty overlap matches nothing", () => {
-    expect(auditFilterOf({ f: { agentType: ["Person's agent"], client: ["Cursor"] }, q: "" }, l)).toEqual({
+    expect(auditFilterOf({ f: { agentType: ["User's agent"], client: ["Cursor"] }, q: "" }, l)).toEqual({
       actor: ["agent:a2"],
     });
     expect(auditFilterOf({ f: { person: ["dana@acme.example"], agent: ["Cursor"] }, q: "" }, l)).toBeNull();

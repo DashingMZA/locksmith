@@ -1,6 +1,7 @@
 // Agent Gateway > Grants: which agent may use which secret through the gateway, across the workspace. One row per
 // grant, with search, filters, a kebab per row and bulk changes for the rows ticked. Reads and changes the console's
 // one copy of secrets (Console.tsx), so the agent panel and the Secrets pages agree at once.
+import { AGENT_TYPE } from "./agentName";
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { ActionBar } from "@locksmith-hq/ui/action-bar";
@@ -56,7 +57,7 @@ interface Row {
   g: Grant;
   agent: Agent | undefined;
   person: string;
-  type: "Person's agent" | "Service";
+  type: (typeof AGENT_TYPE)[keyof typeof AGENT_TYPE];
   expiry: "No expiry" | "Ends within a day" | "Has an end date" | "Expired";
   access: "Relay" | "Delegated credentials";
 }
@@ -101,7 +102,7 @@ export function Grants({ db }: { db: GrantsDb }) {
             g,
             agent,
             person: personOf(agent),
-            type: agent?.profile?.type === "person" ? "Person's agent" : "Service",
+            type: agent?.profile?.type === "person" ? AGENT_TYPE.person : "Service",
             expiry: expiryOf(g.expires),
             access: g.mode === "delegate" ? "Delegated credentials" : "Relay",
           };
@@ -261,7 +262,7 @@ export function Grants({ db }: { db: GrantsDb }) {
         filters={[
           { key: "person", label: "Person", options: options((r) => r.person) },
           { key: "agent", label: "Agent", options: options((r) => r.g.agent) },
-          { key: "type", label: "Agent type", options: ["Person's agent", "Service"] },
+          { key: "type", label: "Agent type", options: [AGENT_TYPE.person, "Service"] },
           { key: "project", label: "Project", options: options((r) => r.s.project) },
           { key: "env", label: "Environment", options: options((r) => r.s.env) },
           { key: "secret", label: "Secret", options: options((r) => r.s.name) },
@@ -313,8 +314,8 @@ export function Grants({ db }: { db: GrantsDb }) {
             )
           }
         >
-          A person's agent can use what its person may use, through the person's projects. Give a service agent access
-          to the secrets it needs here.
+          A user's agent can use what its user may use, through the user's projects. Give a service agent access to the
+          secrets it needs here.
         </EmptyState>
       ) : (
         <div className="table-wrap">
@@ -518,8 +519,8 @@ function GiveAccess({ open, onClose, db }: { open: boolean; onClose: () => void;
           <SheetHeader>
             <SheetTitle>Give access</SheetTitle>
             <SheetDescription>
-              The agent can ask the gateway to use the secret. It is never handed the value. A person's agent already
-              has its person's access, so this is mostly for service agents.
+              The agent can ask the gateway to use the secret. It is never handed the value. A user's agent already has
+              its user's access, so this is mostly for service agents.
             </SheetDescription>
           </SheetHeader>
           <div className="grid gap-4 px-4">

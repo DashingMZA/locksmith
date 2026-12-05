@@ -196,13 +196,15 @@ async fn resolve_in_tx(
     })
 }
 
-/// A known identity: bind its org and keep its email claim current.
+/// A known identity: bind its org and keep its email claim current. A token without an email
+/// claim (an access token from an issuer that puts it only in the ID token) keeps the stored one:
+/// the console and agent names show it ("Claude Code (dana@acme.example)").
 async fn known(
     c: &mut sql::PgConnection,
     (user_id, org_id, stored_email): (Uuid, Uuid, Option<String>),
     email: Option<&str>,
 ) -> Result<ResolvedUser, ApiError> {
-    if stored_email.as_deref() != email {
+    if email.is_some() && stored_email.as_deref() != email {
         bind_org(c, org_id).await?;
         sql::query("UPDATE users SET email = $1, email_verified = true WHERE id = $2")
             .bind(email)
