@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Locksmith agent hooks</title>
+  <!--
+    A detail of docs/architecture.html, drawn with the diagram-design skill (default skin, 1280 wide).
+    To update: "/diagram-design:diagram-design update docs/architecture-agent-hooks.html: <what changed>".
+    Budget: 9 boxes, 12 arrows, 2 orange elements. Geometry sits on a 4px grid.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --color-link:    #2e5aa8;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1360px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.75rem;
+    }
+
+
+    .note { max-width: 70ch; font-size: 0.9rem; line-height: 1.5; color: var(--color-muted); margin-bottom: 1rem; }
+    .links { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 0.5rem; }
+    .links:last-of-type { margin-bottom: 1.5rem; }
+    .links a {
+      font-size: 0.8rem; line-height: 1; padding: 7px 10px; border-radius: 6px; text-decoration: none;
+      color: var(--color-ink); background: #ffffff; border: 1px solid rgba(45,49,66,0.16);
+    }
+    .links a:hover { border-color: var(--color-ink); }
+    .links a:focus-visible { outline: 2px solid #2e5aa8; outline-offset: 2px; }
+    .links a[aria-current="page"] { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-paper); }
+    .links.sub a { font-size: 0.75rem; padding: 6px 8px; background: transparent; }
+    .links.sub a[aria-current="page"] { background: rgba(45,49,66,0.08); color: var(--color-ink); border-color: rgba(45,49,66,0.45); font-weight: 600; }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <h1>Agent hooks: a tool call is checked before it runs</h1>
+    <p class="note"><code>smith init</code> installs the hooks for Claude Code, Cursor, Codex, Gemini CLI, Copilot, Cline, opencode and Kiro. They see shell commands, file reads, edits, searches and prompts before the agent's tool runs. A rule can also ask you instead of refusing. The hooks keep an honest agent on the safe path; the lease and the relays are what hold when one is not.</p>
+    <nav class="links" aria-label="Diagram types">
+      <a href="architecture-getting-started.html">Start here</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="architecture-sign-in.html">Sequences</a>
+      <a href="architecture-relay-checks.html" aria-current="page">Flowcharts</a>
+      <a href="architecture-agent-session.html">States</a>
+      <a href="architecture-local-stack.html">Deployment</a>
+      <a href="architecture-database-schema.html">Database schema</a>
+    </nav>
+    <nav class="links sub" aria-label="Flowcharts diagrams">
+      <a href="architecture-relay-checks.html">Relay checks</a>
+      <a href="architecture-agent-hooks.html" aria-current="page">Agent hooks</a>
+      <a href="architecture-deletion.html">Deletion</a>
+    </nav>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-agent-hooks-title architecture-agent-hooks-desc">
+        <title id="architecture-agent-hooks-title">Locksmith agent hooks</title>
+        <desc id="architecture-agent-hooks-desc">Flowchart of the agent hooks: each agent tool call is checked in turn for touching a secret file such as .env, .pem or id_rsa, for dumping the environment or revealing a secret, and for carrying a secret value in a command or prompt. A yes at any check blocks the call and tells the agent the reason and what to do instead, such as smith run or smith ls. If every answer is no, the tool call runs.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Arrows (behind shapes) -->
+        <path d="M 420,112 V 144" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 540,180 H 740" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 540,284 H 740" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 540,388 H 740" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 420,216 V 248" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 420,320 V 352" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 420,424 V 456" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <!-- Branch labels -->
+        <rect x="626" y="162" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="171" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+        <rect x="626" y="266" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="275" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+        <rect x="626" y="370" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="379" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+        <rect x="434" y="226" width="20" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="235" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO</text>
+        <rect x="434" y="330" width="20" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="339" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO</text>
+        <rect x="434" y="434" width="20" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="443" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO</text>
+        <!-- Terminal: Agent tool call -->
+        <rect x="320" y="72" width="200" height="40" rx="20" fill="#f5f5f5"/>
+        <rect x="320" y="72" width="200" height="40" rx="20" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="96" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Agent tool call</text>
+        <!-- Decision: Touches a secret file? -->
+        <polygon points="420,144 540,180 420,216 300,180" fill="#f5f5f5"/>
+        <polygon points="420,144 540,180 420,216 300,180" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="181" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Touches a secret file?</text>
+        <text x="420" y="194" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">.env · .pem · id_rsa</text>
+        <!-- Decision: Dumps env or reveals? -->
+        <polygon points="420,248 540,284 420,320 300,284" fill="#f5f5f5"/>
+        <polygon points="420,248 540,284 420,320 300,284" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="285" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Dumps env or reveals?</text>
+        <text x="420" y="298" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">env-dump · smith-reveal</text>
+        <!-- Decision: Carries a secret value? -->
+        <polygon points="420,352 540,388 420,424 300,388" fill="#f5f5f5"/>
+        <polygon points="420,352 540,388 420,424 300,388" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="389" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Carries a secret value?</text>
+        <text x="420" y="402" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">in a command or prompt</text>
+        <!-- Terminal: The tool call runs -->
+        <rect x="320" y="456" width="200" height="40" rx="20" fill="#f5f5f5"/>
+        <rect x="320" y="456" width="200" height="40" rx="20" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="420" y="480" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">The tool call runs</text>
+        <!-- Refusal -->
+        <rect x="740" y="144" width="240" height="280" rx="6" fill="#f5f5f5"/>
+        <rect x="740" y="144" width="240" height="280" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="748" y="152" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="764" y="161" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DENY</text>
+        <text x="860" y="274" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Blocked by Locksmith</text>
+        <text x="860" y="290" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">the reason, and what to do instead</text>
+        <text x="860" y="306" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">smith run · smith ls</text>
+        <!-- Legend strip -->
+        <line x1="40" y1="524" x2="1240" y2="524" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="544" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+        <rect x="40" y="564" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="60" y="572" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Nothing secret is involved</text>
+        <rect x="216" y="564" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="236" y="572" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">The tool call does not run</text>
+        <line x1="392" y1="570" x2="420" y2="570" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="428" y="572" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Every rule passed</text>
+        <line x1="544" y1="570" x2="572" y2="570" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="580" y="572" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Next rule, or refusal</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

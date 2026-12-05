@@ -72,12 +72,25 @@
   <div class="frame">
     <h1>One relayed call: every check runs before the key is touched</h1>
     <p class="note"><code>POST /v1/relay</code> on the gateway. A refusal at any check stops the call before the ciphertext is fetched, and a failed audit write stops it too.</p>
-    <nav class="links" aria-label="Architecture diagrams">
-      <a href="architecture.html">Overview</a>
-      <a href="architecture-relay-request.html" aria-current="page">Relay request</a>
-      <a href="architecture-local-broker.html">Local broker</a>
-      <a href="architecture-secret-encryption.html">Secret encryption</a>
+    <nav class="links" aria-label="Diagram types">
+      <a href="architecture-getting-started.html">Start here</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="architecture-sign-in.html" aria-current="page">Sequences</a>
+      <a href="architecture-relay-checks.html">Flowcharts</a>
+      <a href="architecture-agent-session.html">States</a>
+      <a href="architecture-local-stack.html">Deployment</a>
       <a href="architecture-database-schema.html">Database schema</a>
+    </nav>
+    <nav class="links sub" aria-label="Sequences diagrams">
+      <a href="architecture-sign-in.html">Signing in</a>
+      <a href="architecture-invite-member.html">Inviting a member</a>
+      <a href="architecture-secret-write.html">Storing a secret</a>
+      <a href="architecture-agent-enrollment.html">Agent enrollment</a>
+      <a href="architecture-mcp-sign-in.html">MCP sign-in</a>
+      <a href="architecture-ci-sign-in.html">CI sign-in</a>
+      <a href="architecture-relay-request.html" aria-current="page">Relay request</a>
+      <a href="architecture-revoke-grant.html">Revoking a grant</a>
+      <a href="architecture-smith-run.html">smith run</a>
     </nav>
 
     <div class="diagram-container">

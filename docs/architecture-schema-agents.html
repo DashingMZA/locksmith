@@ -72,16 +72,18 @@
   <div class="frame">
     <h1>Agents: grants, sessions, profile and budget all hang off one agent row</h1>
     <p class="note">Read from <code>services/control-plane/migrations</code>. Every table carries <code>org_id</code> under forced row-level security. A grant ties one agent to one secret with a mode and an expiry.</p>
-    <nav class="links" aria-label="Architecture diagrams">
-      <a href="architecture.html">Overview</a>
-      <a href="architecture-relay-request.html">Relay request</a>
-      <a href="architecture-local-broker.html">Local broker</a>
-      <a href="architecture-secret-encryption.html">Secret encryption</a>
+    <nav class="links" aria-label="Diagram types">
+      <a href="architecture-getting-started.html">Start here</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="architecture-sign-in.html">Sequences</a>
+      <a href="architecture-relay-checks.html">Flowcharts</a>
+      <a href="architecture-agent-session.html">States</a>
+      <a href="architecture-local-stack.html">Deployment</a>
       <a href="architecture-database-schema.html" aria-current="page">Database schema</a>
     </nav>
-    <nav class="links sub" aria-label="Schema diagrams">
+    <nav class="links sub" aria-label="Database schema diagrams">
       <a href="architecture-database-schema.html">Secrets</a>
-      <a href="architecture-schema-people.html">People and groups</a>
+      <a href="architecture-schema-people.html">People</a>
       <a href="architecture-schema-project-settings.html">Project settings</a>
       <a href="architecture-schema-agents.html" aria-current="page">Agents</a>
       <a href="architecture-schema-agent-sign-in.html">Agent sign-in and MCP</a>
@@ -89,7 +91,7 @@
       <a href="architecture-schema-oauth.html">OAuth connections</a>
       <a href="architecture-schema-audit-ledger.html">Audit ledger</a>
       <a href="architecture-schema-notifications.html">Notifications</a>
-      <a href="architecture-schema-retention.html">Audit streaming and deleted rows</a>
+      <a href="architecture-schema-retention.html">Deleted rows</a>
     </nav>
 
     <div class="diagram-container">

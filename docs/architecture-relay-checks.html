@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Locksmith relay checks</title>
+  <!--
+    A detail of docs/architecture.html, drawn with the diagram-design skill (default skin, 1280 wide).
+    To update: "/diagram-design:diagram-design update docs/architecture-relay-checks.html: <what changed>".
+    Budget: 9 boxes, 12 arrows, 2 orange elements. Geometry sits on a 4px grid.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --color-link:    #2e5aa8;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1360px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.75rem;
+    }
+
+
+    .note { max-width: 70ch; font-size: 0.9rem; line-height: 1.5; color: var(--color-muted); margin-bottom: 1rem; }
+    .links { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 0.5rem; }
+    .links:last-of-type { margin-bottom: 1.5rem; }
+    .links a {
+      font-size: 0.8rem; line-height: 1; padding: 7px 10px; border-radius: 6px; text-decoration: none;
+      color: var(--color-ink); background: #ffffff; border: 1px solid rgba(45,49,66,0.16);
+    }
+    .links a:hover { border-color: var(--color-ink); }
+    .links a:focus-visible { outline: 2px solid #2e5aa8; outline-offset: 2px; }
+    .links a[aria-current="page"] { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-paper); }
+    .links.sub a { font-size: 0.75rem; padding: 6px 8px; background: transparent; }
+    .links.sub a[aria-current="page"] { background: rgba(45,49,66,0.08); color: var(--color-ink); border-color: rgba(45,49,66,0.45); font-weight: 600; }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <h1>Relay checks: four refusals stand between a request and the key</h1>
+    <p class="note">The order is fixed in <code>services/gateway/src/relay.rs</code>. Also refused: grants that cannot be read (<code>502 grants_unavailable</code>), and a <code>relay.outcome</code> that cannot be written after its retries (<code>500 audit_failed</code>, response withheld). A missing answer is never treated as a yes.</p>
+    <nav class="links" aria-label="Diagram types">
+      <a href="architecture-getting-started.html">Start here</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="architecture-sign-in.html">Sequences</a>
+      <a href="architecture-relay-checks.html" aria-current="page">Flowcharts</a>
+      <a href="architecture-agent-session.html">States</a>
+      <a href="architecture-local-stack.html">Deployment</a>
+      <a href="architecture-database-schema.html">Database schema</a>
+    </nav>
+    <nav class="links sub" aria-label="Flowcharts diagrams">
+      <a href="architecture-relay-checks.html" aria-current="page">Relay checks</a>
+      <a href="architecture-agent-hooks.html">Agent hooks</a>
+      <a href="architecture-deletion.html">Deletion</a>
+    </nav>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 892" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-relay-checks-title architecture-relay-checks-desc">
+        <title id="architecture-relay-checks-title">Locksmith relay checks</title>
+        <desc id="architecture-relay-checks-desc">Flowchart of the gateway's checks for POST /v1/relay, top to bottom: is the token and request shape valid, else 401 or 400; is there a grant for this secret, else 403 no_grant; are the origin and address bound, else 403 denied; was the attempt written to the audit ledger, else 503. Each refusal ends the call with nothing fetched or decrypted. Only then the gateway decrypts, injects the credential and calls the upstream; if the response cannot be read and redacted it is withheld with 502; otherwise the redacted response is returned.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Arrows (behind shapes) -->
+        <path d="M 420,112 V 144" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 540,180 H 740" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 540,284 H 740" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 540,388 H 740" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 540,492 H 740" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 420,216 V 248" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 420,320 V 352" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 420,424 V 456" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 420,528 V 560" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 420,616 V 648" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 540,684 H 740" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 420,720 V 752" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Branch labels -->
+        <rect x="594" y="162" width="92" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="171" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO · 401 OR 400</text>
+        <rect x="588" y="266" width="104" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="275" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO · 403 NO_GRANT</text>
+        <rect x="594" y="370" width="92" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="379" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO · 403 DENIED</text>
+        <rect x="612" y="474" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="483" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO · 503</text>
+        <rect x="430" y="226" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="235" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+        <rect x="430" y="330" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="339" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+        <rect x="430" y="434" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="443" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+        <rect x="430" y="538" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="547" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+        <rect x="612" y="666" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="675" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO · 502</text>
+        <rect x="430" y="730" width="28" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="444" y="739" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+        <!-- Terminal: POST /v1/relay -->
+        <rect x="320" y="72" width="200" height="40" rx="20" fill="#f5f5f5"/>
+        <rect x="320" y="72" width="200" height="40" rx="20" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="96" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">POST /v1/relay</text>
+        <!-- Decision: Token and shape valid? -->
+        <polygon points="420,144 540,180 420,216 300,180" fill="#f5f5f5"/>
+        <polygon points="420,144 540,180 420,216 300,180" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="181" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Token and shape valid?</text>
+        <text x="420" y="194" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">EdDSA · aud gateway</text>
+        <!-- Decision: Grant for this secret? -->
+        <polygon points="420,248 540,284 420,320 300,284" fill="#f5f5f5"/>
+        <polygon points="420,248 540,284 420,320 300,284" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="285" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Grant for this secret?</text>
+        <text x="420" y="298" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">cached up to 10 s</text>
+        <!-- Decision: Origin and address bound? -->
+        <polygon points="420,352 540,388 420,424 300,388" fill="#f5f5f5"/>
+        <polygon points="420,352 540,388 420,424 300,388" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="389" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Origin and address bound?</text>
+        <text x="420" y="402" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">binding · pinned IP</text>
+        <!-- Decision: Attempt audited? -->
+        <polygon points="420,456 540,492 420,528 300,492" fill="#f5f5f5"/>
+        <polygon points="420,456 540,492 420,528 300,492" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="493" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Attempt audited?</text>
+        <text x="420" y="506" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">relay.attempt</text>
+        <!-- Node: Decrypt, inject, call upstream -->
+        <rect x="300" y="560" width="240" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="300" y="560" width="240" height="56" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="308" y="568" width="28" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="322" y="577" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">OPEN</text>
+        <text x="420" y="592" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Decrypt, inject, call upstream</text>
+        <text x="420" y="607" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">key unwrapped through the KMS</text>
+        <!-- Decision: Response read, redacted? -->
+        <polygon points="420,648 540,684 420,720 300,684" fill="#f5f5f5"/>
+        <polygon points="420,648 540,684 420,720 300,684" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="685" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Response read, redacted?</text>
+        <text x="420" y="698" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">size cap · redaction</text>
+        <!-- Terminal: Redacted response -->
+        <rect x="320" y="752" width="200" height="40" rx="20" fill="#f5f5f5"/>
+        <rect x="320" y="752" width="200" height="40" rx="20" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="420" y="776" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Redacted response</text>
+        <!-- Refusal: nothing was opened -->
+        <rect x="740" y="144" width="240" height="384" rx="6" fill="#f5f5f5"/>
+        <rect x="740" y="144" width="240" height="384" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="748" y="152" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="764" y="161" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STOP</text>
+        <text x="860" y="334" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Refused</text>
+        <text x="860" y="350" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">nothing fetched or decrypted</text>
+        <!-- Node: Response withheld -->
+        <rect x="740" y="656" width="240" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="740" y="656" width="240" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="748" y="664" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="762" y="673" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STOP</text>
+        <text x="860" y="688" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Response withheld</text>
+        <text x="860" y="703" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fails closed</text>
+        <!-- Legend strip -->
+        <line x1="40" y1="820" x2="1240" y2="820" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="840" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+        <rect x="40" y="860" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="60" y="868" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">The only step that touches the secret</text>
+        <rect x="268" y="860" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="288" y="868" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">The call ends here</text>
+        <line x1="408" y1="866" x2="436" y2="866" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="444" y="868" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Every check passed</text>
+        <line x1="564" y1="866" x2="592" y2="866" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="600" y="868" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Next check, or refusal</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
