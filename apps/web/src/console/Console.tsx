@@ -2895,7 +2895,7 @@ function AgentGrants({ db, agent }: { db: Db; agent: string }) {
       <header className="flex items-center justify-between gap-3">
         <div className="grid gap-0.5">
           <h3 id="agent-access" className="m-0 flex items-center gap-2 text-[14px] font-semibold">
-            Can use
+            Secret access
             <Badge variant="secondary">{gs.length}</Badge>
           </h3>
           <p className="m-0 text-muted-foreground">
