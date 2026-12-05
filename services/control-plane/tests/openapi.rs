@@ -275,9 +275,11 @@ fn no_secret_field_in_any_response_schema() {
         );
     }
 
-    const ALLOWED: [(&str, &str); 2] = [
+    const ALLOWED: [(&str, &str); 3] = [
         ("AgentEnrollment", "enrollment_secret"),
         ("AgentToken", "access_token"),
+        // The one-time invite token, returned once when the invite is created (stored as a hash).
+        ("InviteCreated", "token"),
     ];
     // Names that match the patterns below but carry no credential.
     const BENIGN: [(&str, &str); 1] = [("AgentToken", "token_type")];

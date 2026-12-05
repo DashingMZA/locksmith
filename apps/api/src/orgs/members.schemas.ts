@@ -10,7 +10,6 @@ export const Member = z.object({
 });
 export type Member = z.infer<typeof Member>;
 
-export const MemberParams = z.object({ user_id: z.string() });
 export const PatchMember = z.strictObject({ role: OrgRole });
 
 /** The address is trimmed and lower-cased before it is checked: an invite is bound to that exact form. */
@@ -31,7 +30,6 @@ export const Invite = z.object({
   revoked_at: z.string().nullable(),
 });
 export type Invite = z.infer<typeof Invite>;
-export const InviteParams = z.object({ invite_id: z.string() });
 
 /** The create response: the only place the invite token is ever returned (T6 decision 3). */
 export const InviteCreated = z.object({ invite: Invite, token: z.string() });

@@ -10,6 +10,7 @@ pub mod checkpoint;
 pub mod config;
 pub mod db;
 pub mod enrollment;
+pub mod invite_token;
 pub mod issuer_admin;
 pub mod kms;
 pub mod mcp_endpoint;

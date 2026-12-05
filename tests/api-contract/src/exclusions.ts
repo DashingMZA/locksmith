@@ -1,9 +1,7 @@
 // Paths with no scenario yet, each with the reason it is excluded. A scenario file that covers a
 // path must delete its row here: the coverage test fails on a row that is already covered.
-const NEST_ONLY =
-  "Nest-only read (T6): the Rust service has no such route to compare; covered by apps/api members.test.ts";
-const NEST_ONLY_WRITE =
-  "Nest-only write (T6): the Rust service has no such route to compare; covered by apps/api member-actions.test.ts";
+const RUST_MEMBERS =
+  "Served by Rust only since AR-7 (members and invites): no second server to compare; covered by services/control-plane tests/members.rs";
 const RUST_ORG =
   "Served by Rust only since AR-7 (list, rename, delete): no second server to compare; covered by services/control-plane tests/orgs.rs";
 const NEST_ONLY_SEAL =
@@ -63,13 +61,13 @@ export const EXCLUDED: Record<string, string> = {
   "GET /v1/agent-profiles": NEST_ONLY_AGENT_PROFILES,
   "PUT /v1/agents/{agent_id}/block": NEST_ONLY_AGENT_PROFILES,
   "DELETE /v1/agents/{agent_id}/block": NEST_ONLY_AGENT_PROFILES,
-  "GET /v1/orgs/current/members": NEST_ONLY,
-  "PATCH /v1/orgs/current/members/{user_id}": NEST_ONLY_WRITE,
-  "DELETE /v1/orgs/current/members/{user_id}": NEST_ONLY_WRITE,
-  "POST /v1/orgs/current/invites": NEST_ONLY_WRITE,
-  "GET /v1/orgs/current/invites": NEST_ONLY_WRITE,
-  "DELETE /v1/orgs/current/invites/{invite_id}": NEST_ONLY_WRITE,
-  "POST /v1/invites/accept": NEST_ONLY_WRITE,
+  "GET /v1/orgs/current/members": RUST_MEMBERS,
+  "PATCH /v1/orgs/current/members/{user_id}": RUST_MEMBERS,
+  "DELETE /v1/orgs/current/members/{user_id}": RUST_MEMBERS,
+  "POST /v1/orgs/current/invites": RUST_MEMBERS,
+  "GET /v1/orgs/current/invites": RUST_MEMBERS,
+  "DELETE /v1/orgs/current/invites/{invite_id}": RUST_MEMBERS,
+  "POST /v1/invites/accept": RUST_MEMBERS,
   "PATCH /v1/orgs/{org_id}": RUST_ORG,
   "DELETE /v1/orgs/{org_id}": RUST_ORG,
   "GET /v1/projects/{project_id}/environments/{environment_id}/seal-key": NEST_ONLY_SEAL,

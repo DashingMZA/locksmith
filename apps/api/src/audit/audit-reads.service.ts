@@ -52,7 +52,7 @@ const FilterQuery = z.strictObject({
 });
 
 /** The checked filters of a list query (Rust `Filters`). Empty lists filter nothing. */
-export interface AuditFilters {
+interface AuditFilters {
   kinds: string[];
   kindPrefixes: string[];
   actors: string[];
@@ -86,7 +86,7 @@ const uuids = (field: string, raw: string | undefined) =>
   list(field, raw, (v) => UUID.test(v)).map((v) => v.toLowerCase());
 
 /** The filters of `GET /v1/audit/events` (Rust `AuditEventParams::filters`); throws a 400 naming only the field. */
-export function parseAuditFilters(raw: unknown): AuditFilters {
+function parseAuditFilters(raw: unknown): AuditFilters {
   const parsed = FilterQuery.safeParse(raw);
   if (!parsed.success) throw new ProblemException("validation", "invalid query parameters");
   const p = parsed.data;

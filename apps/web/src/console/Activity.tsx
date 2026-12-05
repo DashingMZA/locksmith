@@ -16,7 +16,7 @@ import { personOf } from "./Sessions";
 import { NOW } from "./time";
 
 /** What a ledger code means, in words. A code missing here is shown as it is. */
-export const KIND_LABEL: Record<string, string> = {
+const KIND_LABEL: Record<string, string> = {
   "relay.attempt": "Secret use started",
   "relay.outcome": "Secret used",
   "relay.denied": "Secret use refused",
@@ -56,7 +56,7 @@ export const KIND_LABEL: Record<string, string> = {
 };
 
 /** The Event filter: a group of codes each. `relay.*` is every code under `relay.`. */
-export const EVENT_GROUPS: [label: string, kinds: string[]][] = [
+const EVENT_GROUPS: [label: string, kinds: string[]][] = [
   ["Secret use (gateway)", ["relay.*", "credential.*", "git.*", "aws.*", "db.*"]],
   ["MCP tool calls", ["mcp.*"]],
   ["Secret changes", ["secret.*"]],
@@ -83,7 +83,7 @@ const ACTOR_TYPES: [label: string, type: "user" | "agent" | "service"][] = [
 ];
 const AGENT_TYPES = { person: "Person's agent", service: "Service" } as const;
 /** The When filter: a window ending now, in seconds. */
-export const WINDOWS: [label: string, secs: number][] = [
+const WINDOWS: [label: string, secs: number][] = [
   ["Last hour", 3600],
   ["Last 24 hours", 86_400],
   ["Last 7 days", 7 * 86_400],
@@ -243,7 +243,7 @@ function when(ts: number) {
 }
 
 /** The ledger rows, newest first, with the names the console knows in place of ids. */
-export const Log = ({ events, empty = "Nothing in the ledger yet." }: { events: Event[]; empty?: string }) =>
+const Log = ({ events, empty = "Nothing in the ledger yet." }: { events: Event[]; empty?: string }) =>
   events.length === 0 ? (
     <p className="m-0 border-t border-border px-2.5 py-3 text-muted-foreground">{empty}</p>
   ) : (

@@ -33,7 +33,9 @@ pub const SERVICE_ORG_HEADER: &str = "x-locksmith-org";
 pub const ORG_HEADER: &str = SERVICE_ORG_HEADER;
 
 /// A person's role in an org (T6 design decision 6): data for member management, not a policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum OrgRole {
     Owner,
@@ -42,6 +44,15 @@ pub enum OrgRole {
 }
 
 impl OrgRole {
+    /// The role as `memberships.role` and the API spell it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Admin => "admin",
+            Self::Member => "member",
+        }
+    }
+
     /// The role a `memberships.role` value names.
     pub fn parse(role: &str) -> Option<Self> {
         match role {

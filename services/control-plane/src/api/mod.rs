@@ -16,6 +16,7 @@ pub(crate) mod environments;
 pub(crate) mod extract;
 mod internal;
 mod mcp;
+mod members;
 mod orgs;
 pub(crate) mod projects;
 mod responses;
@@ -51,6 +52,11 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(orgs::create, orgs::list))
         .routes(routes!(orgs::get_current))
         .routes(routes!(orgs::get_icon, orgs::set_icon))
+        .routes(routes!(members::list))
+        .routes(routes!(members::set_role, members::remove))
+        .routes(routes!(members::invite, members::invites))
+        .routes(routes!(members::revoke))
+        .routes(routes!(members::accept))
         .routes(routes!(orgs::get_one, orgs::rename, orgs::delete))
         .routes(routes!(projects::create, projects::list))
         .routes(routes!(
