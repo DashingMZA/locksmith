@@ -241,6 +241,16 @@ async fn main() -> ExitCode {
             config::ENV_ISSUER_ADMIN_URL
         ),
     }
+    match config.agent_oauth.clone() {
+        Some(oauth) => {
+            tracing::info!(issuer = %oauth.issuer, "agent sign-in for MCP clients configured");
+            state = state.with_agent_oauth(oauth);
+        }
+        None => tracing::info!(
+            "{} is not set: the agent sign-in (/v1/oauth) is not served",
+            config::ENV_CONSOLE_URL
+        ),
+    }
     match &config.core {
         Some(core) => match ls_control_plane::seal_keys::CoreSealKeys::new(core) {
             Ok(keys) => {

@@ -108,6 +108,12 @@ impl PresentedSecret {
 /// No `Debug`, `Display`, `Clone` or `Serialize`.
 pub struct EnrollmentInput(SecretString);
 
+impl From<SecretString> for EnrollmentInput {
+    fn from(secret: SecretString) -> Self {
+        Self(secret)
+    }
+}
+
 impl EnrollmentInput {
     pub fn parse(&self) -> Option<PresentedSecret> {
         PresentedSecret::parse(self.0.expose_secret())

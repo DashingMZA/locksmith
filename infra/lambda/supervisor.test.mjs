@@ -193,15 +193,19 @@ test("the API gets the mail queue and the credentials to reach it only when one 
   assert.equal(e.nest.LOCKSMITH_MAIL_QUEUE_URL, "https://sqs.us-east-1.amazonaws.com/1/mail");
   assert.equal(e.nest.AWS_ACCESS_KEY_ID, "AKIDFIXTURE");
   assert.equal(e.nest.LOCKSMITH_CONSOLE_URL, "https://console.example.test");
+  assert.equal(e.rust.LOCKSMITH_CONSOLE_URL, "https://console.example.test");
   assert.equal(e.rust.LOCKSMITH_MAIL_QUEUE_URL, undefined);
   // The console's address may come from a plain parameter instead.
   const p = childEnvs({ "console-url": "https://d1.cloudfront.net" }, { DB_HOST: "db.internal" });
   assert.equal(p.nest.LOCKSMITH_CONSOLE_URL, "https://d1.cloudfront.net");
+  assert.equal(p.rust.LOCKSMITH_CONSOLE_URL, "https://d1.cloudfront.net");
   assert.equal(p.nest.LOCKSMITH_OAUTH_ISSUER, undefined);
+  assert.equal(p.rust.LOCKSMITH_OAUTH_ISSUER, undefined);
   // The agent sign-in's issuer, when the gateway fronts it, comes from a parameter too.
   const o = childEnvs({ "oauth-issuer": "https://gw.example/v1/oauth" }, { DB_HOST: "db.internal" });
   assert.equal(o.nest.LOCKSMITH_OAUTH_ISSUER, "https://gw.example/v1/oauth");
-  assert.equal(o.rust.LOCKSMITH_OAUTH_ISSUER, undefined);
+  // Without the console's address the Rust API serves no sign-in, whatever the issuer.
+  assert.equal(o.rust.LOCKSMITH_OAUTH_ISSUER, "https://gw.example/v1/oauth");
 });
 
 const migrateParams = Object.fromEntries(REQUIRED_MIGRATE.map((k) => [k, `${k}-fixture`]));

@@ -273,18 +273,29 @@ impl Call<'_> {
         self.send(Method::PATCH, uri, Some(body)).await
     }
 
+    /// `POST` an `application/x-www-form-urlencoded` body (already encoded).
+    #[allow(dead_code)] // Each test binary uses its own subset of these helpers.
+    pub async fn post_form(self, uri: &str, form: String) -> Reply {
+        let typed = self.header("content-type", "application/x-www-form-urlencoded");
+        typed.send_body(Method::POST, uri, Body::from(form)).await
+    }
+
     pub async fn send(self, verb: Method, uri: &str, body: Option<Value>) -> Reply {
+        match body {
+            Some(v) => {
+                let typed = self.header("content-type", "application/json");
+                let body = Body::from(serde_json::to_vec(&v).unwrap());
+                typed.send_body(verb, uri, body).await
+            }
+            None => self.send_body(verb, uri, Body::empty()).await,
+        }
+    }
+
+    async fn send_body(self, verb: Method, uri: &str, body: Body) -> Reply {
         let mut b = Request::builder().method(verb).uri(uri);
         for (name, value) in &self.headers {
             b = b.header(name, value);
         }
-        let body = match body {
-            Some(v) => {
-                b = b.header("content-type", "application/json");
-                Body::from(serde_json::to_vec(&v).unwrap())
-            }
-            None => Body::empty(),
-        };
         let resp = self
             .world
             .app

@@ -279,6 +279,14 @@ export function childEnvs(p, env = process.env) {
       // The core makes environment seal keys (t7); the Rust API asks it and stores the answer.
       LOCKSMITH_CORE_URL: `http://127.0.0.1:${ports.core}`,
       LOCKSMITH_CORE_SERVICE_TOKEN: p["core-service-token"],
+      // The agent sign-in for MCP clients (c1-connect-agent) is served by the Rust API: the console's address is
+      // its authorization endpoint, and the issuer is a parameter when MCP clients reach it through the gateway.
+      ...((env.LOCKSMITH_CONSOLE_URL ?? p["console-url"])
+        ? { LOCKSMITH_CONSOLE_URL: env.LOCKSMITH_CONSOLE_URL ?? p["console-url"] }
+        : {}),
+      ...((env.LOCKSMITH_OAUTH_ISSUER ?? p["oauth-issuer"])
+        ? { LOCKSMITH_OAUTH_ISSUER: env.LOCKSMITH_OAUTH_ISSUER ?? p["oauth-issuer"] }
+        : {}),
     },
     nest: {
       ...base,

@@ -834,6 +834,84 @@
         ],
         "type": "object"
       },
+      "AuthorizeRequest": {
+        "additionalProperties": false,
+        "description": "The Connect page's approval, as the signed-in person.",
+        "properties": {
+          "client_id": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "code_challenge": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "code_challenge_method": {
+            "description": "Only `S256`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "redirect_uri": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "secret_ids": {
+            "description": "Narrows the grants to these secrets (each must be one the person may use). Unset: every\none they may use.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state": {
+            "maxLength": 1024,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "description": "The person's IANA timezone, from their browser (kept on the agent's profile; an unknown\none is dropped).",
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "client_id",
+          "redirect_uri",
+          "code_challenge"
+        ],
+        "type": "object"
+      },
+      "AuthorizeResult": {
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/ConnectedAgent"
+          },
+          "granted": {
+            "description": "How many secrets the agent may use.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "redirect_to": {
+            "description": "Where to send the person: the client's redirect URI with the code, the state and the\nissuer (RFC 9207).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_to",
+          "agent",
+          "granted"
+        ],
+        "type": "object"
+      },
       "BindingKind": {
         "description": "What a binding lets the gateway do.",
         "enum": [
@@ -1045,6 +1123,52 @@
         ],
         "type": "string"
       },
+      "ClientRegistration": {
+        "description": "RFC 7591 client metadata. Unknown fields are ignored.",
+        "properties": {
+          "client_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "client_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "redirect_uris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "software_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "software_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_endpoint_auth_method": {
+            "description": "Only `none`: public clients.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "redirect_uris"
+        ],
+        "type": "object"
+      },
       "ConditionView": {
         "description": "One claim test as shown to callers: `pattern` ends in `*` for a prefix match.",
         "properties": {
@@ -1059,6 +1183,22 @@
         "required": [
           "claim",
           "pattern"
+        ],
+        "type": "object"
+      },
+      "ConnectedAgent": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -2350,6 +2490,181 @@
           "audience",
           "agent_id",
           "conditions"
+        ],
+        "type": "object"
+      },
+      "OAuthErrorBody": {
+        "description": "An OAuth error object (RFC 6749 section 5.2, RFC 7591 section 3.2.2). Never carries request\ndata.",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "error_description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "error_description"
+        ],
+        "type": "object"
+      },
+      "OAuthMetadata": {
+        "description": "Authorization server metadata (RFC 8414), with the OpenID Connect discovery fields some\nclients read. No ID token is ever issued.",
+        "properties": {
+          "authorization_endpoint": {
+            "type": "string"
+          },
+          "authorization_response_iss_parameter_supported": {
+            "type": "boolean"
+          },
+          "code_challenge_methods_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "grant_types_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id_token_signing_alg_values_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "jwks_uri": {
+            "type": "string"
+          },
+          "registration_endpoint": {
+            "type": "string"
+          },
+          "response_modes_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "response_types_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scopes_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "subject_types_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "token_endpoint": {
+            "type": "string"
+          },
+          "token_endpoint_auth_methods_supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "issuer",
+          "authorization_endpoint",
+          "token_endpoint",
+          "registration_endpoint",
+          "jwks_uri",
+          "response_types_supported",
+          "response_modes_supported",
+          "grant_types_supported",
+          "code_challenge_methods_supported",
+          "token_endpoint_auth_methods_supported",
+          "authorization_response_iss_parameter_supported",
+          "subject_types_supported",
+          "id_token_signing_alg_values_supported",
+          "scopes_supported"
+        ],
+        "type": "object"
+      },
+      "OAuthToken": {
+        "properties": {
+          "access_token": {
+            "description": "A 15-minute agent token (EdDSA JWT, audience `gateway`).",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Seconds until the access token expires (900).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refresh_token": {
+            "description": "The agent's enrollment secret: mints new access tokens until the agent is deleted.",
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "refresh_token"
+        ],
+        "type": "object"
+      },
+      "OAuthTokenRequest": {
+        "description": "The token request, sent as a form (RFC 6749) or as JSON (the gateway's proxy).",
+        "properties": {
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code_verifier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grant_type": {
+            "description": "`authorization_code` or `refresh_token`.",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refresh_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "grant_type"
         ],
         "type": "object"
       },
@@ -3665,6 +3980,51 @@
         ],
         "type": "object"
       },
+      "RegisteredClient": {
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_id_issued_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "grant_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "redirect_uris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "response_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "token_endpoint_auth_method": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_id_issued_at",
+          "client_name",
+          "redirect_uris",
+          "grant_types",
+          "response_types",
+          "token_endpoint_auth_method"
+        ],
+        "type": "object"
+      },
       "RelayEventKind": {
         "description": "The kind of a relay event.",
         "enum": [
@@ -4209,6 +4569,84 @@
         "summary": "Public keys that verify agent tokens (JWKS)",
         "tags": [
           "agents"
+        ]
+      }
+    },
+    "/.well-known/oauth-authorization-server/v1/oauth": {
+      "get": {
+        "operationId": "get_oauth_metadata_inserted",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthMetadata"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "`public, max-age=300`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The agent sign-in is not configured"
+          }
+        },
+        "summary": "Authorization server metadata of the agent sign-in",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/.well-known/openid-configuration/v1/oauth": {
+      "get": {
+        "operationId": "get_oauth_openid_configuration_inserted",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthMetadata"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "`public, max-age=300`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The agent sign-in is not configured"
+          }
+        },
+        "summary": "Authorization server metadata of the agent sign-in",
+        "tags": [
+          "oauth"
         ]
       }
     },
@@ -8298,6 +8736,317 @@
         "summary": "Turn one MCP tool on or off for the org",
         "tags": [
           "mcp"
+        ]
+      }
+    },
+    "/v1/oauth/.well-known/oauth-authorization-server": {
+      "get": {
+        "operationId": "get_oauth_metadata",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthMetadata"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "`public, max-age=300`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The agent sign-in is not configured"
+          }
+        },
+        "summary": "Authorization server metadata of the agent sign-in",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/v1/oauth/.well-known/openid-configuration": {
+      "get": {
+        "operationId": "get_oauth_openid_configuration",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthMetadata"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "description": "`public, max-age=300`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The agent sign-in is not configured"
+          }
+        },
+        "summary": "Authorization server metadata of the agent sign-in",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/v1/oauth/authorize": {
+      "post": {
+        "operationId": "authorize_oauth_client",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeResult"
+                }
+              }
+            },
+            "description": "Approved",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not configured, or a secret the person may not use"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Approve an MCP client: makes its agent and a one-time code",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/v1/oauth/jwks.json": {
+      "get": {
+        "operationId": "get_oauth_jwks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JwkSet"
+                }
+              }
+            },
+            "description": "The JWK set",
+            "headers": {
+              "Cache-Control": {
+                "description": "`public, max-age=60`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public keys that verify agent tokens (JWKS), under the issuer",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/v1/oauth/register": {
+      "post": {
+        "operationId": "register_oauth_client",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredClient"
+                }
+              }
+            },
+            "description": "Registered"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            },
+            "description": "Refused"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The agent sign-in is not configured"
+          }
+        },
+        "summary": "Register an MCP client (RFC 7591); nothing is stored",
+        "tags": [
+          "oauth"
+        ]
+      }
+    },
+    "/v1/oauth/token": {
+      "post": {
+        "operationId": "create_oauth_token",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthToken"
+                }
+              }
+            },
+            "description": "Tokens",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            },
+            "description": "Refused"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The agent sign-in is not configured"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Exchange a code or a refresh token for an agent token",
+        "tags": [
+          "oauth"
         ]
       }
     },

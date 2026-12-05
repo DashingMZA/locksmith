@@ -272,7 +272,7 @@ pub(super) fn no_store(mut response: Response) -> Response {
 }
 
 /// A new enrollment secret and its hash, made on a blocking thread (Argon2id is CPU-bound).
-async fn new_enrollment(
+pub(super) async fn new_enrollment(
     org_id: Uuid,
     agent_id: Uuid,
 ) -> Result<(EnrollmentSecret, String), ApiError> {
@@ -784,7 +784,7 @@ pub async fn mint_token(
 /// Why a token request was refused. Recorded on the span (never returned in the body): every
 /// credential failure is the same `401`.
 #[derive(Clone, Copy)]
-enum Outcome {
+pub(super) enum Outcome {
     NoSigningKey,
     Malformed,
     UnknownAgent,
@@ -805,7 +805,16 @@ impl Outcome {
         }
     }
 
-    fn into_error(self) -> ApiError {
+    /// The secret itself was refused (malformed, unknown agent or replaced), not a failure of
+    /// this service.
+    pub(super) fn refused(self) -> bool {
+        matches!(
+            self,
+            Outcome::Malformed | Outcome::UnknownAgent | Outcome::WrongSecret
+        )
+    }
+
+    pub(super) fn into_error(self) -> ApiError {
         match self {
             Outcome::NoSigningKey => {
                 ApiError::new(Kind::Unavailable, "agent token signing is not configured")
@@ -822,9 +831,17 @@ impl Outcome {
 /// Look the agent up in the org its secret names, verify the secret against the stored hash
 /// (an unknown agent costs the same Argon2id work), then sign.
 async fn mint(state: &AppState, input: AgentTokenRequest) -> Result<MintedToken, Outcome> {
+    mint_for(state, input.enrollment_secret).await
+}
+
+/// [`mint`] for an enrollment secret presented any other way (the OAuth refresh grant).
+pub(super) async fn mint_for(
+    state: &AppState,
+    secret: crate::enrollment::EnrollmentInput,
+) -> Result<MintedToken, Outcome> {
     let signer = state.agent_signer().ok_or(Outcome::NoSigningKey)?;
-    let presented = input.enrollment_secret.parse().ok_or(Outcome::Malformed)?;
-    drop(input);
+    let presented = secret.parse().ok_or(Outcome::Malformed)?;
+    drop(secret);
     let (org_id, agent_id) = (presented.org_id, presented.agent_id);
     let span = tracing::Span::current();
     span.record("agent.id", tracing::field::display(agent_id));
@@ -874,6 +891,11 @@ async fn mint(state: &AppState, input: AgentTokenRequest) -> Result<MintedToken,
     ),
 )]
 pub async fn jwks(State(state): State<AppState>) -> Response {
+    jwk_set(&state)
+}
+
+/// The agent-token keys, cacheable for a minute.
+pub(super) fn jwk_set(state: &AppState) -> Response {
     let keys = state
         .agent_signer()
         .map(|s| vec![s.jwk().clone()])
