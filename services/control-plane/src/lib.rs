@@ -25,6 +25,7 @@ pub mod oauth_clients;
 pub mod problem;
 pub mod project_access;
 pub mod seal_keys;
+pub mod server;
 pub mod service_catalog;
 pub mod users;
 

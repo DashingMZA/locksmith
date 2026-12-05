@@ -1,5 +1,5 @@
-// Browser end-to-end tests of the console against the local stack: Keycloak sign-in, the Rust control plane and the
-// NestJS API, through the dev server's proxy. `just e2e-web` starts what they need; see e2e/README.md.
+// Browser end-to-end tests of the console against the local stack: Keycloak sign-in and the Rust API, through the dev
+// server's proxy. `just e2e-web` starts what they need; see e2e/README.md.
 import { createPrivateKey, createPublicKey } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 
@@ -45,7 +45,6 @@ export default defineConfig({
       VITE_OIDC_CLIENT_ID: "locksmith-web",
       VITE_SEAL_VERIFYING_KEY: process.env.VITE_SEAL_VERIFYING_KEY ?? devSealVerifyingKey(),
       API_PROXY: process.env.API_PROXY ?? "http://127.0.0.1:8080",
-      API_NEST_PROXY: process.env.API_NEST_PROXY ?? "http://127.0.0.1:3100",
     },
   },
 });

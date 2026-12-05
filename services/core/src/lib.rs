@@ -14,5 +14,6 @@ pub mod enrollment_api;
 pub mod invite_api;
 pub mod kms;
 pub mod seal_key_api;
+pub mod server;
 pub mod telemetry;
 pub mod workload_api;

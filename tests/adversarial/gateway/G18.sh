@@ -14,9 +14,9 @@
 #   - `smith doctor` reports the pause (`agent.access`, with the fix: ask an admin to resume);
 #   - resume: the same token relays again once the pause is cleared.
 # Revoke and pause are written to the database as the operator (`agent_sessions.revoked_at`,
-# `orgs.agents_paused`), exactly the columns the NestJS routes (`POST /v1/agent-sessions/{id}/
-# revoke`, `PUT /v1/orgs/current/agent-pause`) set: those routes are not served by `just api`,
-# and their authorization and ledger events are covered by apps/api/src/sessions/sessions.test.ts.
+# `orgs.agents_paused`), exactly the columns the API routes (`POST /v1/agent-sessions/{id}/
+# revoke`, `PUT /v1/orgs/current/agent-pause`) set; their authorization and ledger events are
+# covered by services/control-plane/tests/agent_control.rs.
 # Checks: a revoked token is refused `401 unauthenticated` (no reason given) and a paused org
 # `403 agents_paused` (so `smith doctor` can say why), never 200; no decrypt while refused:
 # the ledger's `relay.attempt` count does not move across refused probes; the provider sees only

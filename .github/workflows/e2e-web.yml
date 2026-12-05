@@ -1,7 +1,7 @@
 name: e2e-web
 
-# Browser end-to-end tests of the web console (apps/web/e2e): Playwright drives Chromium against Keycloak, the Rust
-# control plane and the NestJS API from the local stack (`just e2e-web`). Nothing is mocked.
+# Browser end-to-end tests of the web console (apps/web/e2e): Playwright drives Chromium against Keycloak and the Rust
+# API from the local stack (`just e2e-web`). Nothing is mocked.
 on:
   pull_request:
   push:

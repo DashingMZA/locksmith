@@ -1,5 +1,5 @@
 // The Locksmith email look: the console's logo, font and colours, light and dark, as react-email parts.
-// Every Locksmith email uses it: the console's notifications (apps/api) and the owner hub's emails, which keep a
+// Every Locksmith email uses it: the console's notifications (services/control-plane) and the owner hub's emails, which keep a
 // copy of this file and src/logo.ts in the private locksmith-cloud repo (synced by its scripts/email-brand-sync.sh).
 // So this file imports nothing but react and @react-email/components.
 //

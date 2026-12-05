@@ -3455,6 +3455,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ls-server"
+version = "0.0.1-alpha.4"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "getrandom 0.2.17",
+ "http",
+ "http-body-util",
+ "ls-control-plane",
+ "ls-core-service",
+ "ls-crypto",
+ "ls-envelope",
+ "ls-pg-test",
+ "secrecy",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "ls-service"
 version = "0.0.1-alpha.4"
 dependencies = [

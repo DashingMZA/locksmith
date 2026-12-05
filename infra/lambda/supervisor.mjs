@@ -1,12 +1,10 @@
-// Runs the API servers in one AWS Lambda container (the dev console's backend), behind the Lambda Web Adapter.
+// Runs the API in one AWS Lambda container (the dev console's backend), behind the Lambda Web Adapter.
 //
-// One process starts three servers on loopback and puts one HTTP port in front of them:
-//   locksmith-core  (Rust core, 127.0.0.1:8090)    reached only by the NestJS API, never routed from outside
-//   locksmith-api   (Rust control plane, :8080)    every /v1 route apps/api/route-table.json gives to "rust"
-//   NestJS API      (apps/api, :3000)              every route the table gives to "nest"
-// The router (:8000) picks the server by path alone, the same rule the console's dev server uses
-// (apps/web/vite.config.ts). The Lambda Web Adapter forwards each invocation to :8000 and the process is frozen
-// between requests, so nothing runs while nobody uses the console.
+// One process starts two Rust servers on loopback and puts one HTTP port in front of them:
+//   locksmith-core  (Rust core, 127.0.0.1:8090)   reached only by the API, never routed from outside
+//   locksmith-api   (Rust API, 127.0.0.1:8080)    serves every route
+// The front port (:8000) forwards every request to locksmith-api. The Lambda Web Adapter forwards each invocation
+// to :8000 and the process is frozen between requests, so nothing runs while nobody uses the console.
 //
 // Secrets come from SSM Parameter Store (SecureString) under CONSOLE_PARAM_PREFIX at start, never from the image
 // or the function's configuration, and are handed to the children in their environment only. The function runs in
@@ -18,41 +16,27 @@
 // The same image runs in one of two modes (CONSOLE_MODE):
 //   serve    (default) the servers above. They start with LOCKSMITH_MIGRATE_ON_START=0: nothing at start migrates,
 //            takes a migration lock or changes a role, so a cold start that wakes a paused Aurora only reads.
-//            This mode never reads or holds the master password.
+//            This mode never holds the master or the owner password.
 //   migrate  a separate function the deploy invokes once before it moves the serving function to a new image. Each
 //            invocation (the Lambda Web Adapter posts it to /events) sets the database roles' real passwords (as
 //            SCRAM verifiers, so no plaintext password reaches the server's logs, and migration 0001 never creates
-//            them with the local dev-only passwords), applies the control plane's migrations (locksmith-migrate)
-//            and pg-boss's (its own CLI), and answers {"ok":true} or {"ok":false,"step":...}.
+//            them with the local dev-only passwords), applies the API's migrations (locksmith-migrate), and
+//            answers {"ok":true} or {"ok":false,"step":...}.
+//
+// This file uses Node's standard library only: the image holds no node_modules.
 
 import { spawn } from "node:child_process";
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
-// ---- Routing ---------------------------------------------------------------------------------------------------
+// ---- Forwarding ------------------------------------------------------------------------------------------------
 
-const ports = { router: 8000, rust: 8080, nest: 3000, core: 8090 };
-
-/** Path patterns owned by NestJS, from the route table. `{param}` matches one path segment. */
-export function nestMatchers(table) {
-  const paths = [...new Set(table.routes.filter((r) => r.owner === "nest").map((r) => r.path))];
-  return paths.map(
-    (p) => new RegExp(`^${p.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\\?\{[^}]+\\?\}/g, "[^/?]+")}$`),
-  );
-}
-
-/** Which server answers this request path: "nest" or "rust". Query strings are ignored. */
-export function ownerOf(matchers, url) {
-  const path = url.split("?")[0];
-  return matchers.some((m) => m.test(path)) ? "nest" : "rust";
-}
+const ports = { front: 8000, api: 8080, core: 8090 };
 
 /**
- * Headers for the server behind the router. CloudFront's origin access control signs every request to the function
+ * Headers for the API behind the front port. CloudFront's origin access control signs every request to the function
  * URL and so owns the Authorization header; the console sends the person's bearer token in X-Locksmith-Authorization
  * instead (apps/web/src/console/signed-origin.ts), and it goes back into Authorization here. CloudFront's own
  * signature is never passed on.
@@ -187,8 +171,6 @@ export function roleStatements({ ownerPassword, appPassword, migrator }) {
   out.push(`ALTER ROLE locksmith_app SET idle_session_timeout = '60s'`);
   out.push(`ALTER ROLE locksmith_owner SET idle_session_timeout = '60s'`);
   out.push(`GRANT USAGE, CREATE ON SCHEMA public TO locksmith_owner`);
-  // pg-boss (the API's job queue) creates its own schema at start; it runs as the owner role (JOBS_DATABASE_URL).
-  out.push(`DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO locksmith_owner', current_database()); END $$`);
   out.push(`GRANT USAGE ON SCHEMA public TO locksmith_app`);
   out.push(`GRANT locksmith_owner TO ${ident(migrator)}`);
   return out;
@@ -207,21 +189,23 @@ export function dbUrl(user, password, env = process.env) {
 /** The cluster's master login (the migrating role): its name is not secret, its password is a parameter. */
 const masterUser = (env = process.env) => env.DB_MASTER_USER ?? "locksmith_admin";
 
-async function prepareRoles(masterUrl, ownerPassword, appPassword) {
-  // `pg` comes from the API's own dependencies (apps/api), already in the image.
-  const require = createRequire(new URL("../../apps/api/package.json", import.meta.url));
-  const { Client } = require("pg");
-  const client = new Client({
-    connectionString: masterUrl, // sslmode=verify-full with the RDS CA
-    connectionTimeoutMillis: 60_000,
+/**
+ * Run the role statements as the master login, in one transaction, with `psql` (in the image). The statements go
+ * in on stdin and the login in the environment, never in the arguments; psql's output is dropped, so no statement
+ * text reaches the log. Rejects when psql fails.
+ */
+async function prepareRoles(statements, env) {
+  const code = await new Promise((resolve) => {
+    const child = spawn("psql", ["-X", "-q", "-1", "-v", "ON_ERROR_STOP=1", "-f", "-"], {
+      env,
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    child.on("error", () => resolve(-1));
+    child.on("exit", (c) => resolve(c ?? -1));
+    child.stdin.on("error", () => {});
+    child.stdin.end(`${statements.join(";\n")};\n`);
   });
-  await client.connect();
-  try {
-    const migrator = (await client.query("SELECT current_user AS u")).rows[0].u;
-    for (const sql of roleStatements({ ownerPassword, appPassword, migrator })) await client.query(sql);
-  } finally {
-    await client.end();
-  }
+  if (code !== 0) throw new Error(`psql exit code ${code}`);
 }
 
 // ---- Children ------------------------------------------------------------------------------------------------------
@@ -266,21 +250,21 @@ export function childEnvs(p, env = process.env) {
       // the console cannot add a secret value, and nothing else changes.
       ...(p["seal-signing-key"] ? { LOCKSMITH_CORE_SEAL_SIGNING_KEY: p["seal-signing-key"] } : {}),
     },
-    rust: {
+    api: {
       ...base,
       ...oidc,
       ...kms("LOCKSMITH_AWS_KMS_KEY_ARN"),
-      LOCKSMITH_BIND: `127.0.0.1:${ports.rust}`,
+      LOCKSMITH_BIND: `127.0.0.1:${ports.api}`,
       DATABASE_URL: appUrl,
       // The deploy migrates (migrate mode); this server neither migrates nor gets an owner URL.
       LOCKSMITH_MIGRATE_ON_START: "0",
       LOCKSMITH_AGENT_SIGNING_KEY: p["agent-signing-key"],
       LOCKSMITH_GATEWAY_SERVICE_TOKEN: p["gateway-service-token"],
-      // The core makes environment seal keys (t7); the Rust API asks it and stores the answer.
+      // The core makes environment seal keys (t7); the API asks it and stores the answer.
       LOCKSMITH_CORE_URL: `http://127.0.0.1:${ports.core}`,
       LOCKSMITH_CORE_SERVICE_TOKEN: p["core-service-token"],
-      // Email (n1): the Rust API serves notifications. It hands each rendered email to this queue, and a mailer function outside the VPC sends
-      // it. The API gets the function role's credentials only to reach the queue; without a queue it has none.
+      // Email (n1): the API hands each rendered email to this queue, and a mailer function outside the VPC sends it.
+      // The API gets the function role's credentials only to reach the queue; without a queue it has none.
       ...(env.LOCKSMITH_MAIL_QUEUE_URL
         ? {
             LOCKSMITH_MAIL_QUEUE_URL: env.LOCKSMITH_MAIL_QUEUE_URL,
@@ -290,7 +274,7 @@ export function childEnvs(p, env = process.env) {
             ...(env.AWS_SESSION_TOKEN ? { AWS_SESSION_TOKEN: env.AWS_SESSION_TOKEN } : {}),
           }
         : {}),
-      // The agent sign-in for MCP clients (c1-connect-agent) is served by the Rust API: the console's address is
+      // The agent sign-in for MCP clients (c1-connect-agent): the console's address is
       // its authorization endpoint (and the link in each email), and the issuer is a parameter when MCP clients
       // reach it through the gateway.
       ...((env.LOCKSMITH_CONSOLE_URL ?? p["console-url"])
@@ -300,50 +284,35 @@ export function childEnvs(p, env = process.env) {
         ? { LOCKSMITH_OAUTH_ISSUER: env.LOCKSMITH_OAUTH_ISSUER ?? p["oauth-issuer"] }
         : {}),
     },
-    nest: {
-      ...base,
-      ...oidc,
-      NODE_ENV: "production",
-      PORT: String(ports.nest),
-      DATABASE_URL: appUrl,
-      JOBS_DATABASE_URL: dbUrl("locksmith_owner", p["db-owner-password"], env),
-      // pg-boss only checks its schema version at start; the deploy migrated it.
-      LOCKSMITH_MIGRATE_ON_START: "0",
-      LOCKSMITH_CORE_URL: `http://127.0.0.1:${ports.core}`,
-      LOCKSMITH_CORE_SERVICE_TOKEN: p["core-service-token"],
-      LOCKSMITH_GATEWAY_SERVICE_TOKEN: p["gateway-service-token"],
-      // Where the console is: a plain parameter when it depends on the distribution.
-      ...((env.LOCKSMITH_CONSOLE_URL ?? p["console-url"])
-        ? { LOCKSMITH_CONSOLE_URL: env.LOCKSMITH_CONSOLE_URL ?? p["console-url"] }
-        : {}),
-      // The agent sign-in's issuer when MCP clients reach it through the gateway (c1-connect-agent): a parameter,
-      // since the gateway's URL depends on this function.
-      ...((env.LOCKSMITH_OAUTH_ISSUER ?? p["oauth-issuer"])
-        ? { LOCKSMITH_OAUTH_ISSUER: env.LOCKSMITH_OAUTH_ISSUER ?? p["oauth-issuer"] }
-        : {}),
-    },
   };
 }
 
-/** Parameters the serving mode needs. It never reads the master password. */
 /** Parameters the migrate mode needs. */
 export const REQUIRED_MIGRATE = ["db-master-password", "db-owner-password", "db-app-password"];
 
-/** The environment of each migration step: only the URL it migrates through. */
+/** The environment of each migration step: only the login it migrates through. */
 export function migrateEnvs(p, env = process.env) {
-  const base = { PATH: env.PATH, HOME: "/tmp", RUST_LOG: env.RUST_LOG ?? "info" };
+  if (!env.DB_HOST) throw new Error("DB_HOST is not set");
+  const base = { PATH: env.PATH, HOME: "/tmp" };
   return {
-    // The control plane's migrations run as the master login, which may SET ROLE to the owner (roleStatements).
-    rust: {
+    // psql sets the roles' passwords as the master login (libpq reads the login from these variables).
+    roles: {
       ...base,
+      PGHOST: env.DB_HOST,
+      PGPORT: "5432",
+      PGDATABASE: env.DB_NAME ?? "locksmith",
+      PGUSER: masterUser(env),
+      PGPASSWORD: p["db-master-password"],
+      PGSSLMODE: "verify-full",
+      PGSSLROOTCERT: RDS_CA,
+      PGCONNECT_TIMEOUT: "60",
+    },
+    // The migrations run as the master login, which may SET ROLE to the owner (roleStatements).
+    schema: {
+      ...base,
+      RUST_LOG: env.RUST_LOG ?? "info",
       SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt",
       DATABASE_OWNER_URL: dbUrl(masterUser(env), p["db-master-password"], env),
-    },
-    // pg-boss's schema belongs to the owner role, which the API's job queue connects as (JOBS_DATABASE_URL).
-    jobs: {
-      ...base,
-      PGBOSS_DATABASE_URL: dbUrl("locksmith_owner", p["db-owner-password"], env),
-      PGBOSS_SCHEMA: "pgboss",
     },
   };
 }
@@ -357,8 +326,8 @@ const run = (cmd, args, env, cwd) =>
   });
 
 /**
- * One deploy-time migration: roles, then the control plane's schema, then pg-boss's. Stops at the first step that
- * fails. Returns what the invocation answers; no value or connection detail is in it.
+ * One deploy-time migration: roles, then the schema. Stops at the first step that fails. Returns what the
+ * invocation answers; no value or connection detail is in it.
  */
 export async function migrateOnce(params, { root, prepare = prepareRoles, exec = run, env = process.env } = {}) {
   const missing = REQUIRED_MIGRATE.filter((k) => !params[k]);
@@ -366,26 +335,23 @@ export async function migrateOnce(params, { root, prepare = prepareRoles, exec =
   const envs = migrateEnvs(params, env);
   try {
     await prepare(
-      dbUrl(masterUser(env), params["db-master-password"], env),
-      params["db-owner-password"],
-      params["db-app-password"],
+      roleStatements({
+        ownerPassword: params["db-owner-password"],
+        appPassword: params["db-app-password"],
+        migrator: masterUser(env),
+      }),
+      envs.roles,
     );
   } catch {
     return { ok: false, step: "roles", error: "could not prepare the database roles" };
   }
-  const steps = [
-    ["schema", "/usr/local/bin/locksmith-migrate", [], envs.rust],
-    ["jobs", "node", [`${root}node_modules/pg-boss/dist/cli.js`, "migrate"], envs.jobs],
-  ];
-  for (const [step, cmd, args, stepEnv] of steps) {
-    const code = await exec(cmd, args, stepEnv, root);
-    if (code !== 0) return { ok: false, step, error: `exit code ${code}` };
-  }
-  return { ok: true, steps: ["roles", ...steps.map(([step]) => step)] };
+  const code = await exec("/usr/local/bin/locksmith-migrate", [], envs.schema, root);
+  if (code !== 0) return { ok: false, step: "schema", error: `exit code ${code}` };
+  return { ok: true, steps: ["roles", "schema"] };
 }
 
+/** Parameters the serving mode needs. It never needs the master or the owner password. */
 export const REQUIRED = [
-  "db-owner-password",
   "db-app-password",
   "core-service-token",
   "gateway-service-token",
@@ -412,8 +378,6 @@ const listening = (port) =>
 
 async function main() {
   const root = fileURLToPath(new URL("../../", import.meta.url));
-  const table = JSON.parse(readFileSync(new URL("../../apps/api/route-table.json", import.meta.url), "utf8"));
-  const matchers = nestMatchers(table);
   const region = process.env.AWS_REGION ?? "us-east-1";
   const prefix = process.env.CONSOLE_PARAM_PREFIX;
   if (!prefix) throw new Error("CONSOLE_PARAM_PREFIX is not set");
@@ -425,25 +389,24 @@ async function main() {
   const params = await readParameters(prefix, region);
   const missing = REQUIRED.filter((k) => !params[k]);
   if (missing.length) throw new Error(`missing parameters under ${prefix}: ${missing.join(", ")}`);
-  // The serving mode has no use for the master password: drop it before anything else sees the map.
+  // The serving mode has no use for the master or the owner password: drop them before anything else sees the map.
   delete params["db-master-password"];
+  delete params["db-owner-password"];
   console.log(JSON.stringify({ msg: "parameters read", count: Object.keys(params).length }));
 
   // No database work here: the first request that needs Postgres wakes it, and nothing migrates.
   const envs = childEnvs(params);
   start("core", "/usr/local/bin/locksmith-core", [], envs.core, root);
-  start("rust", "/usr/local/bin/locksmith-api", [], envs.rust, root);
-  start("nest", "node", ["--import", "tsx", "src/main.ts"], envs.nest, `${root}apps/api`);
+  start("api", "/usr/local/bin/locksmith-api", [], envs.api, root);
 
   const server = http.createServer(async (req, res) => {
     if (req.url === "/_lambda/ready") {
-      const up = await Promise.all([ports.core, ports.rust, ports.nest].map(listening));
+      const up = await Promise.all([ports.core, ports.api].map(listening));
       res.writeHead(up.every(Boolean) ? 200 : 503).end();
       return;
     }
-    const port = ports[ownerOf(matchers, req.url ?? "/")];
     const upstream = http.request(
-      { host: "127.0.0.1", port, method: req.method, path: req.url, headers: forwardHeaders(req.headers) },
+      { host: "127.0.0.1", port: ports.api, method: req.method, path: req.url, headers: forwardHeaders(req.headers) },
       (r) => {
         res.writeHead(r.statusCode ?? 502, r.headers);
         r.pipe(res);
@@ -455,7 +418,7 @@ async function main() {
     });
     req.pipe(upstream);
   });
-  server.listen(ports.router, "127.0.0.1");
+  server.listen(ports.front, "127.0.0.1");
 }
 
 /** Migrate mode: answer the adapter's readiness check, and run one migration per invocation (never two at once). */
@@ -484,7 +447,7 @@ function serveMigrations(prefix, region, root) {
       busy = false;
     }
   });
-  server.listen(ports.router, "127.0.0.1");
+  server.listen(ports.front, "127.0.0.1");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

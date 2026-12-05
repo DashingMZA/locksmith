@@ -51,7 +51,7 @@ services:
       timeout: 10s
       retries: 20
 
-  # B2: the Rust core service (audit, tokens, DEK wrap) for the NestJS API. Internal only: the caller
+  # B2: the Rust core service (audit, tokens, DEK wrap) for the API. Internal only: the caller
   # presents LOCKSMITH_CORE_SERVICE_TOKEN; the port is published on loopback for the host-run API and
   # `just core-check`, never on another interface. Needs the schema from `just api` for audit and
   # workload verify; wrap, tokens and checkpoints work without it.

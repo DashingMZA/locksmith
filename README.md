@@ -124,7 +124,7 @@ What an agent may do without your passphrase is set in a human-owned `agent-poli
 | `crates/` | Rust libraries and binaries (`locksmithd`, `smith`, `locksmith-mcp`, crypto, gateway, audit) |
 | `ee/` | source-available enterprise layer (Rust), see [LICENSING.md](LICENSING.md) |
 | `services/` | axum backends (control plane, gateway) |
-| `apps/` | web console, docs, desktop (Tauri), `api` (NestJS) |
+| `apps/` | web console, docs, site, desktop (Tauri) |
 | `packages/` | shared TypeScript and the design system |
 | `integrations/` | thin agent plugins |
 | `infra/` | Docker Compose stack (Helm and OpenTofu to come) |

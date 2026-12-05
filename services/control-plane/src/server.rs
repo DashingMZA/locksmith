@@ -1,0 +1,438 @@
+//! The server process: configuration, telemetry, migrations at start, the readiness probe, the
+//! audit checkpoint job, the notification pass, the listener and a graceful shutdown.
+//!
+//! [`run`] is the whole of `locksmith-api`'s `main`. It takes the function that turns the
+//! wired [`AppState`] into the router, so a private build serves its own routes on the same
+//! state by passing its own `build` (the open one is [`crate::app::build`]).
+//!
+//! [`run_with`] is the second hook, for a binary that holds more than this API in one process
+//! (`locksmith-server` holds the core too). Its `embed` function runs once, after configuration
+//! and telemetry are up and before the listener is bound, and answers with an [`Embedded`]:
+//!
+//! - a [`SealKeySource`] used instead of the HTTP client to the core (`LOCKSMITH_CORE_URL`);
+//! - a companion future (another listener's server) that lives as long as this server. When
+//!   it ends, for any reason, this server shuts down and the process exits with a failure,
+//!   so a supervisor restarts both together.
+//!
+//! Both are trait objects or plain futures: no key type crosses into this crate.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::agent_token::AgentTokenSigner;
+use crate::app::AppState;
+use crate::auth::ServiceToken;
+use crate::auth::external::{DEFAULT_MAX_LIFETIME, ExternalVerifier};
+use crate::auth::human::HumanAuth;
+use crate::auth::issuers::IssuerRegistry;
+use crate::checkpoint::{self, CheckpointJob, Schedule};
+use crate::config::{self, Config};
+use crate::db::{self, Database, DbReadiness, PROBE_INTERVAL, PoolSettings};
+use crate::kms;
+use crate::migrate;
+use crate::notify::mailer::Mailer;
+use crate::seal_keys::SealKeySource;
+use crate::telemetry;
+use secrecy::ExposeSecret;
+use tracing_subscriber::EnvFilter;
+
+/// How often a running server fans out and sends notification email.
+const NOTIFY_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn env_filter() -> EnvFilter {
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())
+}
+
+/// Another server that lives in this process next to the API (see [`Embedded::companion`]).
+pub type Companion = Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>>;
+
+/// What an embedding binary adds to the API process. The default adds nothing.
+#[derive(Default)]
+pub struct Embedded {
+    /// Makes environment seal keys in this process. Used instead of the HTTP client to the
+    /// core; `LOCKSMITH_CORE_URL` is then not read.
+    pub seal_keys: Option<Arc<dyn SealKeySource>>,
+    /// Polled for as long as the API serves. It is dropped at shutdown; if it ends first, the
+    /// API shuts down and [`run_with`] answers with a failure.
+    pub companion: Option<Companion>,
+}
+
+/// The embedding binary could not start its part. It has already logged why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartFailed;
+
+/// Run the API server until it is told to stop. `build` turns the wired state into the router.
+pub async fn run(build: impl FnOnce(AppState) -> axum::Router) -> ExitCode {
+    run_with(|| std::future::ready(Ok(Embedded::default())), build).await
+}
+
+/// As [`run`], with what `embed` adds to the process (see the module documentation). `embed`
+/// runs after telemetry is up, so it may log.
+pub async fn run_with<E, F>(embed: E, build: impl FnOnce(AppState) -> axum::Router) -> ExitCode
+where
+    E: FnOnce() -> F,
+    F: Future<Output = Result<Embedded, StartFailed>>,
+{
+    let config = match Config::from_env() {
+        Ok(c) => c,
+        Err(e) => {
+            tracing_subscriber::fmt()
+                .with_env_filter(env_filter())
+                .init();
+            tracing::error!(error = %e, "invalid configuration");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let telemetry = match telemetry::init(
+        config.otlp_endpoint.as_deref(),
+        env_filter(),
+        std::io::stdout,
+        &telemetry::Options::default(),
+    ) {
+        Ok(t) => t,
+        Err(_) => return ExitCode::FAILURE,
+    };
+    if telemetry.exporting() {
+        tracing::info!("OTLP telemetry export enabled");
+    }
+
+    if config.dev_auth {
+        tracing::warn!(
+            bind = %config.bind,
+            "LOCKSMITH_DEV_AUTH=1: dev org header authentication is ENABLED; never use outside local development"
+        );
+    }
+
+    let Ok(app_options) = db::connect_options(&config.database_url) else {
+        tracing::error!(
+            "environment variable {} has an invalid value",
+            config::ENV_DATABASE_URL
+        );
+        return ExitCode::FAILURE;
+    };
+    // The owner role's URL, only when this process migrates at start (the default).
+    let owner_options = match config.database_owner_url.as_ref().map(db::connect_options) {
+        None => None,
+        Some(Ok(o)) => Some(o),
+        Some(Err(_)) => {
+            tracing::error!(
+                "environment variable {} has an invalid value",
+                config::ENV_DATABASE_OWNER_URL
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+
+    // Requests use only the app-role pool. Migrations run through a separate owner pool in the
+    // background (retrying until Postgres is up), which is closed once they are applied;
+    // /readyz stays 503 until then and whenever Postgres stops answering.
+    // With LOCKSMITH_MIGRATE_ON_START=0 nothing here migrates or takes the migration lock: the
+    // deployment ran `locksmith-migrate` before starting this version.
+    let database = Database::connect_lazy(app_options, PoolSettings::default());
+    let readiness = Arc::new(DbReadiness::new());
+    let probe = database.spawn_readiness_probe(readiness.clone(), PROBE_INTERVAL);
+    let migrations = match owner_options {
+        Some(owner) => Some(tokio::spawn(migrate::run_until_done(
+            owner,
+            readiness.clone(),
+        ))),
+        None => {
+            readiness.set_migrated();
+            tracing::info!(
+                "{}=0: no migrations at start; the deployment applies them",
+                config::ENV_MIGRATE_ON_START
+            );
+            None
+        }
+    };
+
+    let mut state = AppState::new(config.dev_auth, readiness.clone(), database.clone());
+    let wrapper = match (&config.kms, &config.aws_kms) {
+        (Some(k), _) => Some(("OpenBao transit", kms::openbao(k))),
+        (None, Some(k)) => Some(("AWS KMS", kms::aws(k))),
+        (None, None) => None,
+    };
+    match wrapper {
+        Some((name, Ok(wrapper))) => {
+            tracing::info!("{name} configured for secret version DEK wrapping");
+            state = state.with_kms(wrapper);
+        }
+        Some((name, Err(e))) => {
+            tracing::error!(error = %e, "invalid {name} configuration");
+            return ExitCode::FAILURE;
+        }
+        None => tracing::warn!(
+            "neither {} nor {} is set: secret version writes are disabled (503)",
+            config::ENV_OPENBAO_ADDR,
+            config::ENV_AWS_KMS_KEY_ARN
+        ),
+    }
+    // S5: the audit checkpoint job signs through OpenBao transit with a sign-only token.
+    let checkpoints = match config.audit_checkpoint.as_ref().map(checkpoint::openbao) {
+        Some(Ok(signer)) => {
+            tracing::info!("OpenBao transit configured for audit checkpoint signing");
+            Some(
+                CheckpointJob::new(database.clone(), signer, Schedule::default())
+                    .spawn(readiness.clone()),
+            )
+        }
+        Some(Err(e)) => {
+            tracing::error!(error = %e, "invalid OpenBao audit checkpoint configuration");
+            return ExitCode::FAILURE;
+        }
+        None => {
+            tracing::warn!(
+                "{} is not set: audit checkpoints are not signed",
+                config::ENV_AUDIT_CHECKPOINT_TOKEN
+            );
+            None
+        }
+    };
+    match config.gateway_service_token {
+        Some(token) => state = state.with_service_token(ServiceToken::new(token)),
+        None => tracing::warn!(
+            "{} is not set: the internal gateway routes refuse every request (401)",
+            config::ENV_GATEWAY_SERVICE_TOKEN
+        ),
+    }
+    match config.agent_signing_key.as_ref() {
+        Some(seed) => match AgentTokenSigner::from_base64_seed(seed.expose_secret()) {
+            Ok(signer) => {
+                tracing::info!(kid = %signer.jwk().kid, "agent token signing key configured");
+                state = state.with_agent_signer(signer);
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "invalid {}", config::ENV_AGENT_SIGNING_KEY);
+                return ExitCode::FAILURE;
+            }
+        },
+        None if config.dev_auth => match AgentTokenSigner::generate() {
+            Ok(signer) => {
+                tracing::warn!(
+                    kid = %signer.jwk().kid,
+                    "{} is not set: using an ephemeral dev signing key; agent tokens stop verifying on restart",
+                    config::ENV_AGENT_SIGNING_KEY
+                );
+                state = state.with_agent_signer(signer);
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "could not generate an agent signing key");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => tracing::warn!(
+            "{} is not set: agent token requests are refused (503) and the JWKS is empty",
+            config::ENV_AGENT_SIGNING_KEY
+        ),
+    }
+    match config.human_auth.as_ref().map(HumanAuth::new) {
+        Some(Ok(auth)) => {
+            tracing::info!("human token verification configured (OIDC issuer JWKS)");
+            state = state.with_human_auth(auth);
+        }
+        Some(Err(e)) => {
+            tracing::error!(error = %e, "invalid human token verification configuration");
+            return ExitCode::FAILURE;
+        }
+        None => tracing::warn!(
+            "{} is not set: bearer tokens are refused on the control-plane API",
+            config::ENV_OIDC_ISSUER
+        ),
+    }
+    match IssuerRegistry::new(config.workload_issuers) {
+        Ok(registry) => {
+            if config.workload_issuers.allow_private_hosts {
+                tracing::warn!(
+                    "{} is set: workload issuers may be on private addresses (local development only)",
+                    config::ENV_WORKLOAD_ALLOW_PRIVATE_ISSUERS
+                );
+            }
+            state =
+                state.with_workload_verifier(ExternalVerifier::new(registry, DEFAULT_MAX_LIFETIME));
+        }
+        Err(e) => {
+            tracing::error!(
+                reason = e.label(),
+                "could not build the workload issuer client"
+            );
+            return ExitCode::FAILURE;
+        }
+    }
+    let mut state = state
+        .with_workload_limits(config.workload_limits)
+        .with_web_origins(&config.web_origins);
+    if let (Some(human), Some(resource)) = (&config.human_auth, &config.mcp_resource_url) {
+        match crate::mcp_endpoint::McpEndpoint::new(human, resource) {
+            Ok(endpoint) => {
+                tracing::info!("hub MCP endpoint configured at /mcp");
+                state = state.with_mcp(endpoint);
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "invalid hub MCP configuration ({})", config::ENV_MCP_RESOURCE_URL);
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    match (&config.issuer_admin, &config.human_auth) {
+        (Some(admin), Some(human)) => {
+            match crate::issuer_admin::IssuerAdmin::new(admin, &human.issuer) {
+                Ok(client) => {
+                    tracing::info!("issuer consent revoke configured (admin client)");
+                    state = state.with_issuer_admin(client);
+                }
+                Err(e) => {
+                    tracing::error!(reason = e.reason(), "invalid issuer admin configuration");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        _ => tracing::info!(
+            "{} is not set: revoking an MCP client does not revoke consent at the issuer",
+            config::ENV_ISSUER_ADMIN_URL
+        ),
+    }
+    match config.agent_oauth.clone() {
+        Some(oauth) => {
+            tracing::info!(issuer = %oauth.issuer, "agent sign-in for MCP clients configured");
+            state = state.with_agent_oauth(oauth);
+        }
+        None => tracing::info!(
+            "{} is not set: the agent sign-in (/v1/oauth) is not served",
+            config::ENV_CONSOLE_URL
+        ),
+    }
+    let Ok(embedded) = embed().await else {
+        return ExitCode::FAILURE;
+    };
+    match (embedded.seal_keys, &config.core) {
+        (Some(keys), core) => {
+            tracing::info!("seal keys are made by the core in this process");
+            if core.is_some() {
+                tracing::warn!(
+                    "{} is set and ignored: the core is in this process",
+                    config::ENV_CORE_URL
+                );
+            }
+            state = state.with_seal_keys(keys);
+        }
+        (None, Some(core)) => match crate::seal_keys::CoreSealKeys::new(core) {
+            Ok(keys) => {
+                tracing::info!("seal keys are made by the core");
+                state = state.with_seal_keys(std::sync::Arc::new(keys));
+            }
+            Err(e) => {
+                tracing::error!(reason = e.reason(), "invalid core configuration");
+                return ExitCode::FAILURE;
+            }
+        },
+        (None, None) => tracing::info!(
+            "{} is not set: an environment without a seal key cannot get one",
+            config::ENV_CORE_URL
+        ),
+    }
+    // N1: notification email. With a transport, a pass every minute sends what is due while
+    // nobody has the console open; without one there is no email channel, and the inbox is
+    // brought up to date when it is read.
+    let mailer: Option<Arc<dyn Mailer>> = match config.mail.as_ref().map(|m| m.build()) {
+        Some(Ok(mailer)) => {
+            tracing::info!(transport = mailer.kind(), "notification email configured");
+            Some(Arc::from(mailer))
+        }
+        Some(Err(e)) => {
+            tracing::error!(reason = e.0, "invalid mail configuration");
+            return ExitCode::FAILURE;
+        }
+        None => {
+            tracing::info!(
+                "neither {} nor {} is set: notifications are not emailed",
+                config::ENV_SMTP_HOST,
+                config::ENV_MAIL_QUEUE_URL
+            );
+            None
+        }
+    };
+    if let Some(mailer) = &mailer {
+        state = state.with_mailer(mailer.clone());
+    }
+    let notifications = {
+        let (db, console) = (database.clone(), state.console_url().map(str::to_owned));
+        tokio::spawn(async move {
+            // The first pass waits a minute: migrations may still be running at start.
+            let first = tokio::time::Instant::now() + NOTIFY_EVERY;
+            let mut tick = tokio::time::interval_at(first, NOTIFY_EVERY);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                crate::notify::run_all(&db, mailer.as_ref(), console.as_deref()).await;
+            }
+        })
+    };
+    let router = build(state);
+
+    let listener = match tokio::net::TcpListener::bind(config.bind).await {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::error!(error = %e, "failed to bind listen address ({})", config::ENV_BIND);
+            return ExitCode::FAILURE;
+        }
+    };
+    tracing::info!(addr = %config.bind, "locksmith-api listening");
+
+    // The companion (if any) is polled from here on. If it ends, the API stops too.
+    let companion_ended = Arc::new(AtomicBool::new(false));
+    let companion = embedded.companion.map(tokio::spawn);
+    let companion_abort = companion
+        .as_ref()
+        .map(tokio::task::JoinHandle::abort_handle);
+    let shutdown = {
+        let ended = companion_ended.clone();
+        async move {
+            match companion {
+                Some(task) => tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    result = task => {
+                        ended.store(true, Ordering::SeqCst);
+                        match result {
+                            Ok(Err(e)) => tracing::error!(error = %e, "the companion server failed"),
+                            _ => tracing::error!("the companion server stopped"),
+                        }
+                    }
+                },
+                None => {
+                    let _ = tokio::signal::ctrl_c().await;
+                }
+            }
+        }
+    };
+    let served = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await;
+    if let Some(c) = companion_abort {
+        c.abort();
+    }
+    if let Some(m) = migrations {
+        m.abort();
+    }
+    probe.abort();
+    notifications.abort();
+    if let Some(job) = checkpoints {
+        job.abort();
+    }
+    database.close().await;
+    let _ = tokio::task::spawn_blocking(move || telemetry.shutdown()).await;
+    match served {
+        Ok(()) if companion_ended.load(Ordering::SeqCst) => ExitCode::FAILURE,
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!(error = %e, "server error");
+            ExitCode::FAILURE
+        }
+    }
+}

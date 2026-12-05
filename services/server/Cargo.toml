@@ -1,0 +1,42 @@
+[package]
+name = "ls-server"
+description = "Locksmith server: the public API and the core in one process (binary `locksmith-server`)."
+edition.workspace = true
+version.workspace = true
+license = "AGPL-3.0-only"
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "ls_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "locksmith-server"
+path = "src/main.rs"
+
+[dependencies]
+# The public API: `server::run_with` is the whole process, this crate adds the core to it.
+ls-control-plane = { path = "../control-plane" }
+# The core as a library: its state from configuration, its routes, and the seal key operation.
+ls-core-service = { path = "../core" }
+axum = "0.8.9"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
+tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+# The Postgres test (`tests/sealed_pg.rs`): the API stores what the core in this process made.
+secrecy = "0.10"
+ls-pg-test = { path = "../../crates/ls-pg-test" }
+ls-envelope = { path = "../../crates/ls-envelope" }
+ls-crypto = { path = "../../crates/ls-crypto" }
+base64 = "0.22"
+getrandom = "0.2"
+http = "1"
+http-body-util = "0.1"
+serde_json = { workspace = true }
+tower = { version = "0.5", features = ["util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util"] }

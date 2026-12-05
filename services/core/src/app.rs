@@ -111,6 +111,15 @@ impl AppState {
         self.seal_signer.as_ref()
     }
 
+    /// The seal key operation alone, for a process that holds the core and calls it without
+    /// HTTP. `None` unless both the seal signing key and the KMS are configured.
+    pub fn seal_keys(&self) -> Option<seal_key_api::SealKeyProvisioner> {
+        Some(seal_key_api::SealKeyProvisioner::new(
+            self.seal_signer.clone()?,
+            self.dek_kms.clone()?,
+        ))
+    }
+
     pub(crate) fn token(&self) -> &ServiceToken {
         &self.token
     }
