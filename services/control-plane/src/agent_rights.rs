@@ -15,6 +15,7 @@
 //! These are role checks only: unlock, export, read and write are never gated by a plan.
 
 use sqlx_postgres::PgConnection;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth::{OrgBinding, OrgRole};
@@ -77,6 +78,24 @@ pub async fn agent_people(
         person,
         registered_by,
     }))
+}
+
+/// When the person's agents are blocked in the bound workspace (`memberships.agents_blocked_until`):
+/// `None` when they are not, `Some(None)` for a block that lasts until someone unblocks them.
+/// While it lasts, the gateway refuses every agent the person connected and the Connect page makes
+/// no new one, so connecting the client again cannot get around a block.
+pub async fn person_agents_blocked(
+    c: &mut PgConnection,
+    user: Uuid,
+) -> Result<Option<Option<OffsetDateTime>>, ApiError> {
+    let row: Option<(Option<OffsetDateTime>,)> = sql::query_as(
+        "SELECT CASE WHEN isfinite(agents_blocked_until) THEN agents_blocked_until END \
+         FROM memberships WHERE user_id = $1 AND agents_blocked_until > now()",
+    )
+    .bind(user)
+    .fetch_optional(c)
+    .await?;
+    Ok(row.map(|(until,)| until.map(|t| t.to_offset(time::UtcOffset::UTC))))
 }
 
 /// Whether the caller is one of the agent's own people (never true for the dev header, which

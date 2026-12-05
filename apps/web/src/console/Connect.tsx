@@ -111,9 +111,14 @@ export function Connect({
       const out = await approve(chosen.id, chosen.personal, request);
       setPhase({ at: "done", granted: out.granted });
       navigate(out.redirect_to);
-    } catch {
+    } catch (e) {
       setPhase({ at: "ask" });
-      setFailure("Locksmith could not connect the app. Try again, or start the connection again from your app.");
+      setFailure(
+        // The only refusal of a signed-in person's Allow: an owner or admin blocked their agents here.
+        (e as { status?: number } | null)?.status === 403
+          ? `An owner or admin of ${chosen.name} blocked your agents, so no app can connect for you there until they unblock you.`
+          : "Locksmith could not connect the app. Try again, or start the connection again from your app.",
+      );
     }
   };
 

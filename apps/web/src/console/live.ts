@@ -399,6 +399,13 @@ export const remote = {
   async setRole(email: string, role: string) {
     await api!.setMemberRole(id("member", email), orgRole(role));
   },
+  /** Blocks every agent the person connected, and any they connect while it lasts; answers when the block ends. */
+  async blockMemberAgents(email: string, end: { until: string } | { duration: "indefinite" }) {
+    return api!.blockMemberAgents(id("member", email), end);
+  },
+  async unblockMemberAgents(email: string) {
+    return api!.unblockMemberAgents(id("member", email));
+  },
   async removeMember(email: string) {
     await api!.removeMember(id("member", email));
     ids.member.delete(email);
@@ -913,6 +920,7 @@ export async function load(
       team: "",
       seen: NOW,
       joined: secs(m.created_at),
+      agentsBlock: m.agents_blocked ? { until: m.agents_blocked_until ?? null } : null,
     }));
   // An organization with no membership rows yet (created before memberships existed) still needs a viewer.
   put(

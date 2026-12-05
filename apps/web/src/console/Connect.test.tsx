@@ -56,3 +56,21 @@ test("Cancel connects nothing; a bad request shows why", () => {
   render(<Connect request={readRequest("?")} orgs={[]} approve={approve} />);
   expect(screen.getByText("This connection cannot continue")).toBeTruthy();
 });
+
+test("a person whose agents are blocked is told why nothing connects", async () => {
+  const approve = vi.fn(async () => {
+    throw Object.assign(new Error("blocked"), { status: 403 });
+  });
+  const navigate = vi.fn();
+  render(
+    <Connect
+      request={readRequest(query(good))}
+      orgs={[{ id: "o", name: "Acme", personal: false }]}
+      approve={approve}
+      navigate={navigate}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+  await waitFor(() => expect(screen.getByText(/An owner or admin of Acme blocked your agents/)).toBeTruthy());
+  expect(navigate).not.toHaveBeenCalled();
+});

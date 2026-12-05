@@ -1663,6 +1663,13 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                         <Badge variant="secondary" data-by="agent">
                           Invited
                         </Badge>
+                      ) : u.agentsBlock ? (
+                        <Badge
+                          variant="destructive"
+                          title="Every agent they connected is refused, and they cannot connect a new one"
+                        >
+                          Agents blocked {blockedUntil(u.agentsBlock)}
+                        </Badge>
                       ) : (
                         <span className="text-muted-foreground">
                           {u.joined ? `Joined ${ago(u.joined)}` : `Active ${ago(u.seen)}`}
@@ -1684,6 +1691,47 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                           Preview as
                         </Button>
                       )}
+                      {u.i !== 0 &&
+                        !u.invited &&
+                        (u.agentsBlock ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            aria-label={`Unblock ${u.name}'s agents`}
+                            onClick={() =>
+                              write(
+                                (r) => r.unblockMemberAgents(u.email),
+                                () => {
+                                  setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: null } : x)));
+                                  toast.success(`Unblocked ${u.name}'s agents`);
+                                },
+                                warn,
+                              )
+                            }
+                          >
+                            Unblock agents
+                          </Button>
+                        ) : (
+                          <AgentBlockButton
+                            person
+                            name={u.name}
+                            block={null}
+                            onBlock={(d) =>
+                              write(
+                                (r) => r.blockMemberAgents(u.email, d),
+                                (answer) => {
+                                  const b = { until: answer ? answer.until : endOf(d) };
+                                  setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: b } : x)));
+                                  toast.success(
+                                    `Blocked ${u.name}'s agents ${blockedUntil(b)}. The gateway refuses them within 10 seconds.`,
+                                  );
+                                },
+                                warn,
+                              )
+                            }
+                          />
+                        ))}
                       {u.i !== 0 && (
                         <Button
                           variant="ghost"

@@ -260,6 +260,13 @@ export interface Client {
   setMemberRole(userId: string, role: OrgRole): Promise<Member>;
   /** Removes a member of the bound org; with the caller's own id it is "leave". The last owner stays (409). */
   removeMember(userId: string): Promise<void>;
+  /**
+   * Owners and admins: blocks every agent the person connected, and any they connect while it lasts (the Connect
+   * page refuses them). An admin never blocks an owner.
+   */
+  blockMemberAgents(userId: string, end: { duration: "1h" | "24h" | "indefinite" } | { until: string }): Promise<AgentBlock>;
+  /** Ends the block on a person's agents. */
+  unblockMemberAgents(userId: string): Promise<AgentBlock>;
   /** Invites an address. No email is sent: pass the returned `token` on yourself; it is shown this once. */
   createInvite(email: string, role: OrgRole): Promise<InviteCreated>;
   listInvites(): Promise<Invite[]>;
@@ -471,6 +478,10 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     setMemberRole: (user_id, role) =>
       run(c.PATCH("/v1/orgs/current/members/{user_id}", { params: { path: { user_id } }, body: { role } })),
     removeMember: (user_id) => run(c.DELETE("/v1/orgs/current/members/{user_id}", { params: { path: { user_id } } })),
+    blockMemberAgents: (user_id, end) =>
+      run(c.PUT("/v1/orgs/current/members/{user_id}/agent-block", { params: { path: { user_id } }, body: end })),
+    unblockMemberAgents: (user_id) =>
+      run(c.DELETE("/v1/orgs/current/members/{user_id}/agent-block", { params: { path: { user_id } } })),
     createInvite: (email, role) => run(c.POST("/v1/orgs/current/invites", { body: { email, role } })),
     listInvites: () => all((cursor) => run(c.GET("/v1/orgs/current/invites", { params: { query: q(cursor) } }))),
     revokeInvite: (invite_id) =>

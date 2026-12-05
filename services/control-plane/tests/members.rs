@@ -155,7 +155,18 @@ async fn members_are_listed_with_email_and_role_in_pages_and_only_for_the_bound_
     assert_eq!(carol["role"], "member");
     let mut keys: Vec<_> = carol.as_object().unwrap().keys().cloned().collect();
     keys.sort();
-    assert_eq!(keys, ["created_at", "email", "role", "user_id"]);
+    assert_eq!(
+        keys,
+        [
+            "agents_blocked",
+            "agents_blocked_until",
+            "created_at",
+            "email",
+            "role",
+            "user_id"
+        ]
+    );
+    assert_eq!(carol["agents_blocked"], false);
 
     let first = c.w.as_("bob").get(&format!("{MEMBERS}?limit=2")).await;
     let first = first.expect(StatusCode::OK).body;

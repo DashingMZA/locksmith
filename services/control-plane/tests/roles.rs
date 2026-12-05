@@ -11,6 +11,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::people::World;
 use ls_control_plane::agent_token::AgentTokenSigner;
 use ls_control_plane::app::{AgentOAuth, AppState};
+use ls_control_plane::auth::ServiceToken;
+use secrecy::SecretString;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -18,11 +20,13 @@ use zeroize::Zeroizing;
 
 const CONSOLE: &str = "https://console.example.test";
 const REDIRECT: &str = "http://localhost:53682/callback";
+const GATEWAY_TOKEN: &str = "test-only-gateway-service-token-0123456789";
 
 fn configure(s: AppState) -> AppState {
     let signer = AgentTokenSigner::from_seed(Zeroizing::new([0x5c; 32])).unwrap();
     s.with_agent_signer(signer)
         .with_agent_oauth(AgentOAuth::new(CONSOLE, None))
+        .with_service_token(ServiceToken::new(SecretString::from(GATEWAY_TOKEN)))
 }
 
 fn id(v: &Value) -> Uuid {
@@ -143,6 +147,11 @@ impl Team {
 
     /// Connect an MCP client as `who` (sign in + Allow) and return its agent.
     async fn connect(&self, who: &str) -> Uuid {
+        id(&self.connect_reply(who).await.expect(StatusCode::OK).body["agent"])
+    }
+
+    /// The Connect page's answer when `who` signs in and allows a new MCP client.
+    async fn connect_reply(&self, who: &str) -> common::people::Reply {
         let r = self
             .w
             .anonymous()
@@ -155,8 +164,7 @@ impl Team {
         let client_id = r.body["client_id"].as_str().unwrap().to_owned();
         let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let r = self
-            .w
+        self.w
             .as_(who)
             .org(self.org)
             .post(
@@ -167,8 +175,26 @@ impl Team {
                 }),
             )
             .await
+    }
+
+    /// The agents the gateway refuses as blocked, sorted.
+    async fn blocked_agents(&self) -> Vec<Uuid> {
+        let r = self
+            .w
+            .anonymous()
+            .header("authorization", &format!("Bearer {GATEWAY_TOKEN}"))
+            .header("x-locksmith-org", &self.org.to_string())
+            .get("/internal/v1/agent-access")
+            .await
             .expect(StatusCode::OK);
-        id(&r.body["agent"])
+        let mut ids: Vec<Uuid> = r.body["blocked_agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().parse().unwrap())
+            .collect();
+        ids.sort();
+        ids
     }
 
     /// The ids of the sessions `who` lists, sorted.
@@ -454,4 +480,123 @@ async fn members_see_only_their_own_agents_sessions() {
     t.session("olga", Uuid::new_v4())
         .await
         .expect(StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn blocking_a_persons_agents_covers_the_ones_they_connect_again() {
+    let t = Team::new().await;
+    let first = t.connect("bob").await;
+    let olga_agent = t.connect("olga").await;
+    // A service agent bob registered is not his: it is not blocked with him.
+    t.register("bob", "bob-service").await;
+    let ada = t.w.person("ada").await.id;
+    t.w.plant(t.org, ada, "admin").await;
+    let bobs = format!("/v1/orgs/current/members/{}/agent-block", t.bob);
+    let block = |who: &'static str, path: String| {
+        let t = &t;
+        async move {
+            t.w.as_(who)
+                .org(t.org)
+                .put(&path, json!({ "duration": "indefinite" }))
+                .await
+        }
+    };
+
+    // A member blocks nobody, not even himself; an admin never blocks an owner.
+    block("bob", bobs.clone())
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    let olgas = format!("/v1/orgs/current/members/{}/agent-block", t.w.person("olga").await.id);
+    block("ada", olgas).await.expect(StatusCode::FORBIDDEN);
+    // Nobody outside the workspace.
+    let stranger = t.w.person("sam").await.id;
+    block("olga", format!("/v1/orgs/current/members/{stranger}/agent-block"))
+        .await
+        .expect(StatusCode::NOT_FOUND);
+
+    // The owner blocks bob's agents: his connected agent is refused, olga's is not.
+    let r = block("olga", bobs.clone()).await.expect(StatusCode::OK);
+    assert_eq!(r.body["blocked"], true);
+    assert!(r.body["until"].is_null());
+    assert_eq!(t.blocked_agents().await, vec![first]);
+    let members = t
+        .w
+        .as_("olga")
+        .org(t.org)
+        .get("/v1/orgs/current/members")
+        .await
+        .expect(StatusCode::OK)
+        .body;
+    let row = |user: Uuid| {
+        members["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["user_id"] == user.to_string())
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(row(t.bob)["agents_blocked"], true);
+    assert!(row(t.bob)["agents_blocked_until"].is_null());
+    assert_eq!(row(ada)["agents_blocked"], false);
+
+    // Connecting the client again makes no new agent.
+    let r = t.connect_reply("bob").await.expect(StatusCode::FORBIDDEN);
+    assert!(
+        r.body["detail"]
+            .as_str()
+            .unwrap()
+            .contains("blocked your agents")
+    );
+    assert_eq!(t.blocked_agents().await, vec![first]);
+    // Others still connect.
+    let olga_again = t.connect("olga").await;
+    assert_ne!(olga_again, olga_agent);
+
+    // Bob cannot lift it; the admin can (bob is a member).
+    t.w.as_("bob")
+        .org(t.org)
+        .delete(&bobs)
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    let r = t
+        .w
+        .as_("ada")
+        .org(t.org)
+        .delete(&bobs)
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(r.body["blocked"], false);
+    assert!(t.blocked_agents().await.is_empty());
+    let second = t.connect("bob").await;
+    assert_ne!(second, first);
+
+    // A timed block covers both of bob's agents and ends by itself.
+    let until = (time::OffsetDateTime::now_utc() + time::Duration::hours(2))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let r = t
+        .w
+        .as_("olga")
+        .org(t.org)
+        .put(&bobs, json!({ "until": until }))
+        .await
+        .expect(StatusCode::OK);
+    assert!(r.body["until"].is_string());
+    let mut both = vec![first, second];
+    both.sort();
+    assert_eq!(t.blocked_agents().await, both);
+
+    let kinds: Vec<String> = t
+        .activity("olga")
+        .await
+        .into_iter()
+        .map(|(kind, _)| kind)
+        .filter(|kind| kind.starts_with("member.agents_"))
+        .collect();
+    // Newest first: blocked, unblocked, blocked again.
+    assert_eq!(
+        kinds,
+        ["member.agents_blocked", "member.agents_unblocked", "member.agents_blocked"]
+    );
 }
