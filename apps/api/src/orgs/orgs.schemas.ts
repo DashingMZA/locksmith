@@ -24,8 +24,6 @@ export type OrgRole = z.infer<typeof OrgRole>;
 export const OrgListItem = z.object({ id: z.string(), name: z.string(), personal: z.boolean(), role: OrgRole });
 export type OrgListItem = z.infer<typeof OrgListItem>;
 
-export const OrgParams = z.object({ org_id: z.string() });
-
 /** The longest icon data URL: 64 KB of image, base64, inside the API's 100 KB body limit (migration 0033). */
 export const MAX_ICON_CHARS = 90_000;
 /** An image data URL the console shows as an `<img>`: PNG, JPEG, WebP or SVG, base64. */
