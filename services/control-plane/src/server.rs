@@ -15,7 +15,7 @@
 //! - a [`SealKeySource`] used instead of the HTTP client to the core (`LOCKSMITH_CORE_URL`);
 //! - a companion future (another listener's server) that lives as long as this server. When
 //!   it ends, for any reason, this server shuts down and the process exits with a failure,
-//!   so a supervisor restarts both together.
+//!   so whatever runs the process restarts both together.
 //!
 //! Both are trait objects or plain futures: no key type crosses into this crate.
 
