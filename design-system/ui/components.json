@@ -6,6 +6,7 @@
   "alert-dialog": "AlertDialog, from shadcn/ui.",
   "appearance": "AppearanceToggle and useAppearance: system, light or dark, kept on the device and applied as <html data-theme>.",
   "avatar": "Avatar, from shadcn/ui.",
+  "avatar-upload": "AvatarUpload, a picture with Upload and Remove that crops and re-encodes the chosen file in the browser; PictureAvatar (a picture with initials as its fallback), initials and squarePicture.",
   "badge": "Badge, from shadcn/ui.",
   "brand-icon": "BrandIcon, another company's logo from its SVG; one-colour logos follow the text colour.",
   "breadcrumb": "Breadcrumb, from shadcn/ui.",

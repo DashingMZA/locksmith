@@ -22,6 +22,7 @@ pub mod extract;
 mod gateway_bindings;
 mod internal;
 mod mcp;
+mod me;
 mod members;
 mod notifications;
 mod oauth;
@@ -104,6 +105,7 @@ pub fn router() -> OpenApiRouter<AppState> {
             projects::patch,
             projects::delete
         ))
+        .routes(routes!(projects::set_avatar))
         .routes(routes!(environments::create, environments::list))
         .routes(routes!(
             environments::get_one,
@@ -149,6 +151,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(workload_tokens::exchange))
         .routes(routes!(session::sign_in))
         .routes(routes!(session::sign_out))
+        .routes(routes!(me::get, me::patch))
+        .routes(routes!(me::set_avatar, me::delete_avatar))
         .routes(routes!(audit::list_events))
         .routes(routes!(audit::status))
         .routes(routes!(bindings::list))

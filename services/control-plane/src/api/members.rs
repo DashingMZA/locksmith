@@ -41,6 +41,12 @@ pub struct Member {
     pub user_id: Uuid,
     #[schema(required = true)]
     pub email: Option<String>,
+    /// The name the user chose on their settings page; null until they set one.
+    #[schema(required = true)]
+    pub display_name: Option<String>,
+    /// The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none.
+    #[schema(required = true)]
+    pub avatar: Option<String>,
     pub role: OrgRole,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
@@ -118,7 +124,7 @@ pub struct AcceptedInvite {
 /// A member's columns, read from `memberships m` joined to `users u`.
 macro_rules! member_cols {
     () => {
-        "SELECT m.user_id, u.email, m.role, m.created_at, \
+        "SELECT m.user_id, u.email, u.display_name, u.avatar, m.role, m.created_at, \
          coalesce(m.agents_blocked_until > now(), false) AS agents_blocked, \
          CASE WHEN m.agents_blocked_until > now() AND isfinite(m.agents_blocked_until) \
            THEN m.agents_blocked_until END AS agents_blocked_until "
@@ -157,6 +163,8 @@ fn member_from_row(r: &sql::PgRow) -> sql::Result<Member> {
     Ok(Member {
         user_id: r.try_get("user_id")?,
         email: r.try_get("email")?,
+        display_name: r.try_get("display_name")?,
+        avatar: r.try_get("avatar")?,
         role: role_col(r, "role")?,
         created_at: utc(r, "created_at")?,
         agents_blocked: r.try_get("agents_blocked")?,

@@ -1881,6 +1881,24 @@
         ],
         "type": "object"
       },
+      "LoginMethod": {
+        "description": "How the user signed in, for display.",
+        "properties": {
+          "kind": {
+            "description": "`password` for the issuer's own email and password; `google`, `github`, `apple`,\n`microsoft` or `facebook` for those providers; `sso` for any other provider the issuer\nbrokers (a company's SAML or OIDC provider).",
+            "type": "string"
+          },
+          "name": {
+            "description": "The provider's name as people know it: \"Email and password\", \"Google\", or the name the\nissuer gives a company's provider.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
       "McpCallOutcome": {
         "description": "The outcome of an agent MCP call.",
         "enum": [
@@ -2072,6 +2090,62 @@
         ],
         "type": "string"
       },
+      "Me": {
+        "description": "The signed-in user's profile.",
+        "properties": {
+          "avatar": {
+            "description": "The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "The name the user chose; null until they set one (a console then shows the name in their\ntoken, else the email).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "description": "From the sign-in provider; read-only. Null when the issuer gave none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email_verified": {
+            "type": "boolean"
+          },
+          "issuer": {
+            "description": "The issuer that vouched for the user (its URL).",
+            "type": "string"
+          },
+          "login": {
+            "$ref": "#/components/schemas/LoginMethod",
+            "description": "How the user signed in for this request's token."
+          },
+          "user_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "email_verified",
+          "display_name",
+          "avatar",
+          "login",
+          "issuer",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "Member": {
         "description": "One member of the bound org. `email` is null for an identity whose issuer gave none.",
         "properties": {
@@ -2087,9 +2161,23 @@
               "null"
             ]
           },
+          "avatar": {
+            "description": "The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "display_name": {
+            "description": "The name the user chose on their settings page; null until they set one.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "email": {
             "type": [
@@ -2108,6 +2196,8 @@
         "required": [
           "user_id",
           "email",
+          "display_name",
+          "avatar",
           "role",
           "created_at",
           "agents_blocked",
@@ -2353,6 +2443,20 @@
         "required": [
           "agent_id",
           "reason"
+        ],
+        "type": "object"
+      },
+      "NewAvatar": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /v1/me/avatar`.",
+        "properties": {
+          "avatar": {
+            "description": "A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image. A console crops\nand scales the chosen file to a small square before it sends it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "avatar"
         ],
         "type": "object"
       },
@@ -2673,6 +2777,23 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "NewProjectAvatar": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /v1/projects/{project_id}/avatar`: an image data URL, or null to remove the\npicture. The field must be present.",
+        "properties": {
+          "avatar": {
+            "description": "A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image; null removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "avatar"
         ],
         "type": "object"
       },
@@ -3743,9 +3864,23 @@
                     "null"
                   ]
                 },
+                "avatar": {
+                  "description": "The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "display_name": {
+                  "description": "The name the user chose on their settings page; null until they set one.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "email": {
                   "type": [
@@ -3764,6 +3899,8 @@
               "required": [
                 "user_id",
                 "email",
+                "display_name",
+                "avatar",
                 "role",
                 "created_at",
                 "agents_blocked",
@@ -3836,6 +3973,13 @@
           "items": {
             "items": {
               "properties": {
+                "avatar": {
+                  "description": "The project's picture as an image data URL (PNG, JPEG or WebP); null when it has none\n(a console shows its initials).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -3859,6 +4003,7 @@
                 "id",
                 "name",
                 "description",
+                "avatar",
                 "created_at",
                 "updated_at"
               ],
@@ -4036,6 +4181,27 @@
             ]
           },
           "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PatchMe": {
+        "additionalProperties": false,
+        "description": "Body of `PATCH /v1/me`. Only the display name can change.",
+        "properties": {
+          "display_name": {
+            "description": "The new display name (trimmed, 1 to 100 characters), or null to go back to the name the\nsign-in provider gives. Left out, it stays.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "description": "Refused with `403`: the email comes from the sign-in provider and cannot be changed here.",
             "type": [
               "string",
               "null"
@@ -4606,6 +4772,13 @@
       },
       "Project": {
         "properties": {
+          "avatar": {
+            "description": "The project's picture as an image data URL (PNG, JPEG or WebP); null when it has none\n(a console shows its initials).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -4629,6 +4802,7 @@
           "id",
           "name",
           "description",
+          "avatar",
           "created_at",
           "updated_at"
         ],
@@ -10203,6 +10377,326 @@
         ]
       }
     },
+    "/v1/me": {
+      "get": {
+        "operationId": "get_me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get the signed-in user's profile",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchMe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Change the signed-in user's display name",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/avatar": {
+      "delete": {
+        "operationId": "delete_my_avatar",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Remove the signed-in user's picture",
+        "tags": [
+          "me"
+        ]
+      },
+      "put": {
+        "operationId": "set_my_avatar",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAvatar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Set the signed-in user's picture",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/notification-channels": {
       "get": {
         "operationId": "get_notification_channels",
@@ -13534,6 +14028,114 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/avatar": {
+      "put": {
+        "operationId": "set_project_avatar",
+        "parameters": [
+          {
+            "description": "Project id",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProjectAvatar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Set or remove a project's picture",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/environments": {
       "get": {
         "operationId": "list_environments",
@@ -16100,6 +16702,10 @@
     {
       "description": "Sign-in and sign-out markers for the audit ledger; human bearer token only",
       "name": "auth"
+    },
+    {
+      "description": "The signed-in user's own profile: display name, picture and how they signed in; email is read-only; human bearer token only",
+      "name": "me"
     },
     {
       "name": "orgs"

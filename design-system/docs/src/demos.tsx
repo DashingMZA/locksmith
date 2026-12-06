@@ -106,6 +106,7 @@ import { RelayPath } from "@locksmith-hq/ui/relay-path";
 import { Facts } from "@locksmith-hq/ui/facts";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@locksmith-hq/ui/field";
 import { FileUpload } from "@locksmith-hq/ui/file-upload";
+import { AvatarUpload, PictureAvatar } from "@locksmith-hq/ui/avatar-upload";
 import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
 import { Input } from "@locksmith-hq/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
@@ -410,6 +411,18 @@ function StepperDemo() {
         </Button>
       </Row>
     </Col>
+  );
+}
+
+function AvatarUploadDemo() {
+  const [src, setSrc] = useState<string | null>(null);
+  return (
+    <Row>
+      <AvatarUpload name="Dana Levi" src={src} onChange={setSrc} onRemove={() => setSrc(null)} />
+      <AvatarUpload name="acme-api" shape="square" hint="Shown in the project switcher." />
+      <PictureAvatar name="Dana Levi" />
+      <PictureAvatar name="billing" shape="square" />
+    </Row>
   );
 }
 
@@ -978,6 +991,10 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
         maxSize={64 * 1024}
       />
     </div>,
+  ],
+  "avatar-upload": [
+    "A user's or project's picture. The chosen file is cropped to a square and re-encoded in the browser; without a picture, the initials show.",
+    <AvatarUploadDemo />,
   ],
   table: [
     "A key register on a plate.",

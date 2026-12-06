@@ -160,7 +160,9 @@ async fn members_are_listed_with_email_and_role_in_pages_and_only_for_the_bound_
         [
             "agents_blocked",
             "agents_blocked_until",
+            "avatar",
             "created_at",
+            "display_name",
             "email",
             "role",
             "user_id"

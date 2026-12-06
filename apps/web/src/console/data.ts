@@ -65,6 +65,8 @@ export interface Project {
   envs: string[];
   /** The environments tagged production (any number, usually one). */
   prod: string[];
+  /** The project's picture (an image data URL); without one its initials show. */
+  avatar?: string;
 }
 
 /** One environment of the workspace's starting list. */
@@ -557,7 +559,21 @@ export interface Member {
   invited?: boolean;
   /** Set while an owner or admin blocks every agent of this person; `until` null lasts until unblocked. */
   agentsBlock?: { until: string | null } | null;
+  /** The user's picture (an image data URL); without one their initials show. */
+  avatar?: string;
 }
+/**
+ * The signed-in user's own account, for User settings: how they signed in (read from their token by the API, so it
+ * cannot be changed here), and whether the name shown is one they chose. The sample viewer signed in with Google.
+ */
+export const account: {
+  login: { kind: string; name: string };
+  /** The issuer's address, shown beside the provider. */
+  issuer?: string;
+  /** The name the user chose on User settings; unset, the console shows the name from their sign-in. */
+  displayName?: string;
+} = { login: { kind: "google", name: "Google" } };
+
 export const members: Member[] = [
   { name: "Tomer Levy", email: "tomer@acme.example", role: "Owner", team: "Platform", seen: NOW - 2 * m },
   { name: "Dana Okafor", email: "dana@acme.example", role: "Admin", team: "Billing", seen: NOW - 44 * m },
