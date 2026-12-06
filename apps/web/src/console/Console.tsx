@@ -42,6 +42,7 @@ import { Toaster } from "@locksmith-hq/ui/sonner";
 import { Spinner } from "@locksmith-hq/ui/spinner";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { pageKey } from "./page-key";
+import { Dashboard } from "./Dashboard";
 import { current, navModel } from "./nav";
 import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
@@ -1219,17 +1220,16 @@ function Hub({ db, org, name }: { db: Db; org: boolean; name: string }) {
         title={org ? `${name} home` : "Your home"}
         sub={
           org
-            ? "Every Locksmith product for your organization. Members and teams share this view."
-            : "Every Locksmith product for your own work. Only you can see this workspace."
+            ? "What your agents and secrets are doing across the organization, and every Locksmith product."
+            : "What your agents and secrets are doing, and every Locksmith product. Only you can see this workspace."
         }
       />
-      {groups.map((g, i) => (
+      <Dashboard sessions={db.sessions} secrets={db.secrets} agents={db.agents} now={NOW} />
+      {groups.map((g) => (
         <Fragment key={g}>
-          {groups.length > 1 && (
-            <SectionHead spaced={!!i}>
-              <h2>{g}</h2>
-            </SectionHead>
-          )}
+          <SectionHead spaced>
+            <h2>{g}</h2>
+          </SectionHead>
           <div className="hub-grid">
             {seed.products
               .filter((p) => p.group === g)
