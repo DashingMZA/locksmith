@@ -1,37 +1,73 @@
-// Home as a dashboard: counts and charts of what the console already holds (sessions, secrets, grants, agents), so
-// it reads the same on sample data and connected. The product cards follow it on Home.
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+// Home as a dashboard: banners for what needs someone, counts, and charts of what the console already holds
+// (sessions, secrets, grants, agents, users), so it reads the same on sample data and connected.
+import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { OctagonAlert, TriangleAlert } from "lucide-react";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@locksmith-hq/ui/alert";
+import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@locksmith-hq/ui/chart";
 import { Stat } from "@locksmith-hq/ui/stat";
-import type { Agent, Secret, Session } from "./data";
+import { blockOf } from "./AgentBlock";
+import { useEffect, useState } from "react";
+import { isLive, remote } from "./live";
+import * as seed from "./data";
+import type { Agent, Event, Member, Secret, Session } from "./data";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export interface DashboardInput {
   sessions: Session[];
   secrets: Secret[];
   agents: Agent[];
+  members: Member[];
+  /** Every agent is refused until an admin resumes them. */
+  paused: boolean;
+  /** Audit events of the last 7 days (or more); the refused and withheld ones are counted. */
+  events: Pick<Event, "at" | "outcome">[];
+  /** The events are one page of a longer list: the counts are "at least". */
+  capped?: boolean;
   /** Seconds since the epoch. */
   now: number;
 }
 
-/** The numbers and series Home draws, from the console's own data. Pure, so dashboard.test.ts checks it. */
-export function dashboardOf({ sessions, secrets, agents, now }: DashboardInput) {
+export interface Banner {
+  tone: "danger" | "warning";
+  title: string;
+  text: string;
+  href: string;
+  action: string;
+}
+
+/** The numbers, series and banners Home draws, from the console's own data. Pure, so dashboard.test.ts checks it. */
+export function dashboardOf({ sessions, secrets, agents, members, paused, events, capped, now }: DashboardInput) {
   const grants = secrets.flatMap((s) => s.grants);
   const live = sessions.filter((s) => s.state === "active");
-  // One bar per hour of the last 24, oldest first; the last bar is the hour that is running.
-  const perHour = Array.from({ length: 24 }, (_, i) => {
-    const end = now - (23 - i) * HOUR;
-    const start = end - HOUR;
-    const at = new Date(end * 1000);
+  const dayStart = (t: number) => {
+    const d = new Date(t * 1000);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime() / 1000;
+  };
+  const today = dayStart(now);
+  const label = (t: number) => new Date(t * 1000).toLocaleDateString("en", { month: "short", day: "numeric" });
+  // One point per day of the last 14, oldest first; the last is today so far.
+  const perDay = Array.from({ length: 14 }, (_, i) => {
+    const start = today - (13 - i) * DAY;
+    return { day: label(start), count: sessions.filter((s) => s.started >= start && s.started < start + DAY).length };
+  });
+  // The last 7 days by hour: a row per day (oldest first), a cell per hour.
+  const heat = Array.from({ length: 7 }, (_, i) => {
+    const start = today - (6 - i) * DAY;
     return {
-      hour: `${String(at.getHours()).padStart(2, "0")}:00`,
-      count: sessions.filter((s) => s.started > start && s.started <= end).length,
+      day: new Date(start * 1000).toLocaleDateString("en", { weekday: "short" }),
+      hours: Array.from(
+        { length: 24 },
+        (_, h) => sessions.filter((s) => s.started >= start + h * HOUR && s.started < start + (h + 1) * HOUR).length,
+      ),
     };
   });
-  const count = <K extends string>(keys: K[]) =>
+  const count = (keys: string[]) =>
     [...new Set(keys)]
       .map((k) => ({ name: k, count: keys.filter((x) => x === k).length }))
       .sort((a, b) => b.count - a.count);
@@ -42,19 +78,73 @@ export function dashboardOf({ sessions, secrets, agents, now }: DashboardInput) 
     { name: "30–90 days", count: secrets.filter((s) => age(s) >= 30 && age(s) < 90).length },
     { name: "90+ days", count: secrets.filter((s) => age(s) >= 90).length },
   ];
+  const expiringSoon = grants.filter((g) => g.expires !== null && g.expires > now && g.expires - now < DAY).length;
+  const blocked = agents.filter((a) => blockOf(a)).length;
+  const stale = ages[3]!.count;
+  const week = events.filter((e) => e.at > now - 7 * DAY);
+  const refused = week.filter((e) => e.outcome === "denied").length;
+  const withheld = week.filter((e) => e.outcome === "redaction_failed").length;
+  const banners: Banner[] = [];
+  if (paused)
+    banners.push({
+      tone: "danger",
+      title: "Every agent is paused",
+      text: "The gateway refuses every agent and issues no token until an admin resumes them.",
+      href: "#/access/settings",
+      action: "Open gateway settings",
+    });
+  if (withheld)
+    banners.push({
+      tone: "danger",
+      title: `${plural(withheld, "response")} withheld this week: redaction failed`,
+      text: "The gateway could not strip a secret from an upstream answer, so the agent got nothing. Check those calls.",
+      href: "#/access/activity",
+      action: "Open activity",
+    });
+  if (expiringSoon)
+    banners.push({
+      tone: "warning",
+      title: `${plural(expiringSoon, "grant")} ${expiringSoon === 1 ? "expires" : "expire"} within a day`,
+      text: "Agents that rely on them are refused once they end. Extend the ones still needed.",
+      href: "#/access/grants",
+      action: "Review grants",
+    });
+  if (blocked)
+    banners.push({
+      tone: "warning",
+      title: `${plural(blocked, "agent")} ${blocked === 1 ? "is" : "are"} blocked`,
+      text: "The gateway refuses each call they make until the block ends.",
+      href: "#/access/agents",
+      action: "Review agents",
+    });
+  if (stale)
+    banners.push({
+      tone: "warning",
+      title: `${plural(stale, "secret")} unchanged for 90 days or more`,
+      text: "Long-lived values are the ones most worth rotating.",
+      href: "#/secrets",
+      action: "Open secrets",
+    });
   return {
+    banners,
     live: live.length,
-    today: sessions.filter((s) => s.started > now - DAY).length,
+    today: sessions.filter((s) => s.started >= today).length,
     agents: agents.length,
     agentsLive: new Set(live.map((s) => s.agent)).size,
+    users: members.length,
+    usersToday: members.filter((m) => m.seen !== undefined && m.seen > now - DAY).length,
     secrets: secrets.length,
     projects: new Set(secrets.map((s) => s.project)).size,
     grants: grants.length,
-    expiringSoon: grants.filter((g) => g.expires !== null && g.expires > now && g.expires - now < DAY).length,
+    expiringSoon,
+    refused: `${refused}${capped ? "+" : ""}`,
+    withheld: `${withheld}${capped ? "+" : ""}`,
     idle: secrets.filter((s) => s.lastUsed === null || now - s.lastUsed > 30 * DAY).length,
-    perHour,
+    perDay,
+    heat,
     byProject: count(secrets.map((s) => s.project)),
     byAgent: count(grants.map((g) => g.agent)),
+    byRole: count(members.map((m) => m.role)),
     ages,
   };
 }
@@ -83,7 +173,13 @@ function Ranked({ rows, label }: { rows: { name: string; count: number }[]; labe
       <BarChart data={rows} layout="vertical" margin={{ left: 0, right: 12 }}>
         <CartesianGrid horizontal={false} />
         <XAxis type="number" allowDecimals={false} {...axis} />
-        <YAxis type="category" dataKey="name" width={112} {...axis} />
+        <YAxis
+          type="category"
+          dataKey="name"
+          // Wide enough for the longest name in the mono axis font (about 7.5px a letter), up to 180px.
+          width={Math.min(180, 16 + 7.5 * Math.max(0, ...rows.map((r) => r.name.length)))}
+          {...axis}
+        />
         <ChartTooltip cursor={false} content={<ChartTooltipContent hideIndicator />} />
         <Bar dataKey="count" fill="var(--color-count)" radius={4} maxBarSize={20} />
       </BarChart>
@@ -91,10 +187,78 @@ function Ranked({ rows, label }: { rows: { name: string; count: number }[]; labe
   );
 }
 
-export function Dashboard(props: DashboardInput) {
-  const d = dashboardOf(props);
+/** Sessions by day and hour: one hue, darker for more; each cell names its count on hover. */
+function Heat({ rows }: { rows: { day: string; hours: number[] }[] }) {
+  const max = Math.max(1, ...rows.flatMap((r) => r.hours));
+  return (
+    <div className="heat" role="img" aria-label="Sessions started by day and hour, last 7 days">
+      {rows.map((r) => (
+        <div key={r.day} className="heat-row">
+          <span className="heat-day">{r.day}</span>
+          {r.hours.map((n, h) => (
+            <span
+              key={h}
+              className="heat-cell"
+              style={{ "--heat": n / max } as React.CSSProperties}
+              data-empty={n === 0 || undefined}
+              title={`${r.day} ${String(h).padStart(2, "0")}:00, ${plural(n, "session")}`}
+            />
+          ))}
+        </div>
+      ))}
+      <div className="heat-row heat-axis" aria-hidden="true">
+        <span className="heat-day" />
+        {[0, 6, 12, 18].map((h) => (
+          <span key={h} style={{ gridColumn: `${h + 2} / span 6` }}>
+            {String(h).padStart(2, "0")}:00
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The last week's refused and withheld calls. Sample data reads the sample ledger; connected, one page of the
+ * gateway's failed events of the week (the API has no count), so more than a page shows as "100+".
+ */
+export function useRecentRefusals(now: number) {
+  const [got, setGot] = useState<{ events: Pick<Event, "at" | "outcome">[]; capped: boolean }>({
+    events: isLive() ? [] : seed.events,
+    capped: false,
+  });
+  useEffect(() => {
+    if (!isLive()) return;
+    const from = new Date((now - 7 * DAY) * 1000).toISOString();
+    remote.auditPage({ category: ["gateway"], result: ["failed"], from }, null).then(
+      (page) => setGot({ events: page.events, capped: page.next !== null }),
+      () => {}, // the tiles show 0 and the Activity page has the ledger
+    );
+  }, [now]);
+  return got;
+}
+
+export function Dashboard(props: Omit<DashboardInput, "events" | "capped">) {
+  const recent = useRecentRefusals(props.now);
+  const d = dashboardOf({ ...props, ...recent });
   return (
     <div className="dash">
+      {d.banners.length > 0 && (
+        <div className="dash-banners">
+          {d.banners.map((b) => (
+            <Alert key={b.title} variant={b.tone === "danger" ? "destructive" : "warning"}>
+              {b.tone === "danger" ? <OctagonAlert /> : <TriangleAlert />}
+              <AlertTitle>{b.title}</AlertTitle>
+              <AlertDescription>{b.text}</AlertDescription>
+              <AlertAction>
+                <Button asChild variant="outline" size="sm">
+                  <a href={b.href}>{b.action}</a>
+                </Button>
+              </AlertAction>
+            </Alert>
+          ))}
+        </div>
+      )}
       <div className="dash-stats">
         <Stat
           label="Live sessions"
@@ -103,11 +267,8 @@ export function Dashboard(props: DashboardInput) {
           note={`${d.today} started today`}
         />
         <Stat label="Agents" value={d.agents} note={`${d.agentsLive} with a live session`} />
-        <Stat
-          label="Secrets"
-          value={d.secrets}
-          note={`in ${d.projects} ${d.projects === 1 ? "project" : "projects"}`}
-        />
+        <Stat label="Users" value={d.users} note={`${d.usersToday} active today`} />
+        <Stat label="Secrets" value={d.secrets} note={`in ${plural(d.projects, "project")}`} />
         <Stat
           label="Grants"
           value={d.grants}
@@ -115,18 +276,35 @@ export function Dashboard(props: DashboardInput) {
           note={d.expiringSoon ? `${d.expiringSoon} expire within a day` : "none expire within a day"}
         />
         <Stat label="Idle secrets" value={d.idle} tone={d.idle ? "warning" : undefined} note="not used in 30 days" />
+        <Stat label="Blocked key uses" value={d.refused} note="refused by the gateway this week" />
+        <Stat
+          label="Redaction failures"
+          value={d.withheld}
+          tone={d.withheld !== "0" ? "danger" : undefined}
+          note="answers withheld this week"
+        />
       </div>
       <div className="dash-charts">
-        <Panel title="Sessions started" note="Per hour, last 24 hours">
+        <Panel title="Sessions per day" note="Last 14 days">
           <ChartContainer config={one("Sessions")} className="h-48 w-full">
-            <BarChart data={d.perHour} margin={{ left: 0, right: 20, top: 8 }}>
+            <LineChart data={d.perDay} margin={{ left: 0, right: 16, top: 8 }}>
               <CartesianGrid vertical={false} />
-              <XAxis dataKey="hour" {...axis} minTickGap={24} />
+              <XAxis dataKey="day" {...axis} minTickGap={32} />
               <YAxis allowDecimals={false} width={28} {...axis} />
-              <ChartTooltip cursor={false} content={<ChartTooltipContent hideIndicator />} />
-              <Bar dataKey="count" fill="var(--color-count)" radius={[4, 4, 0, 0]} />
-            </BarChart>
+              <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
+              <Line
+                dataKey="count"
+                type="monotone"
+                stroke="var(--color-count)"
+                strokeWidth={2}
+                dot={false}
+                activeDot={{ r: 4 }}
+              />
+            </LineChart>
           </ChartContainer>
+        </Panel>
+        <Panel title="When agents work" note="Sessions started by day and hour, last 7 days">
+          <Heat rows={d.heat} />
         </Panel>
         <Panel title="Secret age" note="Time since each secret last changed">
           <ChartContainer config={one("Secrets")} className="h-48 w-full">
@@ -138,6 +316,9 @@ export function Dashboard(props: DashboardInput) {
               <Bar dataKey="count" fill="var(--color-count)" radius={[4, 4, 0, 0]} maxBarSize={56} />
             </BarChart>
           </ChartContainer>
+        </Panel>
+        <Panel title="Users by role" note="Everyone in this workspace">
+          <Ranked rows={d.byRole} label="Users" />
         </Panel>
         <Panel title="Secrets by project" note="Every secret you can see">
           <Ranked rows={d.byProject} label="Secrets" />

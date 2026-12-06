@@ -1210,7 +1210,14 @@ function Hub({ db, org, name }: { db: Db; org: boolean; name: string }) {
             : "What your agents and secrets are doing. Only you can see this workspace."
         }
       />
-      <Dashboard sessions={db.sessions} secrets={db.secrets} agents={db.agents} now={NOW} />
+      <Dashboard
+        sessions={db.sessions}
+        secrets={db.secrets}
+        agents={db.agents}
+        members={seed.members}
+        paused={db.paused}
+        now={NOW}
+      />
     </section>
   );
 }
