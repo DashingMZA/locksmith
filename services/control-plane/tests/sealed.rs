@@ -34,10 +34,10 @@ impl SealKeySource for FakeCore {
             self.asked.lock().unwrap().push((org_id, environment_id));
             Ok(ProvisionedSealKey {
                 key_id: Uuid::now_v7(),
-                public_key: [7; 32],
+                public_key: vec![7; 1216],
                 wrapped_private_key: vec![8; 80],
                 wrap_key_id: "gateway:v1".to_owned(),
-                signature: [9; 64],
+                signature: vec![9; 64 + 3309],
                 signing_key_id: SIGNING_KEY.to_owned(),
             })
         })
@@ -142,7 +142,7 @@ fn sealed(key: &str, version: u32) -> Value {
         "version": version,
         "key_id": key,
         "ciphertext": blob(1, "0198c0de-0000-7000-8000-00000000d0d0", 72),
-        "wrapped_dek": blob(3, key, 100),
+        "wrapped_dek": blob(4, key, 1188),
     })
 }
 
@@ -171,8 +171,8 @@ async fn a_seal_key_is_made_once_per_environment_and_returned_without_the_privat
     assert_eq!(k["org_id"], s.org.to_string());
     assert_eq!(k["environment_id"], s.env_id.to_string());
     assert_eq!(k["signing_key_id"], SIGNING_KEY);
-    assert_eq!(k["public_key"], B64.encode([7u8; 32]));
-    assert_eq!(k["signature"], B64.encode([9u8; 64]));
+    assert_eq!(k["public_key"], B64.encode([7u8; 1216]));
+    assert_eq!(k["signature"], B64.encode([9u8; 64 + 3309]));
 
     assert_eq!(s.key().await, k);
     assert_eq!(s.core.made.load(Ordering::SeqCst), 1);
@@ -184,6 +184,51 @@ async fn a_seal_key_is_made_once_per_environment_and_returned_without_the_privat
     let nobody = s.w.anonymous().get(&uri).await;
     nobody.expect(StatusCode::UNAUTHORIZED);
     assert_eq!(s.core.made.load(Ordering::SeqCst), 1);
+}
+
+/// An environment whose active key predates X-Wing (an X25519 key, Ed25519-only signature) gets a
+/// new X-Wing key on its next read; the old key is retired, not deleted, so versions sealed to it
+/// still open at the gateway, and a write still naming it is told to re-seal.
+#[tokio::test]
+async fn an_x25519_seal_key_is_replaced_on_next_read() {
+    let s = setup("seal-rotate").await;
+    let old = s.key().await;
+    let old_id: Uuid = old["key_id"].as_str().unwrap().parse().unwrap();
+    s.w.exec(
+        "UPDATE environment_seal_keys SET public_key = decode(repeat('07', 32), 'hex'), \
+         signature = decode(repeat('09', 64), 'hex') WHERE id = $1",
+        &[old_id],
+    )
+    .await;
+
+    let new = s.key().await;
+    assert_ne!(new["key_id"], old["key_id"]);
+    assert_eq!(new["public_key"], B64.encode([7u8; 1216]));
+    assert_eq!(s.core.made.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        s.w.count("environment_seal_keys", s.org, "status = 'active'")
+            .await,
+        1
+    );
+    assert_eq!(
+        s.w.count("environment_seal_keys", s.org, "status = 'retired'")
+            .await,
+        1
+    );
+    // Stable from now on: the X-Wing key is not replaced again.
+    assert_eq!(s.key().await, new);
+    assert_eq!(s.core.made.load(Ordering::SeqCst), 2);
+
+    // A client still holding the old key id is told the key changed.
+    let r = s
+        .post(json!({
+            "version": 1,
+            "key_id": old_id.to_string(),
+            "ciphertext": blob(1, &Uuid::now_v7().to_string(), 64),
+            "wrapped_dek": blob(4, &old_id.to_string(), 1188),
+        }))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
 }
 
 #[tokio::test]
@@ -410,11 +455,13 @@ async fn a_plaintext_value_malformed_blobs_and_another_key_are_refused() {
         with(good.clone(), "ciphertext", json!("not base64")),
         // A payload shorter than a header, nonce and tag.
         with(good.clone(), "ciphertext", json!(blob(1, key, 47))),
-        // A data key that is not an HPKE wrap, or not 100 bytes.
-        with(good.clone(), "wrapped_dek", json!(blob(1, key, 100))),
-        with(good.clone(), "wrapped_dek", json!(blob(3, key, 80))),
+        // A data key that is not an X-Wing HPKE wrap, or not 1188 bytes.
+        with(good.clone(), "wrapped_dek", json!(blob(1, key, 1188))),
+        with(good.clone(), "wrapped_dek", json!(blob(4, key, 100))),
+        // Sealed to an X25519 key (alg_id 3), the pre-X-Wing format.
+        with(good.clone(), "wrapped_dek", json!(blob(3, key, 100))),
         // Sealed to another key than the one named.
-        with(good.clone(), "wrapped_dek", json!(blob(3, stranger, 100))),
+        with(good.clone(), "wrapped_dek", json!(blob(4, stranger, 1188))),
         with(good.clone(), "version", json!(0)),
         with(good.clone(), "version", json!("1")),
     ];

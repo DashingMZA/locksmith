@@ -28,8 +28,8 @@ struct FakeGateway {
 }
 
 fn hpke_blob() -> Vec<u8> {
-    let mut b = vec![0x4c, 0x53, 1, 3];
-    b.resize(100, 0x5a);
+    let mut b = vec![0x4c, 0x53, 1, 4];
+    b.resize(1188, 0x5a);
     b
 }
 
@@ -145,7 +145,7 @@ async fn setup(name: &str) -> Setup {
 fn link(seed: u8) -> (String, String) {
     (
         URL_SAFE_NO_PAD.encode([seed; 32]),
-        B64.encode([seed.wrapping_add(1); 32]),
+        B64.encode([seed.wrapping_add(1); 1216]),
     )
 }
 

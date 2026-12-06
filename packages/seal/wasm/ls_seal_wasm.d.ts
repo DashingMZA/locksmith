@@ -14,7 +14,7 @@ export class Sealed {
 
 /**
  * Seal `value` for one secret version. Ids are the 16 raw bytes of each UUID. Refuses (and seals nothing) when
- * the seal key's signature does not verify under `verifying_key`.
+ * the seal key is not an X-Wing key or its signature does not verify under `verifying_key`.
  */
 export function seal(value: string, verifying_key: Uint8Array | number[], org_id: Uint8Array | number[], environment_id: Uint8Array | number[], secret_id: Uint8Array | number[], version: number, key_id: Uint8Array | number[], public_key: Uint8Array | number[], signature: Uint8Array | number[]): Sealed;
 

@@ -40,7 +40,7 @@ use crate::db::{
 };
 use crate::policy;
 use crate::problem::{ApiError, Kind};
-use crate::share_rewrap::LINK_WRAP_LEN;
+use crate::share_rewrap::{LINK_PUBLIC_KEY_LEN, LINK_WRAP_LEN};
 
 /// How long a link may live: one hour, one day or seven days.
 const TTLS: [i64; 3] = [3600, 86_400, 604_800];
@@ -128,7 +128,7 @@ pub struct NewShare {
     pub max_views: i32,
     /// The lookup the link's page will send: base64url (no padding) of 32 bytes, a hash of the link key.
     pub lookup: String,
-    /// The link key's X25519 public half, base64 (32 bytes).
+    /// The link key's X-Wing public half, base64 (1216 bytes).
     pub link_public_key: String,
     /// A pasted value. Exactly one of `pasted` and `secret`.
     #[serde(default)]
@@ -170,7 +170,7 @@ pub struct ShareRewrapTarget {
     pub share_id: Uuid,
     pub secret_id: Uuid,
     pub version: u32,
-    /// The link key's X25519 public half, base64.
+    /// The link key's X-Wing public half, base64.
     pub link_public_key: String,
 }
 
@@ -180,11 +180,13 @@ fn lookup_hash(lookup: &str) -> Option<[u8; 32]> {
 }
 
 fn fixed32(b64: &str) -> Option<Vec<u8>> {
-    B64.decode(b64.as_bytes()).ok().filter(|b| b.len() == 32)
+    B64.decode(b64.as_bytes())
+        .ok()
+        .filter(|b| b.len() == LINK_PUBLIC_KEY_LEN)
 }
 
 fn is_hpke_wrap(b: &[u8]) -> bool {
-    b.len() == LINK_WRAP_LEN && b[..4] == [0x4c, 0x53, 1, 3]
+    b.len() == LINK_WRAP_LEN && b[..4] == [0x4c, 0x53, 1, 4]
 }
 
 /// The checks a body passes before anything is read.
@@ -725,7 +727,7 @@ mod tests {
             expires_in_seconds: 86_400,
             max_views: 1,
             lookup: URL_SAFE_NO_PAD.encode([7u8; 32]),
-            link_public_key: B64.encode([9u8; 32]),
+            link_public_key: B64.encode([9u8; 1216]),
             pasted: None,
             secret: Some(SharedSecret {
                 project_id: Uuid::nil(),
@@ -740,7 +742,7 @@ mod tests {
     fn a_well_formed_body_passes_and_the_lookup_is_hashed() {
         let (hash, public) = check(&input()).unwrap();
         assert_eq!(hash, <[u8; 32]>::from(Sha256::digest([7u8; 32])));
-        assert_eq!(public, vec![9u8; 32]);
+        assert_eq!(public, vec![9u8; 1216]);
     }
 
     #[test]

@@ -241,7 +241,7 @@ fn verification_key(jwk: &Jwk) -> Option<VerificationKey> {
     })
 }
 
-/// HTTP client for JWKS fetches: rustls with the ring provider and the OS trust store (the
+/// HTTP client for JWKS fetches: rustls with the aws-lc-rs provider and the OS trust store (the
 /// same setup as the OpenBao client in `ls-envelope`), no redirects, no proxy environment,
 /// short timeouts.
 fn default_client() -> Result<reqwest::Client, JwksError> {

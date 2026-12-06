@@ -24,8 +24,10 @@ use uuid::Uuid;
 /// The org header the gateway's internal routes read, as on this API's.
 pub const ORG_HEADER: &str = "X-Locksmith-Org";
 
-/// HPKE-wrapped data key: header 20, enc 32, sealed key 32, tag 16.
-pub const LINK_WRAP_LEN: usize = 100;
+/// X-Wing HPKE-wrapped data key: header 20, enc 1120, sealed key 32, tag 16.
+pub const LINK_WRAP_LEN: usize = 1188;
+/// An X-Wing public key's length: the link key's public half.
+pub const LINK_PUBLIC_KEY_LEN: usize = 1216;
 
 /// Why no data key came back. A static label per case, never response text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +72,7 @@ pub fn parse(body: &[u8], share_id: Uuid) -> Result<Vec<u8>, RewrapError> {
     let blob = B64
         .decode(w.wrapped_dek.as_bytes())
         .map_err(|_| RewrapError::Malformed)?;
-    if blob.len() != LINK_WRAP_LEN || blob[..4] != [0x4c, 0x53, 1, 3] {
+    if blob.len() != LINK_WRAP_LEN || blob[..4] != [0x4c, 0x53, 1, 4] {
         return Err(RewrapError::Malformed);
     }
     Ok(blob)
@@ -148,8 +150,8 @@ mod tests {
     #[test]
     fn parses_a_gateway_answer() {
         let body =
-            serde_json::json!({ "share_id": SHARE, "wrapped_dek": blob(100, 3) }).to_string();
-        assert_eq!(parse(body.as_bytes(), SHARE).unwrap().len(), 100);
+            serde_json::json!({ "share_id": SHARE, "wrapped_dek": blob(1188, 4) }).to_string();
+        assert_eq!(parse(body.as_bytes(), SHARE).unwrap().len(), 1188);
     }
 
     #[test]
@@ -157,15 +159,15 @@ mod tests {
         let other = Uuid::from_u128(2);
         for (body, share) in [
             (
-                serde_json::json!({ "share_id": other, "wrapped_dek": blob(100, 3) }).to_string(),
+                serde_json::json!({ "share_id": other, "wrapped_dek": blob(1188, 4) }).to_string(),
                 SHARE,
             ),
             (
-                serde_json::json!({ "share_id": SHARE, "wrapped_dek": blob(99, 3) }).to_string(),
+                serde_json::json!({ "share_id": SHARE, "wrapped_dek": blob(1187, 4) }).to_string(),
                 SHARE,
             ),
             (
-                serde_json::json!({ "share_id": SHARE, "wrapped_dek": blob(100, 1) }).to_string(),
+                serde_json::json!({ "share_id": SHARE, "wrapped_dek": blob(1188, 1) }).to_string(),
                 SHARE,
             ),
             ("{}".to_owned(), SHARE),

@@ -30,6 +30,6 @@ test("a production secret needs its name typed first", () => {
 
 test("a link that opens nothing says so", async () => {
   render(<SharedLinkPage linkKey={"A".repeat(43)} />);
-  fireEvent.click(screen.getByRole("button", { name: "Show the secret" }));
-  await waitFor(() => expect(screen.getByText("This link opens nothing")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "Reveal secret" }));
+  await waitFor(() => expect(screen.getByText("Link unavailable")).toBeTruthy());
 });

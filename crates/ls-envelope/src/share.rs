@@ -1,7 +1,7 @@
 //! Share links: one secret value handed to someone through a link (secret sharing).
 //!
 //! The link carries a 32-byte **link key** after `#`, so it never reaches a server. The link key
-//! is an X25519 private key ([`SealPrivateKey::from_secret`]); the server only ever holds its
+//! is the seed of an X-Wing (hybrid post-quantum) private key ([`SealPrivateKey::from_secret`]); the server only ever holds its
 //! public half, the value's ciphertext and the value's data key sealed with HPKE to that public
 //! half. Whoever opens the link opens the data key with the link key, then the value.
 //!
@@ -16,8 +16,8 @@
 
 use crate::header::{Binding, KeyId, Purpose};
 use crate::{
-    DataKey, EnvelopeError, Header, SealPrivateKey, SealPublicKey, SecretBytes, SecretKey32,
-    open_dek_hpke, open_version, seal_dek_hpke, seal_version,
+    DataKey, EnvelopeError, Header, SealKeyKind, SealPrivateKey, SealPublicKey, SecretBytes,
+    SecretKey32, open_dek_hpke, open_version, seal_dek_hpke, seal_version,
 };
 
 /// Where a shared value's envelope is bound: the org, the id in the binding (a pasted value's
@@ -54,7 +54,7 @@ pub struct SealedShare {
 
 /// A link key's public half, from the link key's 32 bytes.
 pub fn link_public_key(link_key: SecretKey32) -> SealPublicKey {
-    SealPrivateKey::from_secret(link_key).public_key()
+    SealPrivateKey::from_secret(SealKeyKind::XWing, link_key).public_key()
 }
 
 /// Seal a pasted `value` for a share bound to `binding` (version 1), with its data key sealed
@@ -105,7 +105,7 @@ pub fn open_share(
     ciphertext: &[u8],
     wrapped_dek: &[u8],
 ) -> Result<SecretBytes, EnvelopeError> {
-    let private = SealPrivateKey::from_secret(link_key);
+    let private = SealPrivateKey::from_secret(SealKeyKind::XWing, link_key);
     let key = open_dek_hpke(&private, &binding.binding(Purpose::DekWrap), wrapped_dek)?;
     drop(private);
     let header = Header::parse(ciphertext)?;

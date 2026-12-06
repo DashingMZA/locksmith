@@ -43,7 +43,7 @@ if (Symbol.dispose) Sealed.prototype[Symbol.dispose] = Sealed.prototype.free;
 
 /**
  * Seal `value` for one secret version. Ids are the 16 raw bytes of each UUID. Refuses (and seals nothing) when
- * the seal key's signature does not verify under `verifying_key`.
+ * the seal key is not an X-Wing key or its signature does not verify under `verifying_key`.
  * @param {string} value
  * @param {Uint8Array | number[]} verifying_key
  * @param {Uint8Array | number[]} org_id

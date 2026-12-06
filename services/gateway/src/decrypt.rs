@@ -22,10 +22,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
-use ls_envelope::header::{ALG_HPKE_X25519_SHA256_AES256GCM, HEADER_LEN};
+use ls_envelope::header::HEADER_LEN;
 use ls_envelope::{
-    Binding, DataKey, Header, KeyWrapper, Purpose, SealPrivateKey, SecretBytes, SecretKey32,
-    WrapError, WrappedDek, open_dek_hpke, open_version,
+    Binding, DataKey, Header, KeyWrapper, Purpose, SealKeyKind, SealPrivateKey, SecretBytes,
+    SecretKey32, WrapError, WrappedDek, open_dek_hpke, open_version,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use secrecy::{ExposeSecret, SecretString};
@@ -347,7 +347,12 @@ pub fn parse_material(
     let wrapped = B64
         .decode(&m.wrapped_dek)
         .map_err(|_| MaterialError::BadResponse)?;
-    if wrapped.get(3) == Some(&ALG_HPKE_X25519_SHA256_AES256GCM) {
+    if wrapped
+        .get(3)
+        .copied()
+        .and_then(SealKeyKind::from_alg_id)
+        .is_some()
+    {
         return parse_sealed(ciphertext, wrapped, &m.key_id, m.seal_key);
     }
     let wrapped_dek = WrappedDek::from_bytes(wrapped).map_err(|_| MaterialError::BadResponse)?;
@@ -646,7 +651,15 @@ pub async fn open_data_key(
                 .unwrap_dek(&material.wrapped_dek, &binding(sealed.environment_id, 0))
                 .await
                 .map_err(DecryptError::Unwrap)?;
-            let private = SealPrivateKey::from_secret(private);
+            // The blob's alg_id names the kind (X-Wing, or X25519 for older keys);
+            // `open_dek_hpke` refuses a blob of the other kind.
+            let kind = sealed
+                .blob
+                .get(3)
+                .copied()
+                .and_then(SealKeyKind::from_alg_id)
+                .ok_or(DecryptError::Open)?;
+            let private = SealPrivateKey::from_secret(kind, private);
             open_dek_hpke(&private, &binding(secret_id, version), &sealed.blob)
                 .map_err(|_| DecryptError::Open)
         }
@@ -1057,10 +1070,21 @@ mod tests {
     /// key's private half for (org, environment, 0), which opens the HPKE-sealed data key.
     #[tokio::test]
     async fn opens_a_browser_sealed_version() {
+        opens_sealed(SealKeyKind::XWing).await;
+    }
+
+    /// Versions sealed to a key made before X-Wing (X25519, `alg_id` 3) still open.
+    #[tokio::test]
+    async fn opens_a_version_sealed_to_an_older_x25519_key() {
+        opens_sealed(SealKeyKind::X25519).await;
+    }
+
+    async fn opens_sealed(kind: SealKeyKind) {
         use ls_envelope::{KeyId, seal_dek_hpke, seal_version};
         const ENV: Uuid = Uuid::from_u128(0x0197c1f0_0000_7000_8000_0000000000e1);
         let private = [5u8; 32];
-        let public = SealPrivateKey::from_secret(SecretKey32::from_bytes(private)).public_key();
+        let public =
+            SealPrivateKey::from_secret(kind, SecretKey32::from_bytes(private)).public_key();
         let payload = Binding {
             org_id: *ORG.as_bytes(),
             secret_id: *SECRET.as_bytes(),

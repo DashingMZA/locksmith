@@ -15,6 +15,8 @@ export type AuditStatus = components["schemas"]["AuditStatus"];
  * Filters of `GET /v1/audit/events`; they combine with AND. List values are joined with commas on the wire. A `kind`
  * ending in `.*` matches every code under it; `result` `failed` is any outcome other than `ok` and `pending`.
  */
+/** The area of the console an audit event belongs to; every event is in exactly one. */
+export type AuditCategory = "secrets" | "gateway" | "workspace";
 export interface AuditFilter {
   kind?: string[];
   actor?: string[];
@@ -27,6 +29,11 @@ export interface AuditFilter {
   environment?: string[];
   /** Agent session ids: the gateway events of those sessions (what the agent did in them). */
   session?: string[];
+  /**
+   * Areas of the console: `secrets` (secret values and who may read them), `gateway` (agents, sessions, grants,
+   * bindings and the gateway's calls) or `workspace` (sign-ins, users, groups, roles, settings).
+   */
+  category?: AuditCategory[];
   /** RFC 3339: events at or after it. */
   from?: string;
   /** RFC 3339: events before it. */

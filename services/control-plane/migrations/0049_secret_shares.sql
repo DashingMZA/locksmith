@@ -3,7 +3,7 @@
 -- A share hands one value to someone through a link that expires and counts its views. The link carries a 32-byte
 -- link key after `#`, which no server sees. The row holds only:
 -- * `lookup_hash`: SHA-256 of the lookup the open page sends (itself a hash of the link key), to find the share;
--- * `link_public_key`: the link key's X25519 public half;
+-- * `link_public_key`: the link key's X-Wing (hybrid post-quantum) public half;
 -- * `ciphertext` and `wrapped_dek`: the value's A0-7 ciphertext and its data key sealed with HPKE to the link key.
 --
 -- A pasted value is sealed in the browser (`bind_id` is an id the browser chose, version 1). A saved secret's
@@ -26,10 +26,10 @@ CREATE TABLE secret_shares (
     secret_id       uuid,
     bind_id         uuid        NOT NULL,
     version         integer     NOT NULL CHECK (version >= 1),
-    link_public_key bytea       NOT NULL CHECK (octet_length(link_public_key) = 32),
+    link_public_key bytea       NOT NULL CHECK (octet_length(link_public_key) = 1216),
     ciphertext      bytea       NOT NULL CHECK (octet_length(ciphertext) BETWEEN 48 AND 1048576),
     -- HPKE (alg_id 3) blob: header 20, enc 32, sealed key 32, tag 16.
-    wrapped_dek     bytea       CHECK (wrapped_dek IS NULL OR octet_length(wrapped_dek) = 100),
+    wrapped_dek     bytea       CHECK (wrapped_dek IS NULL OR octet_length(wrapped_dek) = 1188),
     max_views       integer     NOT NULL CHECK (max_views BETWEEN 1 AND 100),
     views           integer     NOT NULL DEFAULT 0 CHECK (views BETWEEN 0 AND max_views),
     expires_at      timestamptz NOT NULL,

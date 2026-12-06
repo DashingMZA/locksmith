@@ -16,7 +16,15 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/i
 import { PasswordField } from "@locksmith-hq/ui/password-field";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { Secret as SecretValue } from "@locksmith-hq/ui/secret";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@locksmith-hq/ui/sheet";
 import { Spinner } from "@locksmith-hq/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
@@ -35,9 +43,9 @@ const TTLS = [
   [604800, "7 days"],
 ] as const;
 const VIEWS = [
-  [1, "Once"],
-  [5, "5 times"],
-  [10, "10 times"],
+  [1, "1 view"],
+  [5, "5 views"],
+  [10, "10 views"],
 ] as const;
 
 /** Where a share stands now. Sample rows have no state: work it out from the times and views. */
@@ -47,7 +55,7 @@ const stateOf = (s: seed.Share) =>
 const STATE: Record<NonNullable<seed.Share["state"]>, [label: string, variant: "secondary" | "outline"]> = {
   active: ["Active", "secondary"],
   expired: ["Expired", "outline"],
-  used: ["Opened", "outline"],
+  used: ["Used", "outline"],
   revoked: ["Revoked", "outline"],
 };
 
@@ -108,8 +116,8 @@ export function ShareSheet({
     // Read once and cleared now: the console never keeps a typed value.
     const value = field?.value ?? "";
     if (field) field.value = "";
-    if (!label) return setError("Say what it is, for the list.");
-    if (what === "value" && !s && !value) return setError("Paste the value to share.");
+    if (!label) return setError("Enter a name.");
+    if (what === "value" && !s && !value) return setError("Enter a value.");
     if (s && prod && typed !== s.name) return setError(`Type ${s.name} to share a production secret.`);
     setError(undefined);
     setBusy(true);
@@ -146,13 +154,13 @@ export function ShareSheet({
         {link ? (
           <div className="flex h-full min-h-0 flex-col">
             <SheetHeader>
-              <SheetTitle>Copy the link now</SheetTitle>
+              <SheetTitle>Share link created</SheetTitle>
               <SheetDescription>
-                It is shown once and kept nowhere, not even by Locksmith. Anyone with it can open the secret until it
-                expires or runs out of views, so send it the way you would send the secret.
+                Copy the link now. It is shown only once and is not stored by Locksmith. Anyone with the link can view
+                the secret until it expires or reaches its view limit.
               </SheetDescription>
             </SheetHeader>
-            <div className="grid content-start gap-4 px-4">
+            <SheetBody className="grid content-start gap-4">
               <InputGroup>
                 <InputGroupInput readOnly value={link} aria-label="Share link" className="font-mono text-xs" />
                 <InputGroupAddon align="inline-end">
@@ -160,12 +168,12 @@ export function ShareSheet({
                 </InputGroupAddon>
               </InputGroup>
               {!isLive() && (
-                <p className="m-0 text-[13px] text-muted-foreground">This is sample data: the link opens nothing.</p>
+                <p className="m-0 text-[13px] text-muted-foreground">Sample data: this link is not functional.</p>
               )}
-            </div>
+            </SheetBody>
             <SheetFooter>
               <Button type="button" onClick={close}>
-                I have copied it
+                Done
               </Button>
             </SheetFooter>
           </div>
@@ -174,14 +182,13 @@ export function ShareSheet({
             <SheetHeader>
               <SheetTitle>{secret ? `Share ${secret.name}` : "Share a secret"}</SheetTitle>
               <SheetDescription>
-                Make a link for someone outside this workspace. It expires and counts its views. Agents never get these
-                links.
+                Create an expiring, view-limited link for someone outside this workspace. Agents cannot use share links.
               </SheetDescription>
             </SheetHeader>
-            <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-4 pb-2">
+            <SheetBody className="grid content-start gap-5 pb-2">
               {!secret && (
                 <Field>
-                  <FieldLabel id="share-what">What to share</FieldLabel>
+                  <FieldLabel id="share-what">Source</FieldLabel>
                   <ToggleGroup
                     type="single"
                     value={what}
@@ -191,9 +198,9 @@ export function ShareSheet({
                     className="w-fit"
                   >
                     <ToggleGroupItem value="secret" disabled={!secrets.length}>
-                      A saved secret
+                      Saved secret
                     </ToggleGroupItem>
-                    <ToggleGroupItem value="value">A new value</ToggleGroupItem>
+                    <ToggleGroupItem value="value">New value</ToggleGroupItem>
                   </ToggleGroup>
                 </Field>
               )}
@@ -224,11 +231,11 @@ export function ShareSheet({
                   disabled={busy}
                   placeholder="Paste the value"
                   autoComplete="off"
-                  help="Encrypted in this browser. Locksmith cannot read it."
+                  help="Encrypted in your browser. Locksmith cannot read it."
                 />
               )}
               <Field>
-                <FieldLabel htmlFor="share-label">What it is</FieldLabel>
+                <FieldLabel htmlFor="share-label">Name</FieldLabel>
                 <Input
                   id="share-label"
                   name="label"
@@ -236,15 +243,15 @@ export function ShareSheet({
                   autoComplete="off"
                   maxLength={200}
                   disabled={busy}
-                  placeholder={s ? `${s.name} for the agency` : "Staging DB password for Sam"}
+                  placeholder={s ? `${s.name} for the agency` : "Staging database password"}
                   key={s?.id ?? what}
                   defaultValue={s ? `${s.name} from ${s.env}` : ""}
                 />
-                <FieldDescription>For your list only: whoever opens the link sees it too.</FieldDescription>
+                <FieldDescription>Shown in the share list and to the recipient.</FieldDescription>
               </Field>
               <div className="grid grid-cols-2 gap-4">
                 <Field>
-                  <FieldLabel htmlFor="share-ttl">Expires after</FieldLabel>
+                  <FieldLabel htmlFor="share-ttl">Expiration</FieldLabel>
                   <Dropdown id="share-ttl" value={ttl} onChange={setTtl} disabled={busy}>
                     {TTLS.map(([v, l]) => (
                       <Option key={v} value={v}>
@@ -254,7 +261,7 @@ export function ShareSheet({
                   </Dropdown>
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="share-views">Can be opened</FieldLabel>
+                  <FieldLabel htmlFor="share-views">Maximum views</FieldLabel>
                   <Dropdown id="share-views" value={views} onChange={setViews} disabled={busy}>
                     {VIEWS.map(([v, l]) => (
                       <Option key={v} value={v}>
@@ -267,9 +274,9 @@ export function ShareSheet({
               {s && prod && (
                 <Alert className="*:[svg]:text-(--warning-text)">
                   <Icon name="alert" />
-                  <AlertTitle>{s.name} is a production secret</AlertTitle>
+                  <AlertTitle>Production secret</AlertTitle>
                   <AlertDescription>
-                    <p className="m-0">Whoever opens the link can use it in production. Type its name to share it.</p>
+                    <p className="m-0">The recipient will have a production credential. Type {s.name} to confirm.</p>
                     <Input
                       aria-label={`Type ${s.name} to confirm`}
                       value={typed}
@@ -290,14 +297,14 @@ export function ShareSheet({
               <p className="m-0 flex gap-2 text-[13px] text-muted-foreground">
                 <Icon name="lock" />
                 {s
-                  ? "The value never comes to this page: the gateway seals the secret's key to the link, and only the link opens it."
-                  : "The key to the value travels only inside the link, so Locksmith cannot read it."}
+                  ? "End-to-end encrypted: the value is never sent to this page, and only the link can decrypt it."
+                  : "End-to-end encrypted: the decryption key exists only in the link."}
               </p>
-            </div>
+            </SheetBody>
             <SheetFooter className="flex-row gap-2">
               <Button type="submit" disabled={busy || (!!s && prod && typed !== s.name)}>
                 {busy && <Spinner />}
-                {busy ? "Making the link…" : "Create link"}
+                {busy ? "Creating link…" : "Create link"}
               </Button>
               <Button variant="ghost" type="button" disabled={busy} onClick={close}>
                 Cancel
@@ -319,7 +326,7 @@ export function Sharing({ secrets }: { secrets: seed.Secret[] }) {
     send((r) => r.revokeShare(s.id)).then(
       () => {
         setRows((rs) => rs.map((x) => (x.id === s.id ? { ...x, state: "revoked" } : x)));
-        toast.success(`Revoked ${s.label}`, { description: "The link opens nothing from now on." });
+        toast.success(`Revoked ${s.label}`, { description: "The link no longer works." });
       },
       (e: Error) => {
         toast.error("The link was not revoked", { description: e.message });
@@ -330,7 +337,7 @@ export function Sharing({ secrets }: { secrets: seed.Secret[] }) {
     <section>
       <Head
         title="Secret sharing"
-        sub="Hand a saved secret, or a new value, to someone outside this workspace through a link that expires and counts its views. Agents never get these links."
+        sub="Share a saved secret or a new value with someone outside this workspace through an expiring, view-limited link. Agents cannot use share links."
       >
         <Button type="button" onClick={() => setAdding(true)}>
           <Icon name="plus" />
@@ -338,17 +345,16 @@ export function Sharing({ secrets }: { secrets: seed.Secret[] }) {
         </Button>
       </Head>
       {rows.length === 0 ? (
-        <EmptyState title="No links yet">
-          Share a secret to send one to someone who is not in this workspace. You can also share any saved secret from
-          its row.
+        <EmptyState title="No share links">
+          Share links you create appear here. You can also share a saved secret from its menu on the Secrets page.
         </EmptyState>
       ) : (
         <div className="table-wrap">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Shared secret</TableHead>
-                <TableHead>By</TableHead>
+                <TableHead>Name</TableHead>
+                <TableHead>Created by</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead>Expires</TableHead>
                 <TableHead>Views</TableHead>
@@ -374,7 +380,7 @@ export function Sharing({ secrets }: { secrets: seed.Secret[] }) {
                             {s.secret.project && ` v${s.version ?? 1} in ${s.secret.project} / ${s.secret.env}`}
                           </>
                         ) : (
-                          "A new value"
+                          "New value"
                         )}
                       </span>
                     </TableCell>
@@ -418,8 +424,8 @@ export function Sharing({ secrets }: { secrets: seed.Secret[] }) {
         title={revoking ? `Revoke the link for ${revoking.label}?` : ""}
         confirmLabel="Revoke link"
       >
-        Whoever has the link can no longer open it. Anyone who already opened it may still have the value: rotate the
-        secret if that matters.
+        The link stops working immediately. Anyone who already viewed it may still have the value; rotate the secret if
+        needed.
       </ConfirmDialog>
     </section>
   );
@@ -458,31 +464,31 @@ export function SharedLinkPage({ client, linkKey }: { client?: Client; linkKey: 
               <h1 className="m-0 text-lg font-semibold">{state.label}</h1>
               <p className="m-0 text-[13px] text-muted-foreground">
                 {state.viewsLeft === 0
-                  ? "This was its last view: the link opens nothing from now on."
-                  : `The link opens ${state.viewsLeft} more ${state.viewsLeft === 1 ? "time" : "times"}, until ${new Date(state.expires * 1000).toLocaleString()}.`}
+                  ? "This was the last view. The link no longer works."
+                  : `${state.viewsLeft} ${state.viewsLeft === 1 ? "view" : "views"} remaining. Expires ${new Date(state.expires * 1000).toLocaleString()}.`}
               </p>
             </div>
             <SecretValue value={state.value} label={state.label} className="w-full" />
             <p className="m-0 flex gap-2 text-[13px] text-muted-foreground">
               <Icon name="lock" />
-              Opened in this browser with the key in your link. Locksmith never had it. Copy it somewhere safe now.
+              Decrypted in your browser. Locksmith never has access to this value. Store it securely.
             </p>
           </>
         ) : state.at === "gone" ? (
-          <EmptyState kind="no-results" title="This link opens nothing">
-            It expired, ran out of views, was revoked, or is not a whole link. Ask whoever sent it for a new one.
+          <EmptyState kind="no-results" title="Link unavailable">
+            This link has expired, reached its view limit, been revoked, or is incomplete. Ask the sender for a new one.
           </EmptyState>
         ) : (
           <>
             <div className="grid gap-1">
-              <h1 className="m-0 text-lg font-semibold">Someone shared a secret with you</h1>
+              <h1 className="m-0 text-lg font-semibold">Shared secret</h1>
               <p className="m-0 text-[13px] text-muted-foreground">
-                The link may open only once. Show it when you are ready to copy it.
+                This link may allow only one view. Reveal the secret when you are ready to store it.
               </p>
             </div>
             <Button type="button" className="self-start" onClick={reveal} disabled={state.at === "opening"}>
               {state.at === "opening" && <Spinner />}
-              {state.at === "opening" ? "Opening…" : "Show the secret"}
+              {state.at === "opening" ? "Decrypting…" : "Reveal secret"}
             </Button>
           </>
         )}

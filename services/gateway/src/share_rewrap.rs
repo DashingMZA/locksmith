@@ -2,7 +2,7 @@
 //!
 //! `POST /internal/v1/shares/{share_id}/rewrap`, called by the control plane with the gateway service token and the
 //! org header when someone shares a saved secret by link. The gateway reads the share back from the control plane
-//! (`GET /internal/v1/shares/{share_id}`: the secret, its version and the link's X25519 public key), unwraps the
+//! (`GET /internal/v1/shares/{share_id}`: the secret, its version and the link's X-Wing public key), unwraps the
 //! version's data key exactly as the decrypt path does, and seals that key with HPKE to the link's public key.
 //! It answers with that sealed key only; it never opens the value, and the data key is zeroized when this returns.
 //!
@@ -20,7 +20,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
-use ls_envelope::{SealPublicKey, ShareBinding, rewrap_for_link};
+use ls_envelope::{SealKeyKind, SealPublicKey, ShareBinding, rewrap_for_link};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -122,10 +122,12 @@ async fn seal_for_link(
             _ => StatusCode::BAD_GATEWAY,
         })?;
     let target: Target = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_GATEWAY)?;
-    let public: [u8; 32] = B64
+    // Only an X-Wing key: a link made now is post-quantum like every new seal key.
+    let public = B64
         .decode(target.link_public_key.as_bytes())
         .ok()
-        .and_then(|b| b.try_into().ok())
+        .and_then(|b| SealPublicKey::from_bytes(&b).ok())
+        .filter(|k| k.kind() == SealKeyKind::XWing)
         .ok_or(StatusCode::BAD_GATEWAY)?;
     if target.share_id != share_id || target.version == 0 {
         return Err(StatusCode::BAD_GATEWAY);
@@ -154,13 +156,8 @@ async fn seal_for_link(
         bind_id: *target.secret_id.as_bytes(),
         version: target.version,
     };
-    rewrap_for_link(
-        &binding,
-        &material.ciphertext,
-        dek,
-        &SealPublicKey::from_bytes(public),
-    )
-    .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)
+    rewrap_for_link(&binding, &material.ciphertext, dek, &public)
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)
 }
 
 #[cfg(test)]
@@ -243,7 +240,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["share_id"], SHARE.to_string());
         let wrapped = B64.decode(v["wrapped_dek"].as_str().unwrap()).unwrap();
-        assert_eq!(wrapped.len(), 100);
+        assert_eq!(wrapped.len(), 1188);
         let binding = ShareBinding {
             org_id: *ORG.as_bytes(),
             bind_id: *SECRET.as_bytes(),

@@ -9,7 +9,8 @@ use std::sync::atomic::Ordering;
 use common::{FakeKms, core_state};
 use ls_control_plane::seal_keys::{SealKeyError, SealKeySource};
 use ls_envelope::{
-    Binding, KeyId, KeyWrapper, Purpose, SealPrivateKey, SealPublicKey, WrappedDek, verify_seal_key,
+    Binding, KeyId, KeyWrapper, Purpose, SealKeyKind, SealPrivateKey, SealPublicKey, WrappedDek,
+    verify_seal_key,
 };
 use ls_server::seal_keys::InProcessSealKeys;
 use uuid::Uuid;
@@ -25,7 +26,7 @@ async fn the_api_gets_a_key_the_core_signed_and_only_the_wrapped_private_half() 
     let key = source.provision(org, env).await.unwrap();
 
     let key_id = KeyId(*key.key_id.as_bytes());
-    let public = SealPublicKey::from_bytes(key.public_key);
+    let public = SealPublicKey::from_bytes(&key.public_key).unwrap();
     verify_seal_key(
         &verifying_key,
         org.as_bytes(),
@@ -64,11 +65,14 @@ async fn the_api_gets_a_key_the_core_signed_and_only_the_wrapped_private_half() 
         version: 0,
         purpose: Purpose::DekWrap,
     };
-    let private = SealPrivateKey::from_secret(kms.unwrap(&wrapped, &binding).await.unwrap());
+    let private = SealPrivateKey::from_secret(
+        SealKeyKind::XWing,
+        kms.unwrap(&wrapped, &binding).await.unwrap(),
+    );
     assert_eq!(private.public_key().to_bytes(), key.public_key);
     // No field of the answer holds the private key.
     let raw = kms.held.lock().unwrap().values().next().unwrap().0;
-    assert_ne!(key.public_key, raw);
+    assert!(!key.public_key.windows(32).any(|w| w == raw));
     assert!(!key.wrapped_private_key.windows(32).any(|w| w == raw));
     assert!(!key.signature.windows(32).any(|w| w == raw));
 }

@@ -50,9 +50,10 @@ zeroize = "1.9.1"
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 time = { version = "0.3.55", features = ["serde", "parsing", "formatting"] }
 pgwire = { version = "=0.42.3", default-features = false }
-# D3 task 2.1: TLS on the Postgres listener, with the gateway's rustls `ring` provider.
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+# D3 task 2.1: TLS on the Postgres listener, with the gateway's rustls `aws-lc-rs` provider
+# (hybrid post-quantum X25519MLKEM768 key exchange preferred).
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # M1 task 3.1: the agent MCP server (`/mcp`), same rmcp pin and features as the hub.
 ls-mcp-server = { path = "../../crates/ls-mcp-server" }
 rmcp = { version = "=3.12.0", default-features = false, features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }

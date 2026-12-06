@@ -2,7 +2,7 @@
 //!
 //! Per connection, under one handshake deadline:
 //! 1. Before TLS: `GSSENCRequest` is answered `N`, `SSLRequest` is answered `S` and TLS is
-//!    accepted (tokio-rustls, `ring`). A `StartupMessage` without TLS is refused with SQLSTATE
+//!    accepted (tokio-rustls, `aws-lc-rs`). A `StartupMessage` without TLS is refused with SQLSTATE
 //!    `28000` and the connection closed. A `CancelRequest` (before or inside TLS, as libpq sends
 //!    it) is forwarded through the cancel map (task 3.3) and closed without an answer.
 //! 2. Over TLS: the `StartupMessage` (pgwire codec). The `database` parameter names the binding;
@@ -116,7 +116,7 @@ impl std::fmt::Display for TlsSetupError {
 
 impl std::error::Error for TlsSetupError {}
 
-/// A TLS acceptor from a PEM chain and key (rustls with the `ring` provider, TLS 1.2 and 1.3).
+/// A TLS acceptor from a PEM chain and key (rustls with the `aws-lc-rs` provider, TLS 1.2 and 1.3).
 pub fn tls_acceptor(cert_pem: &[u8], key_pem: &[u8]) -> Result<TlsAcceptor, TlsSetupError> {
     let certs = CertificateDer::pem_slice_iter(cert_pem)
         .collect::<Result<Vec<_>, _>>()
@@ -125,7 +125,7 @@ pub fn tls_acceptor(cert_pem: &[u8], key_pem: &[u8]) -> Result<TlsAcceptor, TlsS
         return Err(TlsSetupError::Certificate);
     }
     let key = PrivateKeyDer::from_pem_slice(key_pem).map_err(|_| TlsSetupError::Key)?;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|_| TlsSetupError::Config)?

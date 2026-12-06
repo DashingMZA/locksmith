@@ -7,6 +7,7 @@ const ev = (seq: number, prev: string, digest: string): AuditEvent => ({
   id: `id-${seq}`,
   at: "2026-12-01T00:00:00Z",
   kind: "agent.created",
+  category: "gateway",
   actor: "user:u1",
   target: "agent:a1",
   outcome: "ok",
