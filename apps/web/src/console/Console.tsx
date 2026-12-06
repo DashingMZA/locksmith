@@ -1025,12 +1025,13 @@ export function Console() {
               {/* Workspace / project: the project scope comes first, then the product. */}
               {(isAdmin || visible.length > 0) && (
                 <ScopeSwitch
-                  scope={scope}
+                  // The all-projects pages are about every project, whatever project was picked last.
+                  scope={lobby && !only ? "all" : scope}
                   projects={visible}
                   all={!only}
                   pick={pickScope}
                   canCreate={isAdmin}
-                  canEdit={scope !== "all" && acl.roleIn(scope) === "Admin"}
+                  canEdit={!lobby && scope !== "all" && acl.roleIn(scope) === "Admin"}
                 />
               )}
               {here && "sections" in here.page && (
