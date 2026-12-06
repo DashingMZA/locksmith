@@ -8,7 +8,7 @@ import { Bot, FolderOpen, KeyRound, Layers, Search, ShieldCheck, User, X } from 
 import { ActionBar } from "@locksmith-hq/ui/action-bar";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import { Alert, AlertDescription, AlertTitle } from "@locksmith-hq/ui/alert";
-import { Avatar, AvatarFallback } from "@locksmith-hq/ui/avatar";
+import { PictureAvatar } from "@locksmith-hq/ui/avatar-upload";
 import { Badge } from "@locksmith-hq/ui/badge";
 import { Button } from "@locksmith-hq/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@locksmith-hq/ui/command";
@@ -65,6 +65,7 @@ import {
 import { DAY, HOUR, Head, Icon, NOW, ago, inTime, plural, warn } from "./kit";
 import { send } from "./live";
 import { personOf } from "./Sessions";
+import { useScope } from "./scope";
 
 /** How long a grant lasts, as offered when giving or changing one. */
 const EXPIRY: [label: string, secs: number | null][] = [
@@ -126,7 +127,8 @@ function agentFromHash(): string | null {
  * `project`: the project in the header's scope. Only its grants are listed, given and filtered, and rows name the
  * environment alone; without one, every project's.
  */
-export function Grants({ db: whole, project }: { db: GrantsDb; project?: string }) {
+export function Grants({ db: whole }: { db: GrantsDb }) {
+  const { project } = useScope();
   const db = useMemo(
     () => (project ? { ...whole, secrets: whole.secrets.filter((s) => s.project === project) } : whole),
     [whole, project],
@@ -935,15 +937,6 @@ function PeopleGrants({
   );
 }
 
-/** Initials for a user's avatar: "Tomer Levy" is TL, "sam@acme.example" is S. */
-const initials = (name: string) =>
-  name
-    .split(/[\s@.]+/)
-    .filter(Boolean)
-    .slice(0, name.includes("@") ? 1 : 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("");
-
 /** Who Give access can choose: a workspace user, or an agent. */
 interface Recipient {
   value: string;
@@ -952,6 +945,8 @@ interface Recipient {
   id: string;
   title: string;
   sub: string;
+  /** A user's picture; without one their initials show. */
+  avatar?: string;
   agent?: Agent;
 }
 
@@ -961,9 +956,7 @@ function RecipientRow({ r }: { r: Recipient }) {
   return (
     <>
       {r.kind === "user" ? (
-        <Avatar>
-          <AvatarFallback>{initials(r.title)}</AvatarFallback>
-        </Avatar>
+        <PictureAvatar name={r.title} src={r.avatar} />
       ) : (
         <AgentLogo
           logo={p?.logo ?? p?.product ?? (r.agent?.icon === "s_claude" ? "claude" : null)}
@@ -1177,6 +1170,7 @@ function GiveAccess({
         id: m.email,
         title: m.name || m.email,
         sub: m.name ? `${m.email} · ${m.role}` : m.role,
+        avatar: m.avatar,
       })),
     ...(services.length ? services : db.agents).map((a): Recipient => ({
       value: `agent:${a.name}`,

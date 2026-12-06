@@ -45,6 +45,7 @@ import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { pageKey } from "./page-key";
 import { Dashboard } from "./Dashboard";
 import { current, navModel, scopeHref } from "./nav";
+import { ScopeContext, useScope, type Scope } from "./scope";
 import { Icon, Logo, TabBusy, TabLoader, warn } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
@@ -752,13 +753,13 @@ export function Console() {
     setSaved(s);
     const to = scopeHref(route, s, {
       admin: s !== "all" && acl.roleIn(s) === "Admin",
-      administration: here?.product === nav.workspace,
       tabs: (seed.spaces.secrets ?? [])
         .map(([t]) => t)
         .filter((t) => acl.roleIn(s) === "Admin" || !["members", "machines"].includes(t)),
     });
     if (to && to !== location.hash) location.hash = to;
   };
+  const scoped: Scope = { scope, project: inScope, pick: pickScope };
   const tabs = here && "sections" in here.page && here.page.sections.length > 1 ? here.page.sections : [];
   const countOf = (product: string, pg: string) =>
     product === "access" && pg === "sessions"
@@ -897,7 +898,7 @@ export function Console() {
               <SidebarMenuButton asChild>
                 <a href={t.href} title={t.label} aria-current={here?.section === t ? "page" : undefined}>
                   <Icon name={t.icon} />
-                  {t.label}
+                  <span className="min-w-0 flex-1 truncate">{t.label}</span>
                   {count(t.id === "notifications" ? unread || undefined : undefined)}
                 </a>
               </SidebarMenuButton>
@@ -924,7 +925,7 @@ export function Console() {
                     <SidebarMenuButton asChild>
                       <a href={p.href} title={p.name}>
                         <Icon name={p.icon} />
-                        {p.name}
+                        <span className="min-w-0 flex-1 truncate">{p.name}</span>
                         <ChevronRight className="chev ml-auto" aria-hidden="true" />
                       </a>
                     </SidebarMenuButton>
@@ -942,7 +943,7 @@ export function Console() {
                                     : undefined
                                 }
                               >
-                                {pg.label}
+                                <span className="min-w-0 flex-1 truncate">{pg.label}</span>
                                 {count(countOf(p.id, pg.id))}
                               </a>
                             </SidebarMenuSubButton>
@@ -963,9 +964,12 @@ export function Console() {
           title={`${viewerRow().name}, your account`}
           summary={
             <>
-              <PictureTile name={viewerRow().name} src={viewerRow().avatar} />
-              <span>
-                {viewerRow().name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
+              <PictureAvatar name={viewerRow().name} src={viewerRow().avatar} className="size-[26px]" />
+              <span className="min-w-0 flex-1">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate">{viewerRow().name.split(" ")[0]}</span>
+                  <Badge className="tier shrink-0">{planOf[at]}</Badge>
+                </span>
                 <small>{viewerRow().email}</small>
               </span>
               <Chevrons />
@@ -995,8 +999,8 @@ export function Console() {
   );
 
   return (
-    <PlanContext value={planOf[at]!}>
-      <div className="app grid h-screen grid-cols-[220px_minmax(0,1fr)]" data-folded={folded || undefined}>
+    <Shell plan={planOf[at]!} scope={scoped}>
+      <div className="app grid h-screen grid-cols-[236px_minmax(0,1fr)]" data-folded={folded || undefined}>
         <aside className="side flex flex-col gap-5 overflow-auto border-r border-border bg-sidebar px-3 py-3.5">
           <SidebarProvider className="contents">{sideInner}</SidebarProvider>
         </aside>
@@ -1040,10 +1044,9 @@ export function Console() {
               {(isAdmin || visible.length > 0) && (
                 <ScopeSwitch
                   // The all-projects pages are about every project, whatever project was picked last.
-                  scope={lobby && !only ? "all" : scope}
+                  shown={lobby && !only ? "all" : scope}
                   projects={visible}
                   all={!only}
-                  pick={pickScope}
                   canCreate={isAdmin}
                   canEdit={!lobby && scope !== "all" && acl.roleIn(scope) === "Admin"}
                 />
@@ -1134,19 +1137,15 @@ export function Console() {
                 tab === "agents" ? (
                   <Agents key={route[2] ?? ""} db={db} />
                 ) : tab === "activity" ? (
-                  <Activity
-                    session={route[2] === "session" ? route[3] : undefined}
-                    blocked={route[2] === "blocked"}
-                    project={inScope}
-                  />
+                  <Activity session={route[2] === "session" ? route[3] : undefined} blocked={route[2] === "blocked"} />
                 ) : tab === "sessions" ? (
                   route[2] ? (
                     <SessionPage key={route[2]} id={decodeURIComponent(route[2])} db={db} />
                   ) : (
-                    <Sessions db={db} project={inScope} />
+                    <Sessions db={db} />
                   )
                 ) : tab === "grants" ? (
-                  <Grants key={route[2] ?? ""} db={db} project={inScope} />
+                  <Grants key={route[2] ?? ""} db={db} />
                 ) : tab === "settings" ? (
                   <GatewaySettings db={db} owner={viewer.role === "Owner"} />
                 ) : (
@@ -1256,7 +1255,7 @@ export function Console() {
                   />
                 )
               ) : (
-                <Hub db={db} org={ws.org} name={ws.name} project={inScope} />
+                <Hub db={db} org={ws.org} name={ws.name} />
               )}
             </main>
           </TabBusy>
@@ -1269,7 +1268,7 @@ export function Console() {
         </SheetContent>
       </Sheet>
       <Toaster theme={appearance} position="bottom-right" />
-    </PlanContext>
+    </Shell>
   );
 }
 
@@ -1283,7 +1282,17 @@ const Head = ({ title, sub, children }: { title: string; sub?: React.ReactNode; 
   </div>
 );
 /** `project`: the project in the header's scope; the dashboard then counts only its sessions and secrets. */
-function Hub({ db, org, name, project }: { db: Db; org: boolean; name: string; project?: string }) {
+/** What the shell gives every page: the workspace's plan and the project scope. */
+function Shell({ plan, scope, children }: { plan: PlanId; scope: Scope; children: React.ReactNode }) {
+  return (
+    <PlanContext value={plan}>
+      <ScopeContext value={scope}>{children}</ScopeContext>
+    </PlanContext>
+  );
+}
+
+function Hub({ db, org, name }: { db: Db; org: boolean; name: string }) {
+  const { project } = useScope();
   const mine = <T extends { project: string }>(xs: T[]) => (project ? xs.filter((x) => x.project === project) : xs);
   return (
     <section className="hub">
@@ -2001,22 +2010,23 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
  * exactly one project gets no choice (`all` false and one project): the switcher just names it.
  */
 function ScopeSwitch({
-  scope,
+  shown,
   projects,
   all,
-  pick,
   canCreate,
   canEdit,
 }: {
-  scope: string;
+  /** The scope the switcher shows: the all-projects pages show "all" whatever project is in scope. */
+  shown: string;
   projects: seed.Project[];
   all: boolean;
-  pick: (scope: string) => void;
   /** Workspace admins create projects; the switcher offers it like the workspace menu offers a new workspace. */
   canCreate: boolean;
   /** The project in scope is one the viewer administers: the menu links to its settings. */
   canEdit: boolean;
 }) {
+  const { pick } = useScope();
+  const scope = shown;
   const [q, setQ] = useState("");
   const found = projects.filter((x) => x.id.includes(q.trim().toLowerCase()));
   const label = scope === "all" ? "All projects" : scope;
@@ -2281,16 +2291,43 @@ function ProjectAccess({ db, id }: { db: Db; id: string }) {
 
 function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
   const [confirm, setConfirm] = useState("");
+  const [name, setName] = useState(p.id);
+  const [description, setDescription] = useState(p.description);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const next = projectSlug(name);
+  const renamed = !!next && next !== p.id;
+  const taken = renamed && seed.projects.some((x) => x.id === next);
+  const changed = renamed || description.trim() !== p.description;
   const save = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const description = String(new FormData(e.currentTarget).get("description")).trim();
+    if (!next || taken || !changed) return;
+    const was = p.id;
+    const about = description.trim();
+    setBusy(true);
+    setProblem(undefined);
     write(
-      (r) => r.saveDescription(p.id, description),
+      (r) =>
+        r.saveProject(was, {
+          ...(renamed ? { name: next } : {}),
+          ...(about !== p.description ? { description: about } : {}),
+        }),
       () => {
-        p.description = description;
-        db.say(`Saved the description of ${p.id}`);
+        setBusy(false);
+        p.description = about;
+        setDescription(about);
+        if (renamed) {
+          seed.renameProject(was, next);
+          db.setSecrets((ss) => ss.map((x) => (x.project === was ? { ...x, project: next } : x)));
+          setName(next);
+          db.say(`Renamed ${was} to ${next}`);
+          location.replace(`#/projects/${next}/settings`);
+        } else db.say(`Saved ${was}`);
       },
-      warn,
+      (m) => {
+        setBusy(false);
+        setProblem(m);
+      },
     );
   };
   const remove = () =>
@@ -2306,25 +2343,72 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
     );
   return (
     <section>
-      <Head title="Project Settings" sub={`The picture, description and environments of ${p.id}, and deleting it.`} />
-      <ProjectPicture p={p} db={db} />
+      <Head
+        title="Project Settings"
+        sub={`The name, picture, description and environments of ${p.id}, and deleting it.`}
+      />
       <Card variant="panel" className="panel form mb-4">
         <form className="contents" onSubmit={save}>
-          <h2>Description</h2>
-          <div
-            className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4"
-            style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}
-          >
-            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-              What this project is
-              <Input name="description" defaultValue={p.description} style={{ width: "100%" }} />
+          <h2>Name and description</h2>
+          <div className="mt-3 flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label className="flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+                Name
+                <Input
+                  name="name"
+                  required
+                  autoComplete="off"
+                  maxLength={200}
+                  value={name}
+                  disabled={busy}
+                  aria-invalid={taken || !next || undefined}
+                  aria-describedby="project-name-hint"
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </Label>
+              <span
+                id="project-name-hint"
+                className={cn(
+                  "text-[13px] font-normal",
+                  taken || !next ? "text-(--destructive-text)" : "text-muted-foreground",
+                )}
+              >
+                {!next
+                  ? "Enter a name."
+                  : taken
+                    ? `There is already a project named ${next}.`
+                    : next !== name.trim()
+                      ? `It will be called ${next}.`
+                      : "Lower case letters, numbers and dashes."}
+              </span>
+            </div>
+            <Label className="flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+              Description
+              <Textarea
+                name="description"
+                rows={2}
+                maxLength={4096}
+                value={description}
+                disabled={busy}
+                placeholder="What this project is"
+                onChange={(e) => setDescription(e.target.value)}
+              />
             </Label>
-            <Button variant="outline" type="submit">
-              Save
-            </Button>
+            {problem && (
+              <Alert variant="destructive">
+                <AlertDescription>{problem}</AlertDescription>
+              </Alert>
+            )}
+            <div className="flex justify-end">
+              <Button variant="outline" type="submit" disabled={busy || !changed || !next || taken}>
+                {busy ? <Spinner /> : null}
+                Save
+              </Button>
+            </div>
           </div>
         </form>
       </Card>
+      <ProjectPicture p={p} db={db} />
       <ProjectEnvironments p={p} embedded />
       <Card variant="panel" className="panel block">
         <h2>Delete project</h2>

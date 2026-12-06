@@ -15,6 +15,7 @@ import { Head, warn } from "./kit";
 import { auditIds, isLive, refName, remote } from "./live";
 import { personOf } from "./Sessions";
 import { NOW } from "./time";
+import { useScope } from "./scope";
 
 /** What a ledger code means, in words. A code missing here is shown as it is. */
 const KIND_LABEL: Record<string, string> = {
@@ -51,6 +52,7 @@ const KIND_LABEL: Record<string, string> = {
   "org.created": "Workspace created",
   "org.renamed": "Workspace renamed",
   "org.deleted": "Workspace deleted",
+  "project.renamed": "Project renamed",
   "binding.created": "Binding added",
   "binding.updated": "Binding changed",
   "binding.deleted": "Binding removed",
@@ -96,7 +98,7 @@ const EVENT_GROUPS: [label: string, kinds: string[], area: AuditCategory][] = [
     "workspace",
   ],
   ["Groups and roles", ["group.*", "project_role.*"], "workspace"],
-  ["Workspace", ["org.*", "notification.*"], "workspace"],
+  ["Workspace", ["org.*", "project.*", "notification.*"], "workspace"],
 ];
 
 const OUTCOMES: [label: string, result: "ok" | "failed" | "pending"][] = [
@@ -505,7 +507,8 @@ const BLOCKED: FilterValue = { event: ["Secret use (gateway)"], outcome: ["Refus
  * and bindings. `blocked` opens it on the gateway's refused calls.
  */
 /** `project`: the project in the header's scope; only its events are listed. */
-export function Activity({ session, blocked, project }: { session?: string; blocked?: boolean; project?: string }) {
+export function Activity({ session, blocked }: { session?: string; blocked?: boolean }) {
+  const { project } = useScope();
   return (
     <section>
       <Head
