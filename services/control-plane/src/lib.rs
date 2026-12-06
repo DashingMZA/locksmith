@@ -30,6 +30,7 @@ pub mod project_access;
 pub mod seal_keys;
 pub mod server;
 pub mod service_catalog;
+pub mod share_rewrap;
 pub mod users;
 
 // Moved to `ls-service` (shared with the gateway); re-exported so paths stay the same.

@@ -50,6 +50,7 @@ import { PlanAndBilling } from "./PlanAndBilling";
 import { Settings } from "./Settings";
 import { Activity, ActivityLog, WorkspaceActivity } from "./Activity";
 import { Grants } from "./Grants";
+import { ShareSheet, Sharing } from "./Sharing";
 import { GatewaySettings } from "./GatewaySettings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
@@ -970,7 +971,7 @@ export function Console() {
               ) : page === "integrations" ? (
                 <Integrations say={say} />
               ) : page === "sharing" ? (
-                <Sharing say={say} />
+                <Sharing secrets={db.secrets.filter((s) => acl.isAdmin || acl.roleIn(s.project) === "Admin")} />
               ) : page === "sm" && route[1] === "activity" ? (
                 <section>
                   <Head
@@ -1318,150 +1319,6 @@ function Integrations({ say }: { say: (note: string) => void }) {
             </li>
           ))}
         </ul>
-      )}
-    </section>
-  );
-}
-
-function Sharing({ say }: { say: (note: string) => void }) {
-  const [rows, setRows] = useState(seed.shares);
-  const [adding, setAdding] = useState(false);
-  const [once, setOnce] = useState<string | null>(null);
-  const create = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const id = `shr_new${rows.length}`;
-    // The value field is dropped on purpose: the console never keeps what was typed.
-    setRows((r) => [
-      {
-        id,
-        label: String(f.get("label")),
-        by: me.name,
-        created: NOW,
-        expires: NOW + Number(f.get("ttl")),
-        views: 0,
-        maxViews: Number(f.get("views")),
-      },
-      ...r,
-    ]);
-    setOnce(id);
-    setAdding(false);
-  };
-  return (
-    <section>
-      <Head
-        title="Secret sharing"
-        sub="Hand one secret to someone outside this workspace through a link that expires and counts its views. Agents never get these links."
-      >
-        <Button type="button" onClick={() => setAdding(true)} disabled={adding}>
-          <Icon name="plus" />
-          Share a secret
-        </Button>
-      </Head>
-      {adding && (
-        <Card variant="panel" className="panel form mb-4">
-          <form className="contents" onSubmit={create} aria-label="Share a secret">
-            <h2>Share a secret</h2>
-            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
-              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                What it is
-                <Input
-                  name="label"
-                  required
-                  autoFocus
-                  placeholder="Staging DB password for Sam"
-                  autoComplete="off"
-                  style={{ width: 300 }}
-                />
-              </Label>
-              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                Value
-                <Input name="value" type="password" required autoComplete="off" placeholder="Paste the value" />
-              </Label>
-              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                Expires after
-                <Dropdown name="ttl" defaultValue={86400}>
-                  <Option value={3600}>1 hour</Option>
-                  <Option value={86400}>1 day</Option>
-                  <Option value={604800}>7 days</Option>
-                </Dropdown>
-              </Label>
-              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                Can be opened
-                <Dropdown name="views" defaultValue={1}>
-                  <Option value={1}>Once</Option>
-                  <Option value={5}>5 times</Option>
-                </Dropdown>
-              </Label>
-              <Button type="submit">Create link</Button>
-              <Button variant="ghost" type="button" onClick={() => setAdding(false)}>
-                Cancel
-              </Button>
-            </div>
-            <p className="hint">
-              The value is encrypted in this browser and the key travels only inside the link, so Locksmith cannot read
-              it. After the last view or the expiry, the link shows nothing.
-            </p>
-          </form>
-        </Card>
-      )}
-      {once && (
-        <Card variant="panel" className="panel once block" role="status">
-          <h2>Copy the link now</h2>
-          <p>It is shown once. Anyone with the link can open the secret until it expires or runs out of views.</p>
-          <code className="block">https://share.locksmith.example/s/{once}#sample-key-not-real</code>
-          <Button variant="outline" size="sm" type="button" style={{ marginTop: 12 }} onClick={() => setOnce(null)}>
-            I have copied it
-          </Button>
-        </Card>
-      )}
-      {rows.length === 0 ? (
-        <EmptyState title="No active links">
-          Share a secret to send one to someone who is not in this workspace.
-        </EmptyState>
-      ) : (
-        <div className="table-wrap">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Shared secret</TableHead>
-                <TableHead>Created by</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead>Opened</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="strong">{r.label}</TableCell>
-                  <TableCell>{r.by}</TableCell>
-                  <TableCell className="text-muted-foreground">{ago(r.created)}</TableCell>
-                  <TableCell>{until(r.expires).replace("expires ", "")}</TableCell>
-                  <TableCell className="mono">
-                    {r.views} of {r.maxViews}
-                  </TableCell>
-                  <TableCell className="num">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-(--destructive-text)"
-                      type="button"
-                      aria-label={`Revoke link: ${r.label}`}
-                      onClick={() => {
-                        setRows((x) => x.filter((y) => y !== r));
-                        say("Link revoked");
-                      }}
-                    >
-                      Revoke
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
       )}
     </section>
   );
@@ -2031,6 +1888,9 @@ function ScopeSwitch({
 /** Secret Management with "All projects" in scope: every secret the viewer can see, with its project. */
 function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
   const [q, setQ] = useState("");
+  const [sharing, setSharing] = useState<Secret | null>(null);
+  // Sharing a saved secret is for those who manage its project (owners, admins, the project's admins).
+  const canShare = (s: Secret) => acl.isAdmin || acl.roleIn(s.project) === "Admin";
   const mine = seed.projects.filter((p) => acl.roleIn(p.id));
   const rows = db.secrets.filter(
     (s) =>
@@ -2084,6 +1944,9 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
                   <TableHead>Name</TableHead>
                   <TableHead>Version</TableHead>
                   <TableHead>Updated</TableHead>
+                  <TableHead className="w-12">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2098,6 +1961,18 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
                     <TableCell className="font-mono">{s.name}</TableCell>
                     <TableCell>v{s.version}</TableCell>
                     <TableCell>{ago(s.updated)}</TableCell>
+                    <TableCell className="text-right">
+                      <RowActions
+                        name={s.name}
+                        actions={[
+                          {
+                            label: "Open",
+                            run: () => (location.hash = `#/secrets/${s.project}/secrets/${encodeURIComponent(s.env)}`),
+                          },
+                          ...(canShare(s) ? [{ label: "Share by link", run: () => setSharing(s) }] : []),
+                        ]}
+                      />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -2105,6 +1980,7 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
           )}
         </>
       )}
+      {sharing && <ShareSheet open onClose={() => setSharing(null)} secrets={[]} secret={sharing} />}
     </section>
   );
 }
@@ -2377,6 +2253,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<Secret | null>(null);
+  const [sharing, setSharing] = useState<Secret | null>(null);
   const role = acl.roleIn(id);
   const canEdit = role !== "Viewer";
   if (!p || !role)
@@ -2662,6 +2539,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                             ? [
                                 { label: s.restricted ? "Open to the project" : "Restrict", run: () => restrict(s) },
                                 { label: "Give access", run: () => (location.hash = "#/access/grants/~users") },
+                                { label: "Share by link", run: () => setSharing(s) },
                               ]
                             : []),
                           ...(canEdit ? [{ label: "Delete", run: () => setDeleting(s), danger: true }] : []),
@@ -2680,6 +2558,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                           start={start.step}
                           patch={(f) => patch(s.id, f)}
                           onDelete={() => setDeleting(s)}
+                          onShare={canRestrict ? () => setSharing(s) : undefined}
                         />
                       </TableCell>
                     </TableRow>
@@ -2701,6 +2580,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       >
         Every version is removed and any agent that uses it is refused from its next call. This cannot be undone here.
       </ConfirmDialog>
+      {sharing && <ShareSheet open onClose={() => setSharing(null)} secrets={[]} secret={sharing} />}
     </section>
   );
 }
@@ -2715,6 +2595,7 @@ function SecretDetail({
   start,
   patch,
   onDelete,
+  onShare,
 }: {
   s: Secret;
   db: Db;
@@ -2722,6 +2603,8 @@ function SecretDetail({
   start?: DetailStep;
   patch: (f: (s: Secret) => Secret) => void;
   onDelete: () => void;
+  /** Share the current version by link: owners, admins and the project's admins only. */
+  onShare?: () => void;
 }) {
   const [rotating, setRotating] = useState(canEdit && start === "rotate");
   const [saving, setSaving] = useState(false);
@@ -2787,12 +2670,20 @@ function SecretDetail({
             Agents always get the current version. Older versions are kept for the record.
           </p>
         </div>
-        {canEdit && !rotating && (
-          <Button variant="outline" size="sm" type="button" onClick={() => setRotating(true)}>
-            <Icon name="rotate" />
-            New version
-          </Button>
-        )}
+        <div className="flex gap-2">
+          {onShare && (
+            <Button variant="outline" size="sm" type="button" onClick={onShare}>
+              <Icon name="share" />
+              Share by link
+            </Button>
+          )}
+          {canEdit && !rotating && (
+            <Button variant="outline" size="sm" type="button" onClick={() => setRotating(true)}>
+              <Icon name="rotate" />
+              New version
+            </Button>
+          )}
+        </div>
       </div>
 
       {rotating && (
@@ -3296,7 +3187,7 @@ function Agents({ db }: { db: Db }) {
                 />
               </Label>
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                What it is for
+                Description
                 <Input name="description" placeholder="Claude Code on my laptop" autoComplete="off" />
               </Label>
               <Button type="submit">Create agent</Button>

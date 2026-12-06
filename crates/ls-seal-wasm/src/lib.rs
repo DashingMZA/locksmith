@@ -6,9 +6,15 @@
 //! The value is copied once into `SecretBytes` (zeroized on drop when this returns). The JavaScript string it came
 //! from cannot be zeroized; the console reads it from the input, passes it here and clears the input.
 //!
+//! The share-link functions ([`share_public_key`], [`share_seal`], [`share_open`]) take the link key: 32 random
+//! bytes the console makes and puts only after `#` in the link.
+//!
 //! Nothing here logs, and errors are fixed strings that never carry the value or key bytes.
 
-use ls_envelope::{KeyId, SealKey, SealTarget, SecretBytes, seal_for_environment};
+use ls_envelope::{
+    KeyId, SealKey, SealTarget, SecretBytes, SecretKey32, ShareBinding, link_public_key,
+    open_share, seal_for_environment, seal_share,
+};
 use wasm_bindgen::prelude::*;
 
 /// The sealed write: `ciphertext` and `wrapped_dek`, both safe to send.
@@ -76,4 +82,61 @@ pub fn seal(
         ciphertext: w.ciphertext,
         wrapped_dek: w.wrapped_dek,
     })
+}
+
+fn link_key(b: &[u8]) -> Result<SecretKey32, JsError> {
+    Ok(SecretKey32::from_bytes(arr(b, "link_key")?))
+}
+
+/// The public half of a link key: what the API stores so the gateway can seal a saved secret's data key to it.
+#[wasm_bindgen]
+pub fn share_public_key(link: &[u8]) -> Result<Vec<u8>, JsError> {
+    Ok(link_public_key(link_key(link)?).to_bytes().to_vec())
+}
+
+/// Seal a pasted `value` for a share link: version 1, bound to `(org, share id)`, its data key sealed to the link
+/// key's public half.
+#[wasm_bindgen]
+pub fn share_seal(
+    value: &str,
+    link: &[u8],
+    org_id: &[u8],
+    share_id: &[u8],
+) -> Result<Sealed, JsError> {
+    if value.is_empty() {
+        return Err(JsError::new("the value is empty"));
+    }
+    let binding = ShareBinding {
+        org_id: arr(org_id, "org_id")?,
+        bind_id: arr(share_id, "share_id")?,
+        version: 1,
+    };
+    let public = link_public_key(link_key(link)?);
+    let value = SecretBytes::new(value.as_bytes().to_vec());
+    let s = seal_share(&binding, &public, &value).map_err(|_| JsError::new("sealing failed"))?;
+    drop(value);
+    Ok(Sealed {
+        ciphertext: s.ciphertext,
+        wrapped_dek: s.wrapped_dek,
+    })
+}
+
+/// Open a share with its link key. The value's bytes are returned to show to the person who opened the link.
+#[wasm_bindgen]
+pub fn share_open(
+    link: &[u8],
+    org_id: &[u8],
+    bind_id: &[u8],
+    version: u32,
+    ciphertext: &[u8],
+    wrapped_dek: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let binding = ShareBinding {
+        org_id: arr(org_id, "org_id")?,
+        bind_id: arr(bind_id, "bind_id")?,
+        version,
+    };
+    let v = open_share(link_key(link)?, &binding, ciphertext, wrapped_dek)
+        .map_err(|_| JsError::new("this link does not open: it is wrong or was changed"))?;
+    Ok(v.expose().to_vec())
 }

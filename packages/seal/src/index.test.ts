@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
-import { initSeal, sealValue, type SealKey } from "./index";
+import { initSeal, newShareLink, openShare, sealShare, sealValue, shareLookup, type SealKey } from "./index";
 
 // The hybrid signer, X-Wing key and ids of vector "sequential" in crates/ls-envelope/vectors/seal-key-sig-v2.json
 // (written by pyca/cryptography: Ed25519 and ML-DSA-65 over an X-Wing key).
@@ -87,5 +87,25 @@ describe("sealValue", () => {
       new URL("../../../crates/ls-envelope/vectors/browser-sealed-v2.json", import.meta.url),
       JSON.stringify(file, null, 2) + "\n",
     );
+  });
+});
+
+describe("share links", () => {
+  const ORG = "0192f0a0-0000-7000-8000-0000000000a1";
+  const SHARE = "0192f0a0-0000-7000-8000-0000000000b2";
+
+  it("seals a pasted value that only the link key opens", async () => {
+    const link = await newShareLink();
+    expect(link.key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(Buffer.from(link.publicKey, "base64").length).toBe(1216);
+    expect(link.lookup).not.toContain(link.key);
+    expect(await shareLookup(link.key)).toBe(link.lookup);
+    const sealed = await sealShare({ value: "canary-share-91", link, orgId: ORG, shareId: SHARE });
+    expect(JSON.stringify(sealed)).not.toContain("canary-share-91");
+    const m = { org_id: ORG, bind_id: SHARE, version: 1, ...sealed };
+    expect(await openShare(link.key, m)).toBe("canary-share-91");
+    const other = await newShareLink();
+    await expect(openShare(other.key, m)).rejects.toThrow(/does not open/);
+    await expect(openShare(link.key, { ...m, version: 2 })).rejects.toThrow(/does not open/);
   });
 });

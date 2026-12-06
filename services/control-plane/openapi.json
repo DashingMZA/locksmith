@@ -2914,6 +2914,63 @@
         ],
         "type": "object"
       },
+      "NewShare": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_seconds": {
+            "description": "3600, 86400 or 604800.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "description": "What it is, for the list (at most 200 characters). Not shown to whoever opens the link.",
+            "type": "string"
+          },
+          "link_public_key": {
+            "description": "The link key's X-Wing public half, base64 (1216 bytes).",
+            "type": "string"
+          },
+          "lookup": {
+            "description": "The lookup the link's page will send: base64url (no padding) of 32 bytes, a hash of the link key.",
+            "type": "string"
+          },
+          "max_views": {
+            "description": "How many times it can be opened, 1 to 100.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "pasted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PastedValue",
+                "description": "A pasted value. Exactly one of `pasted` and `secret`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secret": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SharedSecret",
+                "description": "A saved secret. Exactly one of `pasted` and `secret`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "expires_in_seconds",
+          "max_views",
+          "lookup",
+          "link_public_key"
+        ],
+        "type": "object"
+      },
       "NewWorkloadIdentity": {
         "additionalProperties": false,
         "properties": {
@@ -3266,6 +3323,68 @@
         },
         "required": [
           "grant_type"
+        ],
+        "type": "object"
+      },
+      "OpenShare": {
+        "additionalProperties": false,
+        "properties": {
+          "lookup": {
+            "description": "The lookup the link's page derived from the link key: base64url (no padding) of 32 bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lookup"
+        ],
+        "type": "object"
+      },
+      "OpenedShare": {
+        "description": "What the link's page needs to open the value with the link key. Ciphertext and a sealed key only.",
+        "properties": {
+          "bind_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ciphertext": {
+            "contentEncoding": "base64",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "org_id": {
+            "description": "The org and id the envelope is bound to, and its version.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "views_left": {
+            "description": "Views left after this one.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "wrapped_dek": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "org_id",
+          "bind_id",
+          "version",
+          "ciphertext",
+          "wrapped_dek",
+          "expires_at",
+          "views_left"
         ],
         "type": "object"
       },
@@ -4027,6 +4146,33 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "PastedValue": {
+        "additionalProperties": false,
+        "description": "A pasted value, sealed in the browser to the link key: version 1, bound to `(org, bind_id)`.",
+        "properties": {
+          "bind_id": {
+            "description": "The id the browser bound the value to (a fresh UUID).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "ciphertext": {
+            "description": "A0-7 `secret-payload` blob, base64.",
+            "maxLength": 100000,
+            "type": "string"
+          },
+          "wrapped_dek": {
+            "description": "The data key sealed with HPKE to the link key (alg_id 3, 100 bytes), base64.",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bind_id",
+          "ciphertext",
+          "wrapped_dek"
         ],
         "type": "object"
       },
@@ -5274,6 +5420,181 @@
           "revoked"
         ],
         "type": "string"
+      },
+      "Share": {
+        "description": "One share link, as its maker and the workspace's owners and admins see it. Never the link, its key or the value.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`secret` for a saved secret, `value` for a pasted value.",
+            "example": "secret",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it is, in the maker's words.",
+            "type": "string"
+          },
+          "max_views": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret_name": {
+            "description": "The saved secret's name (a pasted value has none).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "`active`, `expired`, `used` (no views left) or `revoked`.",
+            "example": "active",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version shared (1 for a pasted value).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "views": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind",
+          "version",
+          "created_at",
+          "expires_at",
+          "views",
+          "max_views",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ShareList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Share"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ShareRewrapTarget": {
+        "description": "What the gateway needs to seal a saved secret's data key to a link. Ids and a public key only.",
+        "properties": {
+          "link_public_key": {
+            "description": "The link key's X-Wing public half, base64.",
+            "type": "string"
+          },
+          "secret_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "share_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "share_id",
+          "secret_id",
+          "version",
+          "link_public_key"
+        ],
+        "type": "object"
+      },
+      "SharedSecret": {
+        "additionalProperties": false,
+        "description": "A saved secret: its current version is shared.",
+        "properties": {
+          "confirm_production": {
+            "description": "Must be `true` for a secret in a production environment: the person confirmed they share production.",
+            "type": "boolean"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "secret_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "environment_id",
+          "secret_id"
+        ],
+        "type": "object"
       },
       "SlackChannel": {
         "description": "Slack is not available yet, so it is only ever `configured: false`.",
@@ -7104,6 +7425,57 @@
           }
         ],
         "summary": "Fetch the encrypted material of a secret version (gateway only; no plaintext)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/shares/{share_id}": {
+      "get": {
+        "operationId": "get_share_rewrap_target",
+        "parameters": [
+          {
+            "description": "Share id",
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The org the gateway acts for",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareRewrapTarget"
+                }
+              }
+            },
+            "description": "The secret, its version and the link's public key"
+          },
+          "404": {
+            "description": "No such share waiting for its data key in this org"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "A new share of a saved secret, for the gateway to seal its data key to the link (gateway only)",
         "tags": [
           "internal"
         ]
@@ -15643,6 +16015,281 @@
         "summary": "Remove production access (workspace owners and admins, project admins)",
         "tags": [
           "policies"
+        ]
+      }
+    },
+    "/v1/shares": {
+      "get": {
+        "operationId": "list_shares",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareList"
+                }
+              }
+            },
+            "description": "Newest first"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Share links: every one for workspace owners and admins, your own for anyone else",
+        "tags": [
+          "shares"
+        ]
+      },
+      "post": {
+        "operationId": "create_share",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewShare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Share"
+                }
+              }
+            },
+            "description": "Created. The link is the caller's: it is never returned."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Make a share link for a pasted value or a saved secret (a saved one: workspace owners and admins, project admins)",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/shares/open": {
+      "post": {
+        "operationId": "open_share",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenShare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenedShare"
+                }
+              }
+            },
+            "description": "The sealed value"
+          },
+          "404": {
+            "description": "Unknown, expired, used up or revoked: always the same answer"
+          }
+        },
+        "summary": "Open a share link: counts a view and returns the sealed value (no sign-in; the link key opens it)",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/shares/{share_id}": {
+      "delete": {
+        "operationId": "revoke_share",
+        "parameters": [
+          {
+            "description": "Share id",
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked; the link opens nothing from now on"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Revoke a share link at once (its maker, or a workspace owner or admin)",
+        "tags": [
+          "shares"
         ]
       }
     },
