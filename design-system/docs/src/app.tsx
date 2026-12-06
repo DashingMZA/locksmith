@@ -95,7 +95,7 @@ const GROUPS: [string, string[]][] = [
       "secret",
     ],
   ],
-  ["Labels and status", ["badge", "chip", "pill", "scope-chip", "live-dot"]],
+  ["Labels and status", ["badge", "chip", "pill", "scope-chip", "kind-icon", "live-dot"]],
   ["Loading", ["loader", "spinner", "tumblers", "progress", "skeleton"]],
   ["Signature", ["relay-path", "combination", "hold-to-confirm", "slide-to-unlock", "lease-timer"]],
   ["Messaging", ["alert", "sonner", "empty", "empty-state"]],

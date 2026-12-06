@@ -31,6 +31,7 @@ import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
 import { ArrowRight, Bell, KeyRound, Search, Trash2 } from "lucide-react";
+import { KindIcon } from "@locksmith-hq/ui/kind-icon";
 import { cn } from "cn";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
 import { toast } from "sonner";
@@ -2861,6 +2862,9 @@ function AgentSessions({ db, agent }: { db: Db; agent: string }) {
                 className="flex items-center gap-2 rounded-[10px] border border-border px-3 py-2 text-foreground no-underline hover:bg-accent"
               >
                 {s.state === "active" && <LiveDot label="Live" className="shrink-0" />}
+                {!s.project && s.kind ? (
+                  <KindIcon kind={s.kind} className="size-3.5 shrink-0 text-muted-foreground" />
+                ) : null}
                 <span className="min-w-0 flex-1 truncate">
                   {s.project
                     ? `${s.secrets.join(", ")} in ${s.project} / ${s.env}`
