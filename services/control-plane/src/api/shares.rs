@@ -1,0 +1,773 @@
+//! Secret sharing by link (owner decision 2026-12-06).
+//!
+//! A share hands one value to someone outside the workspace through a link that expires and counts its views. The
+//! link carries a 32-byte link key after `#`, which no server sees; this API stores only the key's public half, a
+//! hash of a lookup derived from it, the value's ciphertext and its data key sealed with HPKE to the link key. See
+//! `ls_envelope::share` for the crypto and migration 0048 for the table.
+//!
+//! - A pasted value: the browser seals it and sends both blobs. Any member may share one.
+//! - A saved secret: its current version is shared as stored. Only those who manage the project (workspace owners
+//!   and admins, the project's admins) may, and a production secret needs `confirm_production`. This API cannot
+//!   open the version's data key, so the gateway seals it to the link ([`crate::share_rewrap`]); until it has, the
+//!   share does not open, and if it cannot, the share is revoked and the request answers `503`.
+//! - `POST /v1/shares/open` is the link's page: no sign-in, the lookup only. It counts a view and returns the
+//!   blobs, or `404` for every share that is unknown, expired, used up or revoked.
+//!
+//! Nothing here logs or records the label, the lookup, the link key or the value. The ledger gets `share.created`,
+//! `share.opened` and `share.revoked`.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::Response;
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use time::{Duration, OffsetDateTime};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::extract::{ApiJson, ApiPath};
+use super::responses::{CreateErrors, DeleteErrors, ListErrors};
+use super::{created, utc};
+use crate::app::AppState;
+use crate::audit::{self, ShareFacts};
+use crate::auth::{OrgBinding, OrgRole, ServiceOrgBinding};
+use crate::db::{
+    bind_org,
+    sql::{self, PgRow, Row},
+};
+use crate::policy;
+use crate::problem::{ApiError, Kind};
+use crate::share_rewrap::{LINK_PUBLIC_KEY_LEN, LINK_WRAP_LEN};
+
+/// How long a link may live: one hour, one day or seven days.
+const TTLS: [i64; 3] = [3600, 86_400, 604_800];
+const MAX_VIEWS: i32 = 100;
+const MAX_LABEL_CHARS: usize = 200;
+/// A0-7 header(20) + nonce(12) + tag(16) around an empty payload.
+const MIN_PAYLOAD: usize = 48;
+const MAX_CIPHERTEXT_CHARS: usize = 100_000;
+/// How long the gateway has to seal a new share's data key.
+const REWRAP_WINDOW_SECS: i64 = 60;
+
+/// One share link, as its maker and the workspace's owners and admins see it. Never the link, its key or the value.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Share {
+    pub id: Uuid,
+    /// What it is, in the maker's words.
+    pub label: String,
+    /// `secret` for a saved secret, `value` for a pasted value.
+    #[schema(example = "secret")]
+    pub kind: String,
+    pub project_id: Option<Uuid>,
+    pub environment_id: Option<Uuid>,
+    pub secret_id: Option<Uuid>,
+    /// The saved secret's name (a pasted value has none).
+    pub secret_name: Option<String>,
+    /// The version shared (1 for a pasted value).
+    pub version: i32,
+    pub created_by: Option<Uuid>,
+    pub created_by_email: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub expires_at: OffsetDateTime,
+    pub views: i32,
+    pub max_views: i32,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub revoked_at: Option<OffsetDateTime>,
+    /// `active`, `expired`, `used` (no views left) or `revoked`.
+    #[schema(example = "active")]
+    pub state: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShareList {
+    pub items: Vec<Share>,
+}
+
+/// A pasted value, sealed in the browser to the link key: version 1, bound to `(org, bind_id)`.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PastedValue {
+    /// The id the browser bound the value to (a fresh UUID).
+    pub bind_id: Uuid,
+    /// A0-7 `secret-payload` blob, base64.
+    #[schema(max_length = 100000)]
+    pub ciphertext: String,
+    /// The data key sealed with HPKE to the link key (alg_id 3, 100 bytes), base64.
+    #[schema(max_length = 200)]
+    pub wrapped_dek: String,
+}
+
+/// A saved secret: its current version is shared.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SharedSecret {
+    pub project_id: Uuid,
+    pub environment_id: Uuid,
+    pub secret_id: Uuid,
+    /// Must be `true` for a secret in a production environment: the person confirmed they share production.
+    #[serde(default)]
+    pub confirm_production: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewShare {
+    /// What it is, for the list (at most 200 characters). Not shown to whoever opens the link.
+    pub label: String,
+    /// 3600, 86400 or 604800.
+    pub expires_in_seconds: i64,
+    /// How many times it can be opened, 1 to 100.
+    pub max_views: i32,
+    /// The lookup the link's page will send: base64url (no padding) of 32 bytes, a hash of the link key.
+    pub lookup: String,
+    /// The link key's X-Wing public half, base64 (1216 bytes).
+    pub link_public_key: String,
+    /// A pasted value. Exactly one of `pasted` and `secret`.
+    #[serde(default)]
+    pub pasted: Option<PastedValue>,
+    /// A saved secret. Exactly one of `pasted` and `secret`.
+    #[serde(default)]
+    pub secret: Option<SharedSecret>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpenShare {
+    /// The lookup the link's page derived from the link key: base64url (no padding) of 32 bytes.
+    pub lookup: String,
+}
+
+/// What the link's page needs to open the value with the link key. Ciphertext and a sealed key only.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OpenedShare {
+    pub label: String,
+    /// The org and id the envelope is bound to, and its version.
+    pub org_id: Uuid,
+    pub bind_id: Uuid,
+    pub version: i32,
+    #[schema(content_encoding = "base64")]
+    pub ciphertext: String,
+    #[schema(content_encoding = "base64")]
+    pub wrapped_dek: String,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub expires_at: OffsetDateTime,
+    /// Views left after this one.
+    pub views_left: i32,
+}
+
+/// What the gateway needs to seal a saved secret's data key to a link. Ids and a public key only.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShareRewrapTarget {
+    pub share_id: Uuid,
+    pub secret_id: Uuid,
+    pub version: u32,
+    /// The link key's X-Wing public half, base64.
+    pub link_public_key: String,
+}
+
+fn lookup_hash(lookup: &str) -> Option<[u8; 32]> {
+    let raw = URL_SAFE_NO_PAD.decode(lookup.as_bytes()).ok()?;
+    (raw.len() == 32).then(|| Sha256::digest(&raw).into())
+}
+
+fn fixed32(b64: &str) -> Option<Vec<u8>> {
+    B64.decode(b64.as_bytes())
+        .ok()
+        .filter(|b| b.len() == LINK_PUBLIC_KEY_LEN)
+}
+
+fn is_hpke_wrap(b: &[u8]) -> bool {
+    b.len() == LINK_WRAP_LEN && b[..4] == [0x4c, 0x53, 1, 4]
+}
+
+/// The checks a body passes before anything is read.
+fn check(input: &NewShare) -> Result<([u8; 32], Vec<u8>), ApiError> {
+    let label = input.label.trim();
+    if label.is_empty() || label.chars().count() > MAX_LABEL_CHARS {
+        return Err(ApiError::validation("`label` must be 1 to 200 characters"));
+    }
+    if !TTLS.contains(&input.expires_in_seconds) {
+        return Err(ApiError::validation(
+            "`expires_in_seconds` must be 3600, 86400 or 604800",
+        ));
+    }
+    if !(1..=MAX_VIEWS).contains(&input.max_views) {
+        return Err(ApiError::validation("`max_views` must be 1 to 100"));
+    }
+    let hash = lookup_hash(&input.lookup)
+        .ok_or_else(|| ApiError::validation("`lookup` is not 32 bytes of base64url"))?;
+    let public = fixed32(&input.link_public_key)
+        .ok_or_else(|| ApiError::validation("`link_public_key` is not 32 bytes of base64"))?;
+    if input.pasted.is_some() == input.secret.is_some() {
+        return Err(ApiError::validation(
+            "give exactly one of `pasted` and `secret`",
+        ));
+    }
+    Ok((hash, public))
+}
+
+fn state_of(row: &PgRow, now: OffsetDateTime) -> sql::Result<String> {
+    let revoked: Option<OffsetDateTime> = row.try_get("revoked_at")?;
+    let wrapped: bool = row.try_get("has_key")?;
+    let views: i32 = row.try_get("views")?;
+    let max: i32 = row.try_get("max_views")?;
+    let expires = utc(row, "expires_at")?;
+    Ok(if revoked.is_some() || !wrapped {
+        "revoked"
+    } else if expires <= now {
+        "expired"
+    } else if views >= max {
+        "used"
+    } else {
+        "active"
+    }
+    .to_owned())
+}
+
+macro_rules! share_cols {
+    () => {
+        "sh.id, sh.label, sh.project_id, sh.environment_id, sh.secret_id, s.name AS secret_name, sh.version, \
+         sh.created_by, u.email AS created_by_email, sh.created_at, sh.expires_at, sh.views, sh.max_views, \
+         sh.revoked_at, sh.wrapped_dek IS NOT NULL AS has_key \
+         FROM secret_shares sh \
+         LEFT JOIN secrets s ON s.org_id = sh.org_id AND s.id = sh.secret_id \
+         LEFT JOIN memberships m ON m.org_id = sh.org_id AND m.user_id = sh.created_by \
+         LEFT JOIN users u ON u.id = m.user_id"
+    };
+}
+
+fn from_row(r: &PgRow, now: OffsetDateTime) -> sql::Result<Share> {
+    let secret_id: Option<Uuid> = r.try_get("secret_id")?;
+    Ok(Share {
+        id: r.try_get("id")?,
+        label: r.try_get("label")?,
+        kind: if secret_id.is_some() {
+            "secret"
+        } else {
+            "value"
+        }
+        .to_owned(),
+        project_id: r.try_get("project_id")?,
+        environment_id: r.try_get("environment_id")?,
+        secret_id,
+        secret_name: r.try_get("secret_name")?,
+        version: r.try_get("version")?,
+        created_by: r.try_get("created_by")?,
+        created_by_email: r.try_get("created_by_email")?,
+        created_at: utc(r, "created_at")?,
+        expires_at: utc(r, "expires_at")?,
+        views: r.try_get("views")?,
+        max_views: r.try_get("max_views")?,
+        revoked_at: r
+            .try_get::<Option<OffsetDateTime>, _>("revoked_at")?
+            .map(|t| t.to_offset(time::UtcOffset::UTC)),
+        state: state_of(r, now)?,
+    })
+}
+
+/// Workspace owners and admins (and the dev header) see and revoke every share; anyone else their own.
+fn sees_all(org: &OrgBinding) -> bool {
+    org.user.is_none() || matches!(org.role, Some(OrgRole::Owner | OrgRole::Admin) | None)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/shares",
+    operation_id = "list_shares",
+    tag = "shares",
+    summary = "Share links: every one for workspace owners and admins, your own for anyone else",
+    responses(
+        (status = 200, description = "Newest first", body = ShareList),
+        ListErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn list(
+    State(state): State<AppState>,
+    org: OrgBinding,
+) -> Result<Json<ShareList>, ApiError> {
+    let all = sees_all(&org);
+    let me = org.user;
+    let items = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let rows = sql::query(concat!(
+                    "SELECT ",
+                    share_cols!(),
+                    " WHERE ($1 OR sh.created_by = $2) ORDER BY sh.created_at DESC LIMIT 200"
+                ))
+                .bind(all)
+                .bind(me)
+                .fetch_all(&mut *c)
+                .await?;
+                let now = OffsetDateTime::now_utc();
+                rows.iter()
+                    .map(|r| from_row(r, now))
+                    .collect::<sql::Result<Vec<_>>>()
+                    .map_err(ApiError::from)
+            })
+        })
+        .await?;
+    Ok(Json(ShareList { items }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/shares",
+    operation_id = "create_share",
+    tag = "shares",
+    summary = "Make a share link for a pasted value or a saved secret (a saved one: workspace owners and admins, project admins)",
+    request_body = NewShare,
+    responses(
+        (status = 201, description = "Created. The link is the caller's: it is never returned.", body = Share),
+        CreateErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn create(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiJson(input): ApiJson<NewShare>,
+) -> Result<Response, ApiError> {
+    let (hash, public) = check(&input)?;
+    let label = input.label.trim().to_owned();
+    let expires_in = Duration::seconds(input.expires_in_seconds);
+    let max_views = input.max_views;
+    let org_id = org.org_id;
+    let actor = org.actor();
+    let me = org.user;
+
+    if let Some(v) = input.pasted {
+        if v.ciphertext.len() > MAX_CIPHERTEXT_CHARS {
+            return Err(ApiError::validation("`ciphertext` is too long"));
+        }
+        let ciphertext = B64
+            .decode(v.ciphertext.as_bytes())
+            .ok()
+            .filter(|b| b.len() >= MIN_PAYLOAD && b[..4] == [0x4c, 0x53, 1, 1])
+            .ok_or_else(|| ApiError::validation("`ciphertext` is not a sealed payload"))?;
+        let wrapped = B64
+            .decode(v.wrapped_dek.as_bytes())
+            .ok()
+            .filter(|b| is_hpke_wrap(b))
+            .ok_or_else(|| ApiError::validation("`wrapped_dek` is not an HPKE-sealed data key"))?;
+        let bind_id = v.bind_id;
+        let share = state
+            .db()
+            .with_org(org, move |c| {
+                Box::pin(async move {
+                    let id: Uuid = sql::query_scalar(
+                        "INSERT INTO secret_shares (org_id, lookup_hash, label, bind_id, version, \
+                             link_public_key, ciphertext, wrapped_dek, max_views, expires_at, created_by) \
+                         VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, now() + $9, $10) \
+                         ON CONFLICT (lookup_hash) DO NOTHING RETURNING id",
+                    )
+                    .bind(org_id)
+                    .bind(hash.as_slice())
+                    .bind(&label)
+                    .bind(bind_id)
+                    .bind(&public)
+                    .bind(&ciphertext)
+                    .bind(&wrapped)
+                    .bind(max_views)
+                    .bind(expires_in)
+                    .bind(me)
+                    .fetch_optional(&mut *c)
+                    .await?
+                    .ok_or_else(|| ApiError::conflict("that link is already in use; make a new one"))?;
+                    let share = read_one(c, id).await?;
+                    let facts = ShareFacts {
+                        org_id,
+                        share_id: id,
+                        saved: None,
+                    };
+                    audit::append(c, org_id, &audit::share_created(actor, &facts, share.expires_at))
+                        .await?;
+                    Ok::<_, ApiError>(share)
+                })
+            })
+            .await?;
+        return Ok(created(format!("/v1/shares/{}", share.id), share));
+    }
+
+    let Some(target) = input.secret else {
+        return Err(ApiError::validation(
+            "give exactly one of `pasted` and `secret`",
+        ));
+    };
+    let Some(rewrap) = state.share_rewrap().cloned() else {
+        return Err(ApiError::new(
+            Kind::Unavailable,
+            "Sharing a saved secret needs the gateway, and this server is not connected to one.",
+        ));
+    };
+    let access = state.access(org);
+    // 1. The pending share: the version's ciphertext as stored, no data key yet.
+    let (id, facts) = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let reach = access.require_open(c, target.project_id).await?;
+                if !policy::manages_production(&access.caller(), &reach.scope, target.project_id) {
+                    return Err(ApiError::new(
+                        Kind::PolicyDenied,
+                        "Only the workspace owner or the project's admin shares a saved secret.",
+                    ));
+                }
+                let f = policy::secret_facts(c, target.project_id, target.environment_id, target.secret_id)
+                    .await?
+                    .ok_or_else(ApiError::not_found)?;
+                if f.production && !target.confirm_production {
+                    return Err(ApiError::validation(
+                        "this secret is in production: confirm it (`confirm_production`) to share it",
+                    ));
+                }
+                let row = sql::query(
+                    "SELECT version, ciphertext FROM secret_versions \
+                     WHERE secret_id = $1 ORDER BY version DESC LIMIT 1",
+                )
+                .bind(target.secret_id)
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(|| ApiError::unprocessable("this secret has no value yet"))?;
+                let version: i32 = row.try_get("version")?;
+                let ciphertext: Vec<u8> = row.try_get("ciphertext")?;
+                let id: Uuid = sql::query_scalar(
+                    "INSERT INTO secret_shares (org_id, lookup_hash, label, project_id, environment_id, secret_id, \
+                         bind_id, version, link_public_key, ciphertext, max_views, expires_at, created_by) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10, now() + $11, $12) \
+                     ON CONFLICT (lookup_hash) DO NOTHING RETURNING id",
+                )
+                .bind(org_id)
+                .bind(hash.as_slice())
+                .bind(&label)
+                .bind(target.project_id)
+                .bind(target.environment_id)
+                .bind(target.secret_id)
+                .bind(version)
+                .bind(&public)
+                .bind(&ciphertext)
+                .bind(max_views)
+                .bind(expires_in)
+                .bind(me)
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(|| ApiError::conflict("that link is already in use; make a new one"))?;
+                let facts = ShareFacts {
+                    org_id,
+                    share_id: id,
+                    saved: Some((target.project_id, target.environment_id, target.secret_id, version)),
+                };
+                Ok::<_, ApiError>((id, facts))
+            })
+        })
+        .await?;
+
+    // 2. The gateway seals the version's data key to the link (it reads the share back from us).
+    let sealed = rewrap.rewrap(org_id, id).await;
+    let wrapped = match sealed {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::warn!(reason = e.reason(), share.id = %id, "share rewrap failed");
+            state
+                .db()
+                .with_org(org_id, move |c| {
+                    Box::pin(async move {
+                        sql::query("UPDATE secret_shares SET revoked_at = now() WHERE id = $1")
+                            .bind(id)
+                            .execute(c)
+                            .await?;
+                        Ok::<_, ApiError>(())
+                    })
+                })
+                .await?;
+            return Err(ApiError::new(
+                Kind::Unavailable,
+                "The gateway could not prepare this link. Nothing was shared; try again.",
+            ));
+        }
+    };
+
+    // 3. The share opens from now on.
+    let share = state
+        .db()
+        .with_org(org_id, move |c| {
+            Box::pin(async move {
+                let n = sql::query(
+                    "UPDATE secret_shares SET wrapped_dek = $2 \
+                     WHERE id = $1 AND wrapped_dek IS NULL AND revoked_at IS NULL",
+                )
+                .bind(id)
+                .bind(&wrapped)
+                .execute(&mut *c)
+                .await?
+                .rows_affected();
+                if n == 0 {
+                    return Err(ApiError::conflict(
+                        "this link was revoked while it was made",
+                    ));
+                }
+                let share = read_one(c, id).await?;
+                audit::append(
+                    c,
+                    org_id,
+                    &audit::share_created(actor, &facts, share.expires_at),
+                )
+                .await?;
+                Ok::<_, ApiError>(share)
+            })
+        })
+        .await?;
+    Ok(created(format!("/v1/shares/{}", share.id), share))
+}
+
+async fn read_one(c: &mut sql::PgConnection, id: Uuid) -> Result<Share, ApiError> {
+    let row = sql::query(concat!("SELECT ", share_cols!(), " WHERE sh.id = $1"))
+        .bind(id)
+        .fetch_optional(&mut *c)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    Ok(from_row(&row, OffsetDateTime::now_utc())?)
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/shares/{share_id}",
+    operation_id = "revoke_share",
+    tag = "shares",
+    summary = "Revoke a share link at once (its maker, or a workspace owner or admin)",
+    params(("share_id" = Uuid, Path, description = "Share id")),
+    responses(
+        (status = 204, description = "Revoked; the link opens nothing from now on"),
+        DeleteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn revoke(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(share_id): ApiPath<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let all = sees_all(&org);
+    let me = org.user;
+    let org_id = org.org_id;
+    let actor = org.actor();
+    state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                let row = sql::query(
+                    "UPDATE secret_shares SET revoked_at = coalesce(revoked_at, now()) \
+                     WHERE id = $1 AND ($2 OR created_by = $3) \
+                     RETURNING project_id, environment_id, secret_id, version",
+                )
+                .bind(share_id)
+                .bind(all)
+                .bind(me)
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+                let facts = facts_of(org_id, share_id, &row)?;
+                audit::append(c, org_id, &audit::share_revoked(actor, &facts)).await?;
+                Ok::<_, ApiError>(())
+            })
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn facts_of(org_id: Uuid, share_id: Uuid, r: &PgRow) -> sql::Result<ShareFacts> {
+    let secret: Option<Uuid> = r.try_get("secret_id")?;
+    let saved = match secret {
+        Some(s) => Some((
+            r.try_get::<Option<Uuid>, _>("project_id")?
+                .unwrap_or_default(),
+            r.try_get::<Option<Uuid>, _>("environment_id")?
+                .unwrap_or_default(),
+            s,
+            r.try_get("version")?,
+        )),
+        None => None,
+    };
+    Ok(ShareFacts {
+        org_id,
+        share_id,
+        saved,
+    })
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/shares/open",
+    operation_id = "open_share",
+    tag = "shares",
+    summary = "Open a share link: counts a view and returns the sealed value (no sign-in; the link key opens it)",
+    request_body = OpenShare,
+    responses(
+        (status = 200, description = "The sealed value", body = OpenedShare),
+        (status = 404, description = "Unknown, expired, used up or revoked: always the same answer"),
+    ),
+)]
+pub async fn open(
+    State(state): State<AppState>,
+    ApiJson(input): ApiJson<OpenShare>,
+) -> Result<Json<OpenedShare>, ApiError> {
+    let hash = lookup_hash(&input.lookup).ok_or_else(ApiError::not_found)?;
+    let opened = state
+        .db()
+        .without_org(move |c| {
+            Box::pin(async move {
+                sql::query("SELECT set_config('app.share_lookup', $1, true)")
+                    .bind(hex::encode(hash))
+                    .execute(&mut *c)
+                    .await?;
+                // The row lock makes the count exact: a second open waits here, then sees the new count.
+                let row = sql::query(
+                    "UPDATE secret_shares SET views = views + 1 \
+                     WHERE lookup_hash = $1 AND revoked_at IS NULL AND wrapped_dek IS NOT NULL \
+                       AND expires_at > now() AND views < max_views \
+                     RETURNING id, org_id, label, project_id, environment_id, secret_id, bind_id, version, \
+                               ciphertext, wrapped_dek, expires_at, max_views - views AS views_left",
+                )
+                .bind(hash.as_slice())
+                .fetch_optional(&mut *c)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+                let org_id: Uuid = row.try_get("org_id")?;
+                let id: Uuid = row.try_get("id")?;
+                let facts = facts_of(org_id, id, &row)?;
+                let opened = OpenedShare {
+                    label: row.try_get("label")?,
+                    org_id,
+                    bind_id: row.try_get("bind_id")?,
+                    version: row.try_get("version")?,
+                    ciphertext: B64.encode(row.try_get::<Vec<u8>, _>("ciphertext")?),
+                    wrapped_dek: B64.encode(row.try_get::<Vec<u8>, _>("wrapped_dek")?),
+                    expires_at: utc(&row, "expires_at")?,
+                    views_left: row.try_get("views_left")?,
+                };
+                // The ledger event belongs to the share's org: its chain is only writable from inside that org.
+                bind_org(c, org_id).await?;
+                audit::append(c, org_id, &audit::share_opened(&facts)).await?;
+                Ok::<_, ApiError>(opened)
+            })
+        })
+        .await?;
+    Ok(Json(opened))
+}
+
+#[utoipa::path(
+    get,
+    path = "/internal/v1/shares/{share_id}",
+    operation_id = "get_share_rewrap_target",
+    tag = "internal",
+    summary = "A new share of a saved secret, for the gateway to seal its data key to the link (gateway only)",
+    params(
+        ("share_id" = Uuid, Path, description = "Share id"),
+        ("X-Locksmith-Org" = Uuid, Header, description = "The org the gateway acts for"),
+    ),
+    responses(
+        (status = 200, description = "The secret, its version and the link's public key", body = ShareRewrapTarget),
+        (status = 404, description = "No such share waiting for its data key in this org"),
+    ),
+    security(("service_token" = []))
+)]
+pub async fn rewrap_target(
+    State(state): State<AppState>,
+    org: ServiceOrgBinding,
+    ApiPath(share_id): ApiPath<Uuid>,
+) -> Result<Json<ShareRewrapTarget>, ApiError> {
+    let org_id = org.org_id;
+    let target = state
+        .db()
+        .with_org(org_id, move |c| {
+            Box::pin(async move {
+                let row = sql::query(
+                    "SELECT secret_id, version, link_public_key FROM secret_shares \
+                     WHERE id = $1 AND org_id = $2 AND secret_id IS NOT NULL AND wrapped_dek IS NULL \
+                       AND revoked_at IS NULL AND created_at > now() - make_interval(secs => $3)",
+                )
+                .bind(share_id)
+                .bind(org_id)
+                .bind(REWRAP_WINDOW_SECS as f64)
+                .fetch_optional(c)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+                let version: i32 = row.try_get("version")?;
+                Ok::<_, ApiError>(ShareRewrapTarget {
+                    share_id,
+                    secret_id: row.try_get::<Option<Uuid>, _>("secret_id")?.unwrap_or_default(),
+                    version: u32::try_from(version).map_err(|_| ApiError::not_found())?,
+                    link_public_key: B64.encode(row.try_get::<Vec<u8>, _>("link_public_key")?),
+                })
+            })
+        })
+        .await?;
+    tracing::info!(share.id = %share_id, "share rewrap target served");
+    Ok(Json(target))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input() -> NewShare {
+        NewShare {
+            label: "Staging DB for Sam".into(),
+            expires_in_seconds: 86_400,
+            max_views: 1,
+            lookup: URL_SAFE_NO_PAD.encode([7u8; 32]),
+            link_public_key: B64.encode([9u8; 1216]),
+            pasted: None,
+            secret: Some(SharedSecret {
+                project_id: Uuid::nil(),
+                environment_id: Uuid::nil(),
+                secret_id: Uuid::nil(),
+                confirm_production: false,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_well_formed_body_passes_and_the_lookup_is_hashed() {
+        let (hash, public) = check(&input()).unwrap();
+        assert_eq!(hash, <[u8; 32]>::from(Sha256::digest([7u8; 32])));
+        assert_eq!(public, vec![9u8; 1216]);
+    }
+
+    #[test]
+    fn bad_bodies_are_refused() {
+        let bad: [fn(&mut NewShare); 9] = [
+            |i| i.label = "  ".into(),
+            |i| i.label = "x".repeat(201),
+            |i| i.expires_in_seconds = 60,
+            |i| i.max_views = 0,
+            |i| i.max_views = 101,
+            |i| i.lookup = "short".into(),
+            |i| i.link_public_key = B64.encode([1u8; 31]),
+            |i| i.secret = None,
+            |i| {
+                i.pasted = Some(PastedValue {
+                    bind_id: Uuid::nil(),
+                    ciphertext: String::new(),
+                    wrapped_dek: String::new(),
+                })
+            },
+        ];
+        for f in bad {
+            let mut i = input();
+            f(&mut i);
+            assert!(check(&i).is_err());
+        }
+    }
+}

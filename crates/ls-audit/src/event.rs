@@ -220,6 +220,12 @@ pub mod kind {
     /// A secret or a whole environment was restricted or opened again (PK-3): `project_id`, `environment_id`,
     /// `secret_id` for one secret, and `enabled` (`on` restricted, `off` not).
     pub const RESTRICTION_CHANGED: Code = Code::new("restriction.changed");
+    /// A share link was made (secret sharing), opened by whoever holds it, or revoked. Records `share_id`, and for
+    /// a saved secret `project_id`, `environment_id`, `secret_id` and `version`; `expires_at` on creation. Never
+    /// the label, the link, its key or the value.
+    pub const SHARE_CREATED: Code = Code::new("share.created");
+    pub const SHARE_OPENED: Code = Code::new("share.opened");
+    pub const SHARE_REVOKED: Code = Code::new("share.revoked");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -290,6 +296,9 @@ pub mod kind {
         ACCESS_GRANT_CHANGED,
         ACCESS_GRANT_REMOVED,
         RESTRICTION_CHANGED,
+        SHARE_CREATED,
+        SHARE_OPENED,
+        SHARE_REVOKED,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.
@@ -387,6 +396,8 @@ pub mod attr {
     pub const ENABLED: Code = Code::new("enabled");
     /// An environment of a project, for events about access to it (PK-3, PK-5).
     pub const ENVIRONMENT_ID: Code = Code::new("environment_id");
+    /// A share link (secret sharing).
+    pub const SHARE_ID: Code = Code::new("share_id");
 
     /// Every code in this module: the allow-list a request string is checked against.
     pub const ALL: &[Code] = &[
@@ -427,6 +438,7 @@ pub mod attr {
         POLICY,
         ENABLED,
         ENVIRONMENT_ID,
+        SHARE_ID,
     ];
 
     /// The code spelled `s`, if it is on the allow-list.

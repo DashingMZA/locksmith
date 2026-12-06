@@ -33,6 +33,7 @@ mod responses;
 mod sealed;
 pub(crate) mod secrets;
 mod session;
+mod shares;
 pub(crate) mod versions;
 mod workload_identities;
 mod workload_tokens;
@@ -158,6 +159,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(mcp::update_tool))
         .routes(routes!(mcp::list_clients))
         .routes(routes!(mcp::revoke_client))
+        .routes(routes!(shares::list, shares::create))
+        .routes(routes!(shares::revoke))
+        .routes(routes!(shares::open))
+        .routes(routes!(shares::rewrap_target))
         .routes(routes!(internal::material))
         .routes(routes!(reseal::pending))
         .routes(routes!(reseal::key))

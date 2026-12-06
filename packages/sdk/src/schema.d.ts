@@ -423,6 +423,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A new share of a saved secret, for the gateway to seal its data key to the link (gateway only) */
+        get: operations["get_share_rewrap_target"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/readyz": {
         parameters: {
             query?: never;
@@ -1630,6 +1647,58 @@ export interface paths {
          * @description Agents of the person lose production secrets within the gateway's 10-second grant cache.
          */
         delete: operations["remove_production_access"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Share links: every one for workspace owners and admins, your own for anyone else */
+        get: operations["list_shares"];
+        put?: never;
+        /** Make a share link for a pasted value or a saved secret (a saved one: workspace owners and admins, project admins) */
+        post: operations["create_share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shares/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open a share link: counts a view and returns the sealed value (no sign-in; the link key opens it) */
+        post: operations["open_share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a share link at once (its maker, or a workspace owner or admin) */
+        delete: operations["revoke_share"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2857,6 +2926,26 @@ export interface components {
              */
             value: string;
         };
+        NewShare: {
+            /**
+             * Format: int64
+             * @description 3600, 86400 or 604800.
+             */
+            expires_in_seconds: number;
+            /** @description What it is, for the list (at most 200 characters). Not shown to whoever opens the link. */
+            label: string;
+            /** @description The link key's X-Wing public half, base64 (1216 bytes). */
+            link_public_key: string;
+            /** @description The lookup the link's page will send: base64url (no padding) of 32 bytes, a hash of the link key. */
+            lookup: string;
+            /**
+             * Format: int32
+             * @description How many times it can be opened, 1 to 100.
+             */
+            max_views: number;
+            pasted?: components["schemas"]["PastedValue"] | null;
+            secret?: components["schemas"]["SharedSecret"] | null;
+        };
         NewWorkloadIdentity: {
             /**
              * Format: uuid
@@ -2972,6 +3061,32 @@ export interface components {
             grant_type: string;
             redirect_uri?: string | null;
             refresh_token?: string | null;
+        };
+        OpenShare: {
+            /** @description The lookup the link's page derived from the link key: base64url (no padding) of 32 bytes. */
+            lookup: string;
+        };
+        /** @description What the link's page needs to open the value with the link key. Ciphertext and a sealed key only. */
+        OpenedShare: {
+            /** Format: uuid */
+            bind_id: string;
+            ciphertext: string;
+            /** Format: date-time */
+            expires_at: string;
+            label: string;
+            /**
+             * Format: uuid
+             * @description The org and id the envelope is bound to, and its version.
+             */
+            org_id: string;
+            /** Format: int32 */
+            version: number;
+            /**
+             * Format: int32
+             * @description Views left after this one.
+             */
+            views_left: number;
+            wrapped_dek: string;
         };
         Org: {
             /** Format: date-time */
@@ -3221,6 +3336,18 @@ export interface components {
                 name: string;
             }[];
             next?: string | null;
+        };
+        /** @description A pasted value, sealed in the browser to the link key: version 1, bound to `(org, bind_id)`. */
+        PastedValue: {
+            /**
+             * Format: uuid
+             * @description The id the browser bound the value to (a fresh UUID).
+             */
+            bind_id: string;
+            /** @description A0-7 `secret-payload` blob, base64. */
+            ciphertext: string;
+            /** @description The data key sealed with HPKE to the link key (alg_id 3, 100 bytes), base64. */
+            wrapped_dek: string;
         };
         /** @description `PATCH` body for projects and secrets: name and description only (environments take `EnvironmentPatch`). */
         Patch: {
@@ -3681,6 +3808,74 @@ export interface components {
         };
         /** @enum {string} */
         SessionState: "live" | "expired" | "revoked";
+        /** @description One share link, as its maker and the workspace's owners and admins see it. Never the link, its key or the value. */
+        Share: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            created_by?: string | null;
+            created_by_email?: string | null;
+            /** Format: uuid */
+            environment_id?: string | null;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `secret` for a saved secret, `value` for a pasted value.
+             * @example secret
+             */
+            kind: string;
+            /** @description What it is, in the maker's words. */
+            label: string;
+            /** Format: int32 */
+            max_views: number;
+            /** Format: uuid */
+            project_id?: string | null;
+            /** Format: date-time */
+            revoked_at?: string | null;
+            /** Format: uuid */
+            secret_id?: string | null;
+            /** @description The saved secret's name (a pasted value has none). */
+            secret_name?: string | null;
+            /**
+             * @description `active`, `expired`, `used` (no views left) or `revoked`.
+             * @example active
+             */
+            state: string;
+            /**
+             * Format: int32
+             * @description The version shared (1 for a pasted value).
+             */
+            version: number;
+            /** Format: int32 */
+            views: number;
+        };
+        ShareList: {
+            items: components["schemas"]["Share"][];
+        };
+        /** @description What the gateway needs to seal a saved secret's data key to a link. Ids and a public key only. */
+        ShareRewrapTarget: {
+            /** @description The link key's X-Wing public half, base64. */
+            link_public_key: string;
+            /** Format: uuid */
+            secret_id: string;
+            /** Format: uuid */
+            share_id: string;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A saved secret: its current version is shared. */
+        SharedSecret: {
+            /** @description Must be `true` for a secret in a production environment: the person confirmed they share production. */
+            confirm_production?: boolean;
+            /** Format: uuid */
+            environment_id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            secret_id: string;
+        };
         /** @description Slack is not available yet, so it is only ever `configured: false`. */
         SlackChannel: {
             configured: boolean;
@@ -5218,6 +5413,39 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+        };
+    };
+    get_share_rewrap_target: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The org the gateway acts for */
+                "X-Locksmith-Org": string;
+            };
+            path: {
+                /** @description Share id */
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The secret, its version and the link's public key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareRewrapTarget"];
+                };
+            };
+            /** @description No such share waiting for its data key in this org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -11651,6 +11879,237 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_shares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareList"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewShare"];
+            };
+        };
+        responses: {
+            /** @description Created. The link is the caller's: it is never returned. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Share"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    open_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenShare"];
+            };
+        };
+        responses: {
+            /** @description The sealed value */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedShare"];
+                };
+            };
+            /** @description Unknown, expired, used up or revoked: always the same answer */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    revoke_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Share id */
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked; the link opens nothing from now on */
             204: {
                 headers: {
                     [name: string]: unknown;

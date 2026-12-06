@@ -211,6 +211,16 @@ where
             None
         }
     };
+    // Sharing a saved secret by link: the gateway seals the version's data key to the link.
+    if let (Some(url), Some(token)) = (&config.gateway_url, &config.gateway_service_token) {
+        match crate::share_rewrap::GatewayRewrap::new(url, token) {
+            Ok(g) => state = state.with_share_rewrap(Arc::new(g)),
+            Err(e) => {
+                tracing::error!(reason = e.reason(), "invalid gateway configuration");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     match config.gateway_service_token {
         Some(token) => state = state.with_service_token(ServiceToken::new(token)),
         None => tracing::warn!(

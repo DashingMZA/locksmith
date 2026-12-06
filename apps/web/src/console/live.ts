@@ -18,6 +18,7 @@ import {
   type NotificationChannels,
   type NotificationRule,
   type SealKey,
+  type Share,
   type WorkloadForm,
   type WorkloadIdentity,
 } from "@locksmith/control-plane-client";
@@ -283,6 +284,60 @@ async function allAuditEvents(): Promise<AuditEvent[]> {
   return out;
 }
 
+/** What a new share link says about itself: its label, how long it lives and how often it opens. */
+export interface ShareInput {
+  label: string;
+  /** Seconds: 3600, 86400 or 604800. */
+  ttl: number;
+  views: number;
+}
+
+const shareBody = (input: ShareInput, link: { publicKey: string; lookup: string }) => ({
+  label: input.label,
+  expires_in_seconds: input.ttl,
+  max_views: input.views,
+  lookup: link.lookup,
+  link_public_key: link.publicKey,
+});
+
+/** The link that opens a share: the console's own address, with the link key after `#` so no server sees it. */
+export const linkFor = (key: string) => `${location.origin}${location.pathname}#/s/${key}`;
+
+function toShare(s: Share): seed.Share {
+  const secret = s.secret_id ? seed.secrets.find((x) => x.id === s.secret_id) : undefined;
+  return {
+    id: s.id,
+    label: s.label,
+    by: s.created_by_email ?? (s.created_by ? "A former member" : "Locksmith"),
+    created: secs(s.created_at),
+    expires: secs(s.expires_at),
+    views: s.views,
+    maxViews: s.max_views,
+    state: s.state as seed.Share["state"],
+    ...(s.kind === "secret"
+      ? {
+          secret: secret
+            ? { project: secret.project, env: secret.env, name: secret.name }
+            : { project: "", env: "", name: s.secret_name ?? "A secret you cannot see" },
+          version: s.version,
+        }
+      : {}),
+  };
+}
+
+/**
+ * Opens a share link (the `#/s/<key>` page). Needs no sign-in: the lookup is a hash of the key, and the key itself
+ * never leaves this browser. Counts a view, so call it only when the person asks to see the value.
+ */
+export async function openSharedLink(
+  client: Client,
+  key: string,
+): Promise<{ label: string; value: string; expires: number; viewsLeft: number }> {
+  const { openShare, shareLookup } = await loadSealer();
+  const m = await client.openShare(await shareLookup(key));
+  return { label: m.label, value: await openShare(key, m), expires: secs(m.expires_at), viewsLeft: m.views_left };
+}
+
 /** The changes the console can make through the API, by the names the pages use. */
 export const remote = {
   /** The API gives a new project a copy of the workspace's default environments; learn their ids. */
@@ -462,6 +517,49 @@ export const remote = {
   async versions(project: string, env: string, secretId: string): Promise<{ version: number; at: number }[]> {
     const list = await api!.listSecretVersions(id("project", project), id("env", `${project}/${env}`), secretId);
     return list.map((v) => ({ version: v.version, at: secs(v.created_at) })).reverse();
+  },
+  /** Share links: every one for owners and admins, the viewer's own for anyone else. Never a link or a value. */
+  async listShares(): Promise<seed.Share[]> {
+    return (await api!.listShares()).map(toShare);
+  },
+  /**
+   * A share link for a pasted value: a fresh link key is made here, the value is sealed to it in this browser, and the
+   * API gets the sealed value, the key's public half and a lookup hash. Returns the link, which holds the key after
+   * `#` and is shown once: nothing keeps it.
+   */
+  async shareValue(input: ShareInput & { value: string }): Promise<{ share: seed.Share; link: string }> {
+    const { newShareLink, sealShare } = await loadSealer();
+    const link = await newShareLink();
+    const bind = crypto.randomUUID();
+    const pasted = {
+      bind_id: bind,
+      ...(await sealShare({ value: input.value, link, orgId: currentOrg, shareId: bind })),
+    };
+    const share = await api!.createShare({ ...shareBody(input, link), pasted });
+    return { share: toShare(share), link: linkFor(link.key) };
+  },
+  /**
+   * A share link for a saved secret's current version. The value never comes to this browser: the gateway seals the
+   * version's data key to the link key made here. A production secret needs `confirmProduction`.
+   */
+  async shareSecret(
+    input: ShareInput & { secretId: string; project: string; env: string; confirmProduction: boolean },
+  ): Promise<{ share: seed.Share; link: string }> {
+    const { newShareLink } = await loadSealer();
+    const link = await newShareLink();
+    const share = await api!.createShare({
+      ...shareBody(input, link),
+      secret: {
+        project_id: id("project", input.project),
+        environment_id: id("env", `${input.project}/${input.env}`),
+        secret_id: input.secretId,
+        confirm_production: input.confirmProduction,
+      },
+    });
+    return { share: toShare(share), link: linkFor(link.key) };
+  },
+  async revokeShare(shareId: string) {
+    await api!.revokeShare(shareId);
   },
   /** The control plane keeps a deleted secret until the retention purge; no read returns it again. */
   async deleteSecret(project: string, env: string, secretId: string) {
@@ -917,7 +1015,13 @@ export async function load(
   // After the secrets: a session names the secret it uses.
   put(seed.sessions, sessions.map(toSession));
   seed.agentPause.on = paused;
-  put(seed.shares, []);
+  put(
+    seed.shares,
+    await Promise.resolve()
+      .then(() => api.listShares())
+      .then((l) => l.map(toShare))
+      .catch(() => []),
+  );
   put(seed.connections, []);
   put(seed.groups, []);
   for (const k of Object.keys(seed.projectMembers)) delete seed.projectMembers[k];

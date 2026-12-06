@@ -34,76 +34,105 @@ export interface Plan {
 
 const RANK: Record<PlanId, number> = { Free: 0, Team: 1, Enterprise: 2 };
 
-/** What is not in every plan: the plan that has it, its name, and one line on what it does. */
+/** What is not in every plan: the plan that has it, its key in the API's entitlements, its name, and one line on what it does. */
 export const FEATURES = {
   groups: {
     plan: "Team",
+    key: "groups",
     title: "Groups and project roles",
     about: "Give access to a group once instead of user by user, and choose what each role may do in a project.",
   },
   approvals: {
     plan: "Team",
+    key: "approvals",
     title: "Approvals from other users",
     about:
       "Send an agent's or a teammate's request to another user or a group to approve. Approving your own agent's requests is in every plan.",
   },
   rotation: {
     plan: "Team",
+    key: "secret_rotation",
     title: "Secret rotation",
     about: "Replace a secret on a schedule, everywhere it is used, without anyone handling the new value.",
   },
   channels: {
     plan: "Team",
+    key: "notification_channels",
     title: "Email, Slack and webhook notifications",
     about:
       "Send notifications to your team where it already looks. The in-app inbox and email alerts to the workspace owners are in every plan.",
   },
   sso: {
     plan: "Team",
+    key: "saml_sso",
     title: "Single sign-on",
     about: "Users sign in through your identity provider, with OIDC or SAML.",
   },
   dynamic: {
     plan: "Enterprise",
+    key: "dynamic_secrets",
     title: "Dynamic secrets",
     about: "Credentials made for one session and gone when it ends, so there is no standing secret to leak.",
   },
   scim: {
     plan: "Enterprise",
+    key: "scim",
     title: "User provisioning",
     about: "Your identity provider adds and removes users through SCIM.",
   },
   customRoles: {
     plan: "Enterprise",
+    key: "custom_roles",
     title: "Custom roles",
     about: "Define your own roles from the full list of permissions.",
   },
   streaming: {
     plan: "Enterprise",
+    key: "audit_streaming",
     title: "Audit streaming",
     about: "Send every audit event to your own SIEM as it happens. Audit file export is in every plan.",
   },
-} as const satisfies Record<string, { plan: PlanId; title: string; about: string }>;
+} as const satisfies Record<string, { plan: PlanId; key: string; title: string; about: string }>;
 export type Feature = keyof typeof FEATURES;
 
-/** True when `plan` does not include the feature. */
-export const lacks = (plan: PlanId, feature: Feature) => RANK[plan] < RANK[FEATURES[feature].plan];
+/**
+ * The workspace's plan, features and limits as the API reports them (`GET /v1/entitlements`), set when the console
+ * reads a real workspace. They win over the catalog: the API is what enforces them.
+ */
+export const livePlan: {
+  id?: PlanId;
+  features?: readonly string[];
+  users?: number | null;
+  projects?: number | null;
+} = {};
 
 /**
- * The workspace's plan and limits as the API reports them (`GET /v1/entitlements`), set when the console reads a real
- * workspace. They win over the catalog: the API is what enforces them.
+ * True when `plan` does not include the feature. For the plan the API reported, its feature list decides, so the console
+ * never unlocks what the API would refuse; for any other plan (sample data, the plan pages) the catalog's order does.
  */
-export const livePlan: { id?: PlanId; users?: number | null; projects?: number | null } = {};
+export const lacks = (plan: PlanId, feature: Feature) =>
+  livePlan.features && livePlan.id === plan
+    ? !livePlan.features.includes(FEATURES[feature].key)
+    : RANK[plan] < RANK[FEATURES[feature].plan];
 
 const PLAN_IDS: Record<string, PlanId> = { free: "Free", team: "Team", enterprise: "Enterprise" };
 
 /** Takes the API's answer; an answer it cannot read leaves the console on Free with no limits. */
 export function setLivePlan(
-  e: { plan: { id: string }; limits: { users: number | null; projects: number | null } } | null,
+  e: {
+    plan: { id: string };
+    features: readonly string[];
+    limits: { users: number | null; projects: number | null };
+  } | null,
 ) {
   for (const k of Object.keys(livePlan)) delete livePlan[k as keyof typeof livePlan];
   if (!e) return;
-  Object.assign(livePlan, { id: PLAN_IDS[e.plan.id] ?? "Free", users: e.limits.users, projects: e.limits.projects });
+  Object.assign(livePlan, {
+    id: PLAN_IDS[e.plan.id] ?? "Free",
+    features: e.features,
+    users: e.limits.users,
+    projects: e.limits.projects,
+  });
 }
 
 /** A plan's limits on users and projects. Null is unlimited, which is also the answer with no catalog. */
