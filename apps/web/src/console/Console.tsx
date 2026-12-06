@@ -401,12 +401,7 @@ function Account({
           <div className="mt-4 grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
             <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
               Email
-              <InputGroup data-disabled>
-                <InputGroupInput value={me.email} readOnly />
-                <InputGroupAddon align="inline-end">
-                  <Icon name="lock" />
-                </InputGroupAddon>
-              </InputGroup>
+              <Input value={me.email} disabled />
             </Label>
             <div className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
               Signed in with
