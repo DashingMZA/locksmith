@@ -43,6 +43,20 @@ pub struct HumanIdentity {
     /// When the person last signed in at the issuer (`auth_time`, unix seconds), when present.
     /// A refresh keeps it, so a revoke can tell an old grant from a fresh sign-in.
     pub auth_time: Option<i64>,
+    /// How the person signed in at the issuer: through another provider (Google, GitHub, a SAML
+    /// or OIDC provider the issuer brokers) or with the issuer's own email and password. Read from
+    /// the claims the issuer sets for a brokered sign-in; see [`login_provider`].
+    pub login_provider: LoginProvider,
+}
+
+/// The way a person signed in. Not a credential and not trusted for anything but display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginProvider {
+    /// The issuer's own accounts: an email and a password (and whatever second factor it asks).
+    Password,
+    /// A provider the issuer brokered the sign-in to, by the name the issuer gives it (Keycloak's
+    /// alias such as `google`, Cognito's provider name such as `Google`).
+    Federated(String),
 }
 
 pub use ls_oidc_verify::Refused;
@@ -56,6 +70,54 @@ struct Claims {
     client_id: Option<String>,
     azp: Option<String>,
     auth_time: Option<i64>,
+    /// Keycloak: the alias of the identity provider a brokered sign-in went through (a
+    /// user-session-note mapper puts it in the access token, see the dev realm).
+    identity_provider: Option<String>,
+    /// Cognito ID tokens: the linked provider identities, each with its `providerName`.
+    identities: Option<serde_json::Value>,
+    /// Cognito access tokens: a federated user is in the group `<pool id>_<provider name>`.
+    #[serde(rename = "cognito:groups")]
+    cognito_groups: Option<Vec<String>>,
+}
+
+/// The provider behind a sign-in, from the claims each kind of issuer sets for a brokered
+/// sign-in. A token with none of them was issued for the issuer's own email and password. A
+/// Google issuer itself (`accounts.google.com`) is Google.
+fn login_provider(c: &Claims) -> LoginProvider {
+    let named = |n: &str| Some(n.trim()).filter(|n| !n.is_empty()).map(str::to_owned);
+    if let Some(p) = c.identity_provider.as_deref().and_then(named) {
+        return LoginProvider::Federated(p);
+    }
+    // Cognito puts `identities` in ID tokens as an array; some setups pass it as a JSON string.
+    let identities = match &c.identities {
+        Some(serde_json::Value::String(s)) => serde_json::from_str(s).ok(),
+        other => other.clone(),
+    };
+    if let Some(p) = identities
+        .as_ref()
+        .and_then(|v| v.as_array()?.first()?.get("providerName")?.as_str())
+        .and_then(named)
+    {
+        return LoginProvider::Federated(p);
+    }
+    // The pool id is the last path segment of a Cognito issuer URL.
+    let pool = c.iss.rsplit('/').next().unwrap_or_default();
+    if c.iss.contains(".amazonaws.com/") && !pool.is_empty() {
+        let prefix = format!("{pool}_");
+        if let Some(p) = c
+            .cognito_groups
+            .iter()
+            .flatten()
+            .find_map(|g| g.strip_prefix(&prefix))
+            .and_then(named)
+        {
+            return LoginProvider::Federated(p);
+        }
+    }
+    if c.iss == "https://accounts.google.com" || c.iss == "accounts.google.com" {
+        return LoginProvider::Federated("google".to_owned());
+    }
+    LoginProvider::Password
 }
 
 /// Verifier for one issuer.
@@ -116,6 +178,7 @@ impl HumanAuth {
         if c.sub.is_empty() {
             return Err(Refused("invalid"));
         }
+        let login_provider = login_provider(&c);
         Ok(HumanIdentity {
             issuer: c.iss,
             subject: c.sub,
@@ -127,6 +190,85 @@ impl HumanAuth {
                 .map(|id| id.trim().to_owned())
                 .filter(|id| !id.is_empty()),
             auth_time: c.auth_time,
+            login_provider,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Claims, LoginProvider, login_provider};
+
+    fn claims(json: serde_json::Value) -> Claims {
+        let mut base = serde_json::json!({ "iss": "https://idp.example/realms/acme", "sub": "s" });
+        base.as_object_mut()
+            .unwrap()
+            .extend(json.as_object().unwrap().clone());
+        serde_json::from_value(base).unwrap()
+    }
+
+    #[test]
+    fn a_token_without_a_brokered_provider_is_email_and_password() {
+        assert_eq!(
+            login_provider(&claims(serde_json::json!({}))),
+            LoginProvider::Password
+        );
+        assert_eq!(
+            login_provider(&claims(serde_json::json!({ "identity_provider": " " }))),
+            LoginProvider::Password
+        );
+    }
+
+    #[test]
+    fn keycloak_names_the_brokered_provider() {
+        assert_eq!(
+            login_provider(&claims(
+                serde_json::json!({ "identity_provider": "github" })
+            )),
+            LoginProvider::Federated("github".into())
+        );
+    }
+
+    #[test]
+    fn cognito_names_it_in_identities_or_in_the_federation_group() {
+        let iss = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Abc";
+        assert_eq!(
+            login_provider(&claims(serde_json::json!({
+                "iss": iss,
+                "identities": [{ "providerName": "Google", "userId": "1" }],
+            }))),
+            LoginProvider::Federated("Google".into())
+        );
+        assert_eq!(
+            login_provider(&claims(serde_json::json!({
+                "iss": iss,
+                "identities": "[{\"providerName\":\"Google\"}]",
+            }))),
+            LoginProvider::Federated("Google".into())
+        );
+        assert_eq!(
+            login_provider(&claims(serde_json::json!({
+                "iss": iss,
+                "cognito:groups": ["admins", "us-east-1_Abc_Google"],
+            }))),
+            LoginProvider::Federated("Google".into())
+        );
+        // A group that only looks like a federation group, on another issuer, is ignored.
+        assert_eq!(
+            login_provider(&claims(serde_json::json!({
+                "cognito:groups": ["acme_Google"],
+            }))),
+            LoginProvider::Password
+        );
+    }
+
+    #[test]
+    fn google_as_the_issuer_is_google() {
+        assert_eq!(
+            login_provider(&claims(
+                serde_json::json!({ "iss": "https://accounts.google.com" })
+            )),
+            LoginProvider::Federated("google".into())
+        );
     }
 }

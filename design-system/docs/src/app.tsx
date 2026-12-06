@@ -69,6 +69,7 @@ const GROUPS: [string, string[]][] = [
       "date-range-picker",
       "calendar",
       "file-upload",
+      "avatar-upload",
     ],
   ],
   [

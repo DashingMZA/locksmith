@@ -38,9 +38,11 @@ test("a team organization: create, invite and accept, rename, remove a member, d
   await open(page, "#/members");
   await expect(page.getByText(USERS.bob.email).first()).toBeVisible();
   const removed = page.waitForResponse((r) => r.request().method() === "DELETE" && /\/members\//.test(r.url()));
-  await page.getByRole("button", { name: `Remove ${USERS.bob.email}` }).click();
+  await page.getByRole("button", { name: `Actions for ${USERS.bob.email}` }).click();
+  await page.getByRole("menuitem", { name: "Remove from workspace" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click();
   expect((await removed).status()).toBe(204);
-  await expect(page.getByRole("button", { name: `Remove ${USERS.bob.email}` })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Actions for ${USERS.bob.email}` })).toHaveCount(0);
 
   await open(page, "#/settings");
   await page.getByLabel("Name", { exact: true }).fill(renamed);

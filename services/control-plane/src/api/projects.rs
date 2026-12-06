@@ -26,11 +26,22 @@ use crate::plans::{self, Counted};
 use crate::problem::ApiError;
 use crate::project_access::ProjectRole;
 
+/// A project's columns: the shared ones and its picture.
+macro_rules! project_cols {
+    () => {
+        concat!(common_cols!(), ", avatar")
+    };
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Project {
     pub id: Uuid,
     pub name: String,
     pub description: String,
+    /// The project's picture as an image data URL (PNG, JPEG or WebP); null when it has none
+    /// (a console shows its initials).
+    #[schema(required = true)]
+    pub avatar: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
@@ -52,6 +63,7 @@ pub(super) fn from_row(r: &sql::PgRow) -> sql::Result<Project> {
         id: r.try_get("id")?,
         name: r.try_get("name")?,
         description: r.try_get("description")?,
+        avatar: r.try_get("avatar")?,
         created_at: utc(r, "created_at")?,
         updated_at: utc(r, "updated_at")?,
     })
@@ -85,7 +97,7 @@ pub async fn create(
                 plans::room(c, org.org_id, Counted::Projects).await?;
                 let row = sql::query(concat!(
                     "INSERT INTO projects (org_id, name, description) VALUES ($1, $2, $3) RETURNING ",
-                    common_cols!()
+                    project_cols!()
                 ))
                 .bind(org.org_id)
                 .bind(input.name)
@@ -150,7 +162,7 @@ pub async fn get_one(
                 access.require_open(c, project_id).await?;
                 let row = sql::query(concat!(
                     "SELECT ",
-                    common_cols!(),
+                    project_cols!(),
                     " FROM projects WHERE id = $1"
                 ))
                 .bind(project_id)
@@ -192,7 +204,7 @@ pub async fn list(
                 let visible = access.reach(c).await?.visible();
                 let rows = sql::query(concat!(
                     "SELECT ",
-                    common_cols!(),
+                    project_cols!(),
                     " FROM projects WHERE ($1::uuid IS NULL OR id > $1) \
                      AND ($3::uuid[] IS NULL OR id = ANY($3)) ORDER BY id LIMIT $2"
                 ))
@@ -239,11 +251,80 @@ pub async fn patch(
                     "UPDATE projects SET name = COALESCE($2, name), \
                      description = COALESCE($3, description), updated_at = now() \
                      WHERE id = $1 RETURNING ",
-                    common_cols!()
+                    project_cols!()
                 ))
                 .bind(project_id)
                 .bind(input.name)
                 .bind(input.description)
+                .fetch_optional(c)
+                .await?;
+                one(row, from_row)
+            })
+        })
+        .await?;
+    Ok(Json(row))
+}
+
+/// Body of `PUT /v1/projects/{project_id}/avatar`: an image data URL, or null to remove the
+/// picture. The field must be present.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewProjectAvatar {
+    /// A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image; null removes it.
+    #[serde(deserialize_with = "present")]
+    #[schema(required = true)]
+    pub avatar: Option<String>,
+}
+
+/// A nullable field that must still be sent: without a `default`, serde refuses its absence.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(d)
+}
+
+/// `PUT /v1/projects/{project_id}/avatar`: a project admin sets or removes the project's
+/// picture. How a project looks is not who may do what, so, like a workspace's icon, it is not an
+/// audit event.
+#[utoipa::path(
+    put,
+    path = "/v1/projects/{project_id}/avatar",
+    operation_id = "set_project_avatar",
+    tag = "projects",
+    summary = "Set or remove a project's picture",
+    params(("project_id" = Uuid, Path, description = "Project id")),
+    request_body = NewProjectAvatar,
+    responses(
+        (status = 200, description = "OK", body = Project),
+        WriteErrors,
+    ),
+    security(("dev_org" = []))
+)]
+pub async fn set_avatar(
+    State(state): State<AppState>,
+    org: OrgBinding,
+    ApiPath(project_id): ApiPath<Uuid>,
+    ApiJson(input): ApiJson<NewProjectAvatar>,
+) -> Result<Json<Project>, ApiError> {
+    if input
+        .avatar
+        .as_deref()
+        .is_some_and(|a| !super::me::is_avatar(a))
+    {
+        return Err(ApiError::validation(
+            "`avatar` must be a base64 PNG, JPEG or WebP data URL of at most 64 KB",
+        ));
+    }
+    let access = state.access(org);
+    let row = state
+        .db()
+        .with_org(org, move |c| {
+            Box::pin(async move {
+                access.require(c, project_id, ProjectRole::Admin).await?;
+                let row = sql::query(concat!(
+                    "UPDATE projects SET avatar = $2, updated_at = now() WHERE id = $1 RETURNING ",
+                    project_cols!()
+                ))
+                .bind(project_id)
+                .bind(input.avatar)
                 .fetch_optional(c)
                 .await?;
                 one(row, from_row)

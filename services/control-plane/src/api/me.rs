@@ -1,0 +1,408 @@
+//! The signed-in user's own profile: `GET` and `PATCH /v1/me`, `PUT` and `DELETE /v1/me/avatar`.
+//!
+//! The profile belongs to the identity (one `users` row per issuer and subject), so it follows the
+//! user into every workspace. Email is read-only: it is what the issuer says, refreshed at each
+//! sign-in, and a `PATCH` that sends one is refused with `403`. The login provider is read from
+//! the token of the request, not stored. Name and picture are how the user looks, not who may do
+//! what, so, like a workspace's icon, they are not audit events.
+//!
+//! Every route needs a verified human bearer token; the dev org header names nobody.
+
+use axum::Json;
+use axum::extract::State;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::extract::ApiJson;
+use super::responses::{ReadErrors, WriteErrors};
+use super::utc;
+use crate::app::AppState;
+use crate::auth::HumanSession;
+use crate::auth::human::LoginProvider;
+use crate::db::bind_org;
+use crate::db::sql::{self, PgConnection, Row};
+use crate::problem::{ApiError, Kind};
+
+/// The longest display name, in characters (the column's check constraint).
+pub const MAX_DISPLAY_NAME_CHARS: usize = 100;
+/// The longest picture data URL: 64 KB of image, base64 (the column's check constraint).
+pub const MAX_AVATAR_CHARS: usize = 90_000;
+
+/// How the user signed in, for display.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LoginMethod {
+    /// `password` for the issuer's own email and password; `google`, `github`, `apple`,
+    /// `microsoft` or `facebook` for those providers; `sso` for any other provider the issuer
+    /// brokers (a company's SAML or OIDC provider).
+    pub kind: String,
+    /// The provider's name as people know it: "Email and password", "Google", or the name the
+    /// issuer gives a company's provider.
+    pub name: String,
+}
+
+impl From<&LoginProvider> for LoginMethod {
+    fn from(p: &LoginProvider) -> Self {
+        let (kind, name) = match p {
+            LoginProvider::Password => ("password", "Email and password".to_owned()),
+            LoginProvider::Federated(raw) => match raw.to_ascii_lowercase().as_str() {
+                "google" => ("google", "Google".to_owned()),
+                "github" => ("github", "GitHub".to_owned()),
+                "apple" | "signinwithapple" => ("apple", "Apple".to_owned()),
+                "microsoft" | "azure" | "azuread" | "entra" => {
+                    ("microsoft", "Microsoft".to_owned())
+                }
+                "facebook" => ("facebook", "Facebook".to_owned()),
+                _ => ("sso", raw.clone()),
+            },
+        };
+        Self {
+            kind: kind.to_owned(),
+            name,
+        }
+    }
+}
+
+/// The signed-in user's profile.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Me {
+    pub user_id: Uuid,
+    /// From the sign-in provider; read-only. Null when the issuer gave none.
+    #[schema(required = true)]
+    pub email: Option<String>,
+    pub email_verified: bool,
+    /// The name the user chose; null until they set one (a console then shows the name in their
+    /// token, else the email).
+    #[schema(required = true)]
+    pub display_name: Option<String>,
+    /// The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none.
+    #[schema(required = true)]
+    pub avatar: Option<String>,
+    /// How the user signed in for this request's token.
+    pub login: LoginMethod,
+    /// The issuer that vouched for the user (its URL).
+    pub issuer: String,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+}
+
+/// Body of `PATCH /v1/me`. Only the display name can change.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PatchMe {
+    /// The new display name (trimmed, 1 to 100 characters), or null to go back to the name the
+    /// sign-in provider gives. Left out, it stays.
+    #[serde(default, deserialize_with = "sent")]
+    #[schema(value_type = Option<String>)]
+    pub display_name: Option<Option<String>>,
+    /// Refused with `403`: the email comes from the sign-in provider and cannot be changed here.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    pub email: bool,
+}
+
+/// Body of `PUT /v1/me/avatar`.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewAvatar {
+    /// A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image. A console crops
+    /// and scales the chosen file to a small square before it sends it.
+    pub avatar: String,
+}
+
+/// A field that was sent, even as null: `Some(None)`. Absent stays `None` through `default`.
+fn sent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+/// True when the field was sent at all, whatever its value.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    serde::de::IgnoredAny::deserialize(d).map(|_| true)
+}
+
+/// The image types a picture may be, with the bytes each file starts with.
+fn magic_matches(kind: &str, bytes: &[u8]) -> bool {
+    match kind {
+        "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "jpeg" => bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "webp" => bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        _ => false,
+    }
+}
+
+/// A picture the console can show as an `<img>`: a PNG, JPEG or WebP base64 data URL, at most
+/// [`MAX_AVATAR_CHARS`] long, whose bytes really are that type (so a page or script labelled as
+/// an image is refused).
+pub(crate) fn is_avatar(data_url: &str) -> bool {
+    if data_url.len() > MAX_AVATAR_CHARS {
+        return false;
+    }
+    let Some(rest) = data_url.strip_prefix("data:image/") else {
+        return false;
+    };
+    let Some((kind, body)) = ["png", "jpeg", "webp"]
+        .iter()
+        .find_map(|k| Some((*k, rest.strip_prefix(k)?.strip_prefix(";base64,")?)))
+    else {
+        return false;
+    };
+    match STANDARD.decode(body) {
+        Ok(bytes) => magic_matches(kind, &bytes),
+        Err(_) => false,
+    }
+}
+
+/// The user's row, read or written in a sign-in transaction for exactly their identity (the
+/// `users` policy lets a user write only their own row, signed in as it).
+async fn profile_row(
+    c: &mut PgConnection,
+    user_id: Uuid,
+) -> Result<
+    (
+        Option<String>,
+        bool,
+        Option<String>,
+        Option<String>,
+        OffsetDateTime,
+    ),
+    ApiError,
+> {
+    let r = sql::query(
+        "SELECT email, email_verified, display_name, avatar, created_at FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(c)
+    .await?
+    .ok_or_else(ApiError::unauthenticated)?;
+    Ok((
+        r.try_get("email")?,
+        r.try_get("email_verified")?,
+        r.try_get("display_name")?,
+        r.try_get("avatar")?,
+        utc(&r, "created_at")?,
+    ))
+}
+
+/// What one transaction does to the row before it is read back.
+enum Change {
+    None,
+    DisplayName(Option<String>),
+    Avatar(Option<String>),
+}
+
+async fn run(state: &AppState, s: HumanSession, change: Change) -> Result<Json<Me>, ApiError> {
+    let HumanSession {
+        user_id,
+        org_id,
+        issuer,
+        subject,
+        login_provider,
+    } = s;
+    let (email, email_verified, display_name, avatar, created_at) = state
+        .db()
+        .with_login(&issuer, &subject, None, move |c| {
+            Box::pin(async move {
+                // The org the identity acts in: the `users` policy checks writes against it.
+                bind_org(c, org_id).await?;
+                match change {
+                    Change::None => {}
+                    Change::DisplayName(name) => {
+                        sql::query("UPDATE users SET display_name = $2 WHERE id = $1")
+                            .bind(user_id)
+                            .bind(name)
+                            .execute(&mut *c)
+                            .await?;
+                    }
+                    Change::Avatar(avatar) => {
+                        sql::query("UPDATE users SET avatar = $2 WHERE id = $1")
+                            .bind(user_id)
+                            .bind(avatar)
+                            .execute(&mut *c)
+                            .await?;
+                    }
+                }
+                profile_row(c, user_id).await
+            })
+        })
+        .await?;
+    Ok(Json(Me {
+        user_id,
+        email,
+        email_verified,
+        display_name,
+        avatar,
+        login: LoginMethod::from(&login_provider),
+        issuer,
+        created_at,
+    }))
+}
+
+/// `GET /v1/me`: the signed-in user's profile and how they signed in.
+#[utoipa::path(
+    get,
+    path = "/v1/me",
+    operation_id = "get_me",
+    tag = "me",
+    summary = "Get the signed-in user's profile",
+    responses((status = 200, description = "OK", body = Me), ReadErrors),
+)]
+pub async fn get(
+    State(state): State<AppState>,
+    session: HumanSession,
+) -> Result<Json<Me>, ApiError> {
+    run(&state, session, Change::None).await
+}
+
+/// `PATCH /v1/me`: change the display name. An `email` is refused with `403`: it comes from the
+/// sign-in provider.
+#[utoipa::path(
+    patch,
+    path = "/v1/me",
+    operation_id = "patch_me",
+    tag = "me",
+    summary = "Change the signed-in user's display name",
+    request_body = PatchMe,
+    responses((status = 200, description = "OK", body = Me), WriteErrors),
+)]
+pub async fn patch(
+    State(state): State<AppState>,
+    session: HumanSession,
+    ApiJson(input): ApiJson<PatchMe>,
+) -> Result<Json<Me>, ApiError> {
+    if input.email {
+        return Err(ApiError::new(
+            Kind::Forbidden,
+            "Your email comes from how you sign in and cannot be changed here",
+        ));
+    }
+    let change = match input.display_name {
+        None => Change::None,
+        Some(None) => Change::DisplayName(None),
+        Some(Some(name)) => {
+            let name = name.trim().to_owned();
+            if name.is_empty() || name.chars().count() > MAX_DISPLAY_NAME_CHARS {
+                return Err(ApiError::validation(
+                    "`display_name` must be 1 to 100 characters",
+                ));
+            }
+            if name.chars().any(char::is_control) {
+                return Err(ApiError::validation(
+                    "`display_name` cannot hold control characters",
+                ));
+            }
+            Change::DisplayName(Some(name))
+        }
+    };
+    run(&state, session, change).await
+}
+
+/// `PUT /v1/me/avatar`: set the signed-in user's picture.
+#[utoipa::path(
+    put,
+    path = "/v1/me/avatar",
+    operation_id = "set_my_avatar",
+    tag = "me",
+    summary = "Set the signed-in user's picture",
+    request_body = NewAvatar,
+    responses((status = 200, description = "OK", body = Me), WriteErrors),
+)]
+pub async fn set_avatar(
+    State(state): State<AppState>,
+    session: HumanSession,
+    ApiJson(input): ApiJson<NewAvatar>,
+) -> Result<Json<Me>, ApiError> {
+    if !is_avatar(&input.avatar) {
+        return Err(ApiError::validation(
+            "`avatar` must be a base64 PNG, JPEG or WebP data URL of at most 64 KB",
+        ));
+    }
+    run(&state, session, Change::Avatar(Some(input.avatar))).await
+}
+
+/// `DELETE /v1/me/avatar`: remove the signed-in user's picture (their initials show instead).
+#[utoipa::path(
+    delete,
+    path = "/v1/me/avatar",
+    operation_id = "delete_my_avatar",
+    tag = "me",
+    summary = "Remove the signed-in user's picture",
+    responses((status = 200, description = "OK", body = Me), WriteErrors),
+)]
+pub async fn delete_avatar(
+    State(state): State<AppState>,
+    session: HumanSession,
+) -> Result<Json<Me>, ApiError> {
+    run(&state, session, Change::Avatar(None)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LoginMethod, LoginProvider, PatchMe, is_avatar};
+
+    const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAE=";
+
+    #[test]
+    fn a_picture_is_a_small_image_whose_bytes_match_its_type() {
+        assert!(is_avatar(PNG));
+        assert!(is_avatar("data:image/jpeg;base64,/9j/4AAQ"));
+        assert!(is_avatar("data:image/webp;base64,UklGRgAAAABXRUJQ"));
+        let long = format!("{PNG}{}", "A".repeat(90_000));
+        for bad in [
+            // An SVG can carry script.
+            "data:image/svg+xml;base64,PHN2Zy8+",
+            // HTML labelled as a PNG.
+            "data:image/png;base64,PGh0bWw+PHNjcmlwdD4=",
+            // A JPEG labelled as a PNG.
+            "data:image/png;base64,/9j/4AAQ",
+            "data:image/png;base64,not base64!",
+            "data:image/png;base64,",
+            "data:image/gif;base64,R0lGODlh",
+            "https://example.com/me.png",
+            long.as_str(),
+        ] {
+            assert!(!is_avatar(bad), "{}", &bad[..bad.len().min(40)]);
+        }
+    }
+
+    #[test]
+    fn an_email_in_a_patch_is_noticed_even_when_null() {
+        let p: PatchMe = serde_json::from_str(r#"{"email":"x@acme.example"}"#).unwrap();
+        assert!(p.email);
+        let p: PatchMe = serde_json::from_str(r#"{"email":null}"#).unwrap();
+        assert!(p.email);
+        let p: PatchMe = serde_json::from_str(r#"{"display_name":null}"#).unwrap();
+        assert!(!p.email);
+        assert_eq!(p.display_name, Some(None));
+        let p: PatchMe = serde_json::from_str("{}").unwrap();
+        assert_eq!(p.display_name, None);
+        assert!(serde_json::from_str::<PatchMe>(r#"{"role":"owner"}"#).is_err());
+    }
+
+    #[test]
+    fn login_methods_are_named_as_people_know_them() {
+        let m = |p: LoginProvider| {
+            let l = LoginMethod::from(&p);
+            (l.kind, l.name)
+        };
+        assert_eq!(
+            m(LoginProvider::Password),
+            ("password".into(), "Email and password".into())
+        );
+        assert_eq!(
+            m(LoginProvider::Federated("Google".into())),
+            ("google".into(), "Google".into())
+        );
+        assert_eq!(
+            m(LoginProvider::Federated("github".into())),
+            ("github".into(), "GitHub".into())
+        );
+        assert_eq!(
+            m(LoginProvider::Federated("AcmeOkta".into())),
+            ("sso".into(), "AcmeOkta".into())
+        );
+    }
+}

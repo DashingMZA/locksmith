@@ -951,6 +951,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the signed-in user's profile */
+        get: operations["get_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the signed-in user's display name */
+        patch: operations["patch_me"];
+        trace?: never;
+    };
+    "/v1/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the signed-in user's picture */
+        put: operations["set_my_avatar"];
+        post?: never;
+        /** Remove the signed-in user's picture */
+        delete: operations["delete_my_avatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/notification-channels": {
         parameters: {
             query?: never;
@@ -1446,6 +1482,23 @@ export interface paths {
         head?: never;
         /** Update a project */
         patch: operations["update_project"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or remove a project's picture */
+        put: operations["set_project_avatar"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/projects/{project_id}/environments": {
@@ -2471,6 +2524,20 @@ export interface components {
             /** Format: int64 */
             workload_identities: number | null;
         };
+        /** @description How the user signed in, for display. */
+        LoginMethod: {
+            /**
+             * @description `password` for the issuer's own email and password; `google`, `github`, `apple`,
+             *     `microsoft` or `facebook` for those providers; `sso` for any other provider the issuer
+             *     brokers (a company's SAML or OIDC provider).
+             */
+            kind: string;
+            /**
+             * @description The provider's name as people know it: "Email and password", "Google", or the name the
+             *     issuer gives a company's provider.
+             */
+            name: string;
+        };
         /**
          * @description The outcome of an agent MCP call.
          * @enum {string}
@@ -2550,6 +2617,27 @@ export interface components {
          * @enum {string}
          */
         McpUpstreamReason: "hide" | "deny" | "hold" | "unknown_tool" | "policy_unavailable" | "catalogue_unavailable" | "denied" | "denied_address" | "upstream_unreachable" | "secret_unavailable" | "secret_unusable" | "upstream_error" | "upstream_unsupported" | "upstream_timeout" | "redaction_failed" | "internal";
+        /** @description The signed-in user's profile. */
+        Me: {
+            /** @description The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none. */
+            avatar: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description The name the user chose; null until they set one (a console then shows the name in their
+             *     token, else the email).
+             */
+            display_name: string | null;
+            /** @description From the sign-in provider; read-only. Null when the issuer gave none. */
+            email: string | null;
+            email_verified: boolean;
+            /** @description The issuer that vouched for the user (its URL). */
+            issuer: string;
+            /** @description How the user signed in for this request's token. */
+            login: components["schemas"]["LoginMethod"];
+            /** Format: uuid */
+            user_id: string;
+        };
         /** @description One member of the bound org. `email` is null for an identity whose issuer gave none. */
         Member: {
             /**
@@ -2563,8 +2651,12 @@ export interface components {
              *     when they are not blocked.
              */
             agents_blocked_until: string | null;
+            /** @description The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none. */
+            avatar: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description The name the user chose on their settings page; null until they set one. */
+            display_name: string | null;
             email: string | null;
             role: components["schemas"]["OrgRole"];
             /** Format: uuid */
@@ -2672,6 +2764,14 @@ export interface components {
              *     (`session_id`). Never stored: the ledger gets the session's id only.
              */
             token_jti?: string | null;
+        };
+        /** @description Body of `PUT /v1/me/avatar`. */
+        NewAvatar: {
+            /**
+             * @description A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image. A console crops
+             *     and scales the chosen file to a small square before it sends it.
+             */
+            avatar: string;
         };
         NewDefaultEnvironment: {
             name: string;
@@ -2807,6 +2907,14 @@ export interface components {
         NewProject: {
             description?: string;
             name: string;
+        };
+        /**
+         * @description Body of `PUT /v1/projects/{project_id}/avatar`: an image data URL, or null to remove the
+         *     picture. The field must be present.
+         */
+        NewProjectAvatar: {
+            /** @description A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image; null removes it. */
+            avatar: string | null;
         };
         /**
          * @description One relay event from the gateway. Ids, codes, a host and numbers only: there is no field
@@ -3252,8 +3360,12 @@ export interface components {
                  *     when they are not blocked.
                  */
                 agents_blocked_until: string | null;
+                /** @description The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none. */
+                avatar: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /** @description The name the user chose on their settings page; null until they set one. */
+                display_name: string | null;
                 email: string | null;
                 role: components["schemas"]["OrgRole"];
                 /** Format: uuid */
@@ -3277,6 +3389,11 @@ export interface components {
         /** @description One page of a list. `next` is absent on the last page. */
         Paged_Project: {
             items: {
+                /**
+                 * @description The project's picture as an image data URL (PNG, JPEG or WebP); null when it has none
+                 *     (a console shows its initials).
+                 */
+                avatar: string | null;
                 /** Format: date-time */
                 created_at: string;
                 description: string;
@@ -3354,6 +3471,16 @@ export interface components {
         Patch: {
             description?: string | null;
             name?: string | null;
+        };
+        /** @description Body of `PATCH /v1/me`. Only the display name can change. */
+        PatchMe: {
+            /**
+             * @description The new display name (trimmed, 1 to 100 characters), or null to go back to the name the
+             *     sign-in provider gives. Left out, it stays.
+             */
+            display_name?: string | null;
+            /** @description Refused with `403`: the email comes from the sign-in provider and cannot be changed here. */
+            email?: string | null;
         };
         PatchMember: {
             role: components["schemas"]["OrgRole"];
@@ -3534,6 +3661,11 @@ export interface components {
             last_user_agent: string | null;
         };
         Project: {
+            /**
+             * @description The project's picture as an image data URL (PNG, JPEG or WebP); null when it has none
+             *     (a console shows its initials).
+             */
+            avatar: string | null;
             /** Format: date-time */
             created_at: string;
             description: string;
@@ -7833,6 +7965,292 @@ export interface operations {
             };
         };
     };
+    get_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patch_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchMe"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_my_avatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAvatar"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_my_avatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_notification_channels: {
         parameters: {
             query?: never;
@@ -10416,6 +10834,87 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Patch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_project_avatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project id */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProjectAvatar"];
             };
         };
         responses: {

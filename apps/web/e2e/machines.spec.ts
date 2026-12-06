@@ -10,9 +10,11 @@ test("a machine signs in as an agent: add a GitHub Actions workload identity, se
 
   await open(page, "#/projects");
   await page.getByRole("button", { name: "New project" }).first().click();
-  await page.getByLabel("Project name").fill(project);
-  await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page.getByText(project)).toBeVisible();
+  const newProject = page.getByRole("dialog", { name: "New project" });
+  await newProject.getByLabel("Name", { exact: true }).fill(project);
+  await newProject.getByRole("button", { name: "Create project" }).click();
+  // The dialog closes and opens the new project.
+  await expect(page.getByText(`Created ${project}`, { exact: true })).toBeVisible();
   await open(page, "#/access/agents");
   await page.getByRole("button", { name: "New agent" }).click();
   await page.getByPlaceholder("claude-laptop").fill(agent);
