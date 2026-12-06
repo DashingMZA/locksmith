@@ -221,7 +221,7 @@ export function ShareSheet({
                       </Option>
                     ))}
                   </Dropdown>
-                  <FieldDescription>The link opens the version that is current now.</FieldDescription>
+                  <FieldDescription>Shares the current version.</FieldDescription>
                 </Field>
               ) : (
                 <PasswordField
