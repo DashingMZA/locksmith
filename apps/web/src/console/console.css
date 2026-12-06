@@ -321,8 +321,38 @@ main select[aria-hidden="true"] { min-width: 0; }
 
 /* Home's dashboard: banners, eight counts four by two, then the charts two by two (one column on a phone). */
 .dash { display: grid; gap: 16px; }
-.dash-banners { display: grid; gap: 8px; }
-.dash-banners [data-slot="alert"] { align-items: center; padding: 10px 12px; }
+/* The banners stack: one in front, up to two edges peeking out under it (the same tone, fainter). */
+.dash-banners { position: relative; }
+.dash-banners [data-slot="alert"] { position: relative; z-index: 2; align-items: center; padding: 10px 12px; }
+.dash-banners[data-behind]::before, .dash-banners[data-behind="2"]::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: -14px; height: 24px; z-index: 1;
+  border: 1px solid var(--border); border-radius: 0 0 var(--radius-xl) var(--radius-xl); background: var(--card);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.04); transition: transform 0.18s ease-out;
+}
+.dash-banners[data-next="warning"]::before, .dash-banners[data-next="warning"]::after {
+  border-color: var(--warning-border); background: var(--warning-weak);
+}
+.dash-banners[data-next="danger"]::before, .dash-banners[data-next="danger"]::after {
+  border-color: color-mix(in oklab, var(--destructive) 35%, transparent); background: color-mix(in oklab, var(--destructive) 8%, var(--card));
+}
+.dash-banners[data-behind="2"]::after { left: 22px; right: 22px; bottom: -28px; z-index: 0; opacity: 0.75; }
+.dash-banners [data-slot="alert"] { transition: transform 0.18s ease-out, box-shadow 0.18s ease-out; }
+.dash-banners[data-behind] { margin-bottom: 14px; }
+.dash-banners[data-behind="2"] { margin-bottom: 28px; }
+/* A tiny spread on hover: the front lifts, the edges behind it drop. */
+.dash-banners[data-behind]:hover [data-slot="alert"] { transform: translateY(-1px); box-shadow: 0 4px 10px rgb(0 0 0 / 0.06); }
+.dash-banners[data-behind]:hover::before { transform: translateY(3px); }
+.dash-banners[data-behind="2"]:hover::after { transform: translateY(6px); }
+@media (prefers-reduced-motion: reduce) {
+  .dash-banners [data-slot="alert"], .dash-banners::before, .dash-banners::after { transition: none; }
+}
+.dash-banner-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.dash-banner-nav { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
+.dash-banner-count { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 860px) {
+  .dash-banners [data-slot="alert"] { grid-template-columns: auto 1fr; }
+  .dash-banner-actions { grid-column: 1 / -1; justify-content: flex-start; margin-top: 6px; }
+}
 .dash-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 1100px) { .dash-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .dash-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

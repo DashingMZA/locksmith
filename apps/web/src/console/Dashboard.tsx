@@ -1,7 +1,7 @@
 // Home as a dashboard: banners for what needs someone, counts, and charts of what the console already holds
 // (sessions, secrets, grants, agents, users), so it reads the same on sample data and connected.
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
-import { OctagonAlert, TriangleAlert } from "lucide-react";
+import { ChevronLeft, ChevronRight, OctagonAlert, TriangleAlert } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@locksmith-hq/ui/alert";
 import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
@@ -32,7 +32,7 @@ export interface DashboardInput {
   now: number;
 }
 
-export interface Banner {
+interface Banner {
   tone: "danger" | "warning";
   title: string;
   text: string;
@@ -222,7 +222,85 @@ function Heat({ rows }: { rows: { day: string; hours: number[] }[] }) {
  * The last week's refused and withheld calls. Sample data reads the sample ledger; connected, one page of the
  * gateway's failed events of the week (the API has no count), so more than a page shows as "100+".
  */
-export function useRecentRefusals(now: number) {
+const ACKED = "locksmith.console.acked";
+const readAcked = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(ACKED) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * The banners as a stack: the first one in front, the others peeking out under it. The arrows move through them;
+ * Acknowledge hides one in this browser until its title changes (a new count is news again).
+ */
+function BannerStack({ banners }: { banners: Banner[] }) {
+  const [acked, setAcked] = useState(readAcked);
+  const [at, setAt] = useState(0);
+  const open = banners.filter((b) => !acked.includes(b.title));
+  if (open.length === 0) return null;
+  const i = Math.min(at, open.length - 1);
+  const b = open[i]!;
+  const acknowledge = () => {
+    // Keep only titles still raised, so the list does not grow forever.
+    const next = [...acked.filter((t) => banners.some((x) => x.title === t)), b.title];
+    try {
+      localStorage.setItem(ACKED, JSON.stringify(next));
+    } catch {
+      // private window: acknowledged for this page only
+    }
+    setAcked(next);
+  };
+  return (
+    <div
+      className="dash-banners"
+      data-behind={Math.min(open.length - 1, 2) || undefined}
+      data-next={open[(i + 1) % open.length]!.tone}
+    >
+      <Alert key={b.title} variant={b.tone === "danger" ? "destructive" : "warning"} aria-live="polite">
+        {b.tone === "danger" ? <OctagonAlert /> : <TriangleAlert />}
+        <AlertTitle>{b.title}</AlertTitle>
+        <AlertDescription>{b.text}</AlertDescription>
+        <AlertAction className="dash-banner-actions">
+          {open.length > 1 && (
+            <span className="dash-banner-nav">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Previous alert"
+                disabled={i === 0}
+                onClick={() => setAt(i - 1)}
+              >
+                <ChevronLeft />
+              </Button>
+              <span className="dash-banner-count">
+                {i + 1} of {open.length}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Next alert"
+                disabled={i === open.length - 1}
+                onClick={() => setAt(i + 1)}
+              >
+                <ChevronRight />
+              </Button>
+            </span>
+          )}
+          <Button asChild variant="outline" size="sm">
+            <a href={b.href}>{b.action}</a>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={acknowledge}>
+            Acknowledge
+          </Button>
+        </AlertAction>
+      </Alert>
+    </div>
+  );
+}
+
+function useRecentRefusals(now: number) {
   const [got, setGot] = useState<{ events: Pick<Event, "at" | "outcome">[]; capped: boolean }>({
     events: isLive() ? [] : seed.events,
     capped: false,
@@ -243,22 +321,7 @@ export function Dashboard(props: Omit<DashboardInput, "events" | "capped">) {
   const d = dashboardOf({ ...props, ...recent });
   return (
     <div className="dash">
-      {d.banners.length > 0 && (
-        <div className="dash-banners">
-          {d.banners.map((b) => (
-            <Alert key={b.title} variant={b.tone === "danger" ? "destructive" : "warning"}>
-              {b.tone === "danger" ? <OctagonAlert /> : <TriangleAlert />}
-              <AlertTitle>{b.title}</AlertTitle>
-              <AlertDescription>{b.text}</AlertDescription>
-              <AlertAction>
-                <Button asChild variant="outline" size="sm">
-                  <a href={b.href}>{b.action}</a>
-                </Button>
-              </AlertAction>
-            </Alert>
-          ))}
-        </div>
-      )}
+      <BannerStack banners={d.banners} />
       <div className="dash-stats">
         <Stat
           label="Live sessions"
