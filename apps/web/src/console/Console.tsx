@@ -896,7 +896,7 @@ export function Console() {
                     {list.map((p) => (
                       <SidebarMenuItem key={p.id} data-open={here?.product === p || undefined}>
                         <SidebarMenuButton asChild>
-                          <a href={p.href} title={p.name} aria-expanded={here?.product === p}>
+                          <a href={p.href} title={p.name}>
                             <Icon name={p.icon} />
                             {p.name}
                             <ChevronRight className="chev ml-auto" aria-hidden="true" />
