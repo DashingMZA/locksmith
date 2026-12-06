@@ -33,7 +33,7 @@ import { PasswordField } from "@locksmith-hq/ui/password-field";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
-import { ArrowRight, Bell, ChevronRight, KeyRound, Search, Trash2 } from "lucide-react";
+import { ArrowRight, Bell, ChevronRight, KeyRound, Menu as MenuIcon, Search, Trash2 } from "lucide-react";
 import { KindIcon } from "@locksmith-hq/ui/kind-icon";
 import { cn } from "cn";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
@@ -594,6 +594,8 @@ export function Console() {
   const page = route[0] ?? "home";
   // Folded sidebar: an icon-only rail. Remembered per browser; the page works the same if storage is blocked.
   const [brandHover, setBrandHover] = useState(false);
+  // Phone: the sidebar is a sheet behind the menu button; opening a page closes it.
+  const [menu, setMenu] = useState(false);
   const [folded, setFolded] = useState(() => {
     try {
       return localStorage.getItem("locksmith.console.folded") === "1";
@@ -612,6 +614,7 @@ export function Console() {
     });
   // shortcut: the console has no data to wait for, so every page change waits a fixed second to show the loading state (?load=5000 tries a slow one).
   const where = route.join("/");
+  useEffect(() => setMenu(false), [where]);
   // On a page with tabs of its own, a change of tab reloads only what is under the tabs (TabLoader), not the page;
   // the toggle of environments or a filter is not a new page either (pageKey).
   const whole = pageKey(route);
@@ -740,7 +743,8 @@ export function Console() {
   const nav = navModel({
     spaces: seed.spaces,
     products: seed.products.map((p) => ({ ...p, planned: !built(p) })),
-    project: scope === "all" ? undefined : scope,
+    // The all-projects pages (Secrets, Overview, Activity, Secret sharing) show their own menu whatever the scope.
+    project: scope === "all" || lobby ? undefined : scope,
     projectAdmin: scope !== "all" && acl.roleIn(scope) === "Admin",
     isAdmin,
   });
@@ -863,119 +867,124 @@ export function Console() {
     say,
   };
 
+  // The sidebar's content: drawn in the sidebar, and on a phone in the menu sheet the top bar's menu button opens.
+  const sideInner = (
+    <>
+      <a
+        className="brand flex h-7 items-center gap-2.5 px-1.5 text-[15px] font-bold tracking-[-0.01em]"
+        href="#/home"
+        aria-label="Locksmith home"
+        onMouseEnter={() => setBrandHover(true)}
+        onMouseLeave={() => setBrandHover(false)}
+      >
+        <Logo size={36} open={brandHover} />
+        <Word />
+      </a>
+      <nav className="nav flex flex-col gap-0.5" aria-label="Console">
+        <SidebarMenu>
+          {nav.top.map((t) => (
+            <SidebarMenuItem key={t.id}>
+              <SidebarMenuButton asChild>
+                <a href={t.href} title={t.label} aria-current={here?.section === t ? "page" : undefined}>
+                  <Icon name={t.icon} />
+                  {t.label}
+                  {count(t.id === "notifications" ? unread || undefined : undefined)}
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ))}
+          {(
+            [
+              ["Products", nav.products],
+              ["Coming", nav.planned],
+              ["", [nav.workspace]],
+            ] as const
+          ).map(([group, list]) => (
+            <Fragment key={group || "workspace"}>
+              {group && list.length > 0 && (
+                <SidebarGroupLabel asChild>
+                  <li className="nav-h">{group}</li>
+                </SidebarGroupLabel>
+              )}
+              {list.map((p) => (
+                <SidebarMenuItem key={p.id} data-open={here?.product === p || undefined}>
+                  <SidebarMenuButton asChild>
+                    <a href={p.href} title={p.name}>
+                      <Icon name={p.icon} />
+                      {p.name}
+                      <ChevronRight className="chev ml-auto" aria-hidden="true" />
+                    </a>
+                  </SidebarMenuButton>
+                  {here?.product === p && (
+                    <SidebarMenuSub>
+                      {p.pages.map((pg) => (
+                        <SidebarMenuSubItem key={pg.id}>
+                          <SidebarMenuSubButton asChild>
+                            <a
+                              href={pg.sections[0]!.href}
+                              title={pg.label}
+                              aria-current={
+                                here.page === pg || (pg.id === "projects" && here.page === nav.projectSettings)
+                                  ? "page"
+                                  : undefined
+                              }
+                            >
+                              {pg.label}
+                              {count(countOf(p.id, pg.id))}
+                            </a>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      ))}
+                    </SidebarMenuSub>
+                  )}
+                </SidebarMenuItem>
+              ))}
+            </Fragment>
+          ))}
+        </SidebarMenu>
+      </nav>
+      <div className="side-foot mt-auto flex flex-col gap-3">
+        <Selector
+          className="user"
+          title={`${viewerRow().name}, your account`}
+          summary={
+            <>
+              <PictureTile name={viewerRow().name} src={viewerRow().avatar} />
+              <span>
+                {viewerRow().name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
+                <small>{viewerRow().email}</small>
+              </span>
+              <Chevrons />
+            </>
+          }
+        >
+          {(shut) => (
+            <>
+              <a href="#/account" onClick={shut}>
+                <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                  <Icon name="sessions" />
+                </span>
+                User settings
+              </a>
+              <AppearanceToggle labels value={appearance} onValueChange={setAppearance} />
+              <Button variant="ghost" type="button" onClick={signOut}>
+                <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                  <Icon name="power" />
+                </span>
+                Sign out
+              </Button>
+            </>
+          )}
+        </Selector>
+      </div>
+    </>
+  );
+
   return (
     <PlanContext value={planOf[at]!}>
       <div className="app grid h-screen grid-cols-[220px_minmax(0,1fr)]" data-folded={folded || undefined}>
         <aside className="side flex flex-col gap-5 overflow-auto border-r border-border bg-sidebar px-3 py-3.5">
-          <SidebarProvider className="contents">
-            <a
-              className="brand flex h-7 items-center gap-2.5 px-1.5 text-[15px] font-bold tracking-[-0.01em]"
-              href="#/home"
-              aria-label="Locksmith home"
-              onMouseEnter={() => setBrandHover(true)}
-              onMouseLeave={() => setBrandHover(false)}
-            >
-              <Logo size={36} open={brandHover} />
-              <Word />
-            </a>
-            <nav className="nav flex flex-col gap-0.5" aria-label="Console">
-              <SidebarMenu>
-                {nav.top.map((t) => (
-                  <SidebarMenuItem key={t.id}>
-                    <SidebarMenuButton asChild>
-                      <a href={t.href} title={t.label} aria-current={here?.section === t ? "page" : undefined}>
-                        <Icon name={t.icon} />
-                        {t.label}
-                        {count(t.id === "notifications" ? unread || undefined : undefined)}
-                      </a>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-                {(
-                  [
-                    ["Products", nav.products],
-                    ["Coming", nav.planned],
-                    ["", [nav.workspace]],
-                  ] as const
-                ).map(([group, list]) => (
-                  <Fragment key={group || "workspace"}>
-                    {group && list.length > 0 && (
-                      <SidebarGroupLabel asChild>
-                        <li className="nav-h">{group}</li>
-                      </SidebarGroupLabel>
-                    )}
-                    {list.map((p) => (
-                      <SidebarMenuItem key={p.id} data-open={here?.product === p || undefined}>
-                        <SidebarMenuButton asChild>
-                          <a href={p.href} title={p.name}>
-                            <Icon name={p.icon} />
-                            {p.name}
-                            <ChevronRight className="chev ml-auto" aria-hidden="true" />
-                          </a>
-                        </SidebarMenuButton>
-                        {here?.product === p && (
-                          <SidebarMenuSub>
-                            {p.pages.map((pg) => (
-                              <SidebarMenuSubItem key={pg.id}>
-                                <SidebarMenuSubButton asChild>
-                                  <a
-                                    href={pg.sections[0]!.href}
-                                    title={pg.label}
-                                    aria-current={
-                                      here.page === pg || (pg.id === "projects" && here.page === nav.projectSettings)
-                                        ? "page"
-                                        : undefined
-                                    }
-                                  >
-                                    {pg.label}
-                                    {count(countOf(p.id, pg.id))}
-                                  </a>
-                                </SidebarMenuSubButton>
-                              </SidebarMenuSubItem>
-                            ))}
-                          </SidebarMenuSub>
-                        )}
-                      </SidebarMenuItem>
-                    ))}
-                  </Fragment>
-                ))}
-              </SidebarMenu>
-            </nav>
-            <div className="side-foot mt-auto flex flex-col gap-3">
-              <Selector
-                className="user"
-                title={`${viewerRow().name}, your account`}
-                summary={
-                  <>
-                    <PictureTile name={viewerRow().name} src={viewerRow().avatar} />
-                    <span>
-                      {viewerRow().name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
-                      <small>{viewerRow().email}</small>
-                    </span>
-                    <Chevrons />
-                  </>
-                }
-              >
-                {(shut) => (
-                  <>
-                    <a href="#/account" onClick={shut}>
-                      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                        <Icon name="sessions" />
-                      </span>
-                      User settings
-                    </a>
-                    <AppearanceToggle labels value={appearance} onValueChange={setAppearance} />
-                    <Button variant="ghost" type="button" onClick={signOut}>
-                      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                        <Icon name="power" />
-                      </span>
-                      Sign out
-                    </Button>
-                  </>
-                )}
-              </Selector>
-            </div>
-          </SidebarProvider>
+          <SidebarProvider className="contents">{sideInner}</SidebarProvider>
         </aside>
 
         <div className="work min-w-0 overflow-auto">
@@ -984,6 +993,16 @@ export function Console() {
             aria-label={proj ? "Project" : "Workspace"}
             data-paused={paused}
           >
+            <Button
+              variant="ghost"
+              type="button"
+              className="fold menu-btn"
+              aria-label="Menu"
+              title="Menu"
+              onClick={() => setMenu(true)}
+            >
+              <MenuIcon className="size-[18px]" aria-hidden="true" />
+            </Button>
             <Button
               variant="ghost"
               type="button"
@@ -1028,7 +1047,7 @@ export function Console() {
               )}
             </nav>
             <div
-              className="m-0 flex min-w-0 flex-1 flex-wrap items-baseline justify-start gap-x-3 gap-y-1 max-[860px]:basis-full min-[861px]:justify-end"
+              className="top-notes m-0 flex min-w-0 flex-1 flex-wrap items-baseline justify-start gap-x-3 gap-y-1 max-[860px]:basis-full min-[861px]:justify-end"
               aria-live="polite"
               aria-atomic="true"
             >
@@ -1052,7 +1071,7 @@ export function Console() {
                 </span>
               )}
             </div>
-            <div className="flex flex-none items-center gap-1.5">
+            <div className="top-tools flex flex-none items-center gap-1.5">
               {viewerAt !== 0 && (
                 <Button variant="outline" size="sm" type="button" onClick={() => preview(0)}>
                   Stop preview
@@ -1226,6 +1245,12 @@ export function Console() {
           </TabBusy>
         </div>
       </div>
+      <Sheet open={menu} onOpenChange={setMenu}>
+        <SheetContent side="left" className="side-sheet gap-5 overflow-auto bg-sidebar px-3 py-3.5">
+          <SheetTitle className="sr-only">Menu</SheetTitle>
+          <SidebarProvider className="contents">{sideInner}</SidebarProvider>
+        </SheetContent>
+      </Sheet>
       <Toaster theme={appearance} position="bottom-right" />
     </PlanContext>
   );

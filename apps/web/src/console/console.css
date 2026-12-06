@@ -59,11 +59,9 @@ select {
 .outcome[data-o="redaction_failed"] { color: var(--destructive-text); }
 
 @media (max-width: 860px) {
-  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .side { flex-direction: row; align-items: center; gap: 12px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
-  .side .org, .side-foot, .app .ls-wordmark { display: none; }
-  .nav { flex-direction: row; }
-  .nav a { white-space: nowrap; }
+  /* Phone: no sidebar; the menu button in the top bar opens it as a sheet (Console's phone menu). */
+  .app, .app[data-folded] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  aside.side { display: none; }
   main { padding: 20px 16px 32px; }
   .table-wrap { overflow-x: auto; }
   .detail-cols { grid-template-columns: minmax(0, 1fr); gap: 20px; }
@@ -113,7 +111,6 @@ select {
 
 @media (max-width: 1100px) { .hub-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 860px) {
-  .side .ws, .nav-h { display: none; }
   .hub-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -150,7 +147,7 @@ a.brand { text-decoration: none; border-radius: 8px; }
 .crumbbar .org .av.scope svg { width: 13px; height: 13px; }
 .crumbbar .ws-menu { right: auto; min-width: 250px; }
 .crumbbar .ws + .ws { margin-top: 0; }
-@media (max-width: 860px) { .crumbbar { flex-basis: 100%; } }
+
 
 /* Signed-in user at the foot of the sidebar; its menu opens upward. */
 .user .ws-menu { top: auto; bottom: calc(100% + 6px); }
@@ -227,10 +224,7 @@ a.brand .ls-wordmark { font-size: 1em; }
   .req .row { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Phone with the sidebar folded: the menu strip must scroll inside itself, not widen the page. */
-@media (max-width: 860px) {
-  .side, .app[data-folded] .side { min-width: 0; overflow: auto hidden; padding-inline: 12px; }
-}
+
 
 /* Phone: nothing inside a page may be wider than the screen. Long addresses wrap, fixed-width inputs shrink,
    and stacked detail layouts fall to one column that is allowed to shrink. */
@@ -325,11 +319,17 @@ main select[aria-hidden="true"] { min-width: 0; }
 .page-tabs { display: flex; justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
 .page-tabs [data-slot="tabs-trigger"] { flex: none; white-space: nowrap; }
 .app[data-folded] :is([data-slot="sidebar-menu-sub"], .nav .chev) { display: none; }
+
+/* Phone top bar: one row of menu, project, and the megaphone, bell and workspace as icons. No breadcrumbs: the
+   tab row and the page heading say where you are. */
+.menu-btn { display: none; }
+.side-sheet .side-foot { position: static; padding-bottom: 0; }
 @media (max-width: 860px) {
-  .nav .chev { display: none; }
-  .nav [data-slot="sidebar-menu"], .nav li[data-open], .nav [data-slot="sidebar-menu-sub"] { display: flex; flex-direction: row; align-items: center; }
-  .nav [data-slot="sidebar-menu-sub"] { margin: 0; padding: 0 0 0 4px; border-left: 0; }
-  .nav [data-slot="sidebar-menu"] { width: auto; }
-  .nav [data-slot="sidebar-menu-item"] { flex: none; }
-  .nav li[data-open] > a { width: auto; }
+  .menu-btn { display: grid; }
+  .crumbbar { flex: 1 1 auto; flex-wrap: nowrap; }
+  .crumbbar > :is(i, span) { display: none; }
+  .crumbbar .org > span:not(.av) { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; }
+  .top-notes:empty { display: none; }
+  .top-tools .ws .org > span:not(.av) { display: none; }
+  .top-tools .ws .org { width: auto; padding: 0 4px; border-color: transparent; background: none; box-shadow: none; }
 }
