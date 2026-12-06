@@ -489,9 +489,10 @@ export function Console() {
   const [planOf, setPlanOf] = useState<PlanId[]>(() =>
     seed.live.on ? seed.workspaces.map((_, i) => (i === at ? (livePlan.id ?? "Free") : "Free")) : ["Free", "Team"],
   );
-  // The account's best plan sets how many workspaces it may have (Free 1, Team 3, Enterprise by arrangement).
+  // The account's best plan sets how many workspaces it may have (Free 1, Team 3, Enterprise by arrangement). The API
+  // does not count workspaces, so on a real workspace with no plan catalog (self-hosted) nothing limits them.
   const best = bestPlan(planOf);
-  const wsCap = workspaceCap(best);
+  const wsCap = seed.live.on && !paid.plans ? null : workspaceCap(best);
   const wsLimit = wsCap !== null && seed.workspaces.length >= wsCap ? { best, cap: wsCap } : null;
   const gate = gateOf(route); // the feature this address needs, when it is not in every plan
   const Billing = paid.billing ?? PlanAndBilling; // the billing module replaces the open page when a build has it
