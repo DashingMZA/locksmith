@@ -426,11 +426,11 @@ function Account({
                   <span className="text-muted-foreground">Not reported by this server</span>
                 )}
               </span>
-              <span className="text-[13px] font-normal text-muted-foreground">
-                {seed.account.issuer
-                  ? `Through ${hostOf(seed.account.issuer)}.`
-                  : "Sign out and pick another way on the sign-in page to switch."}
-              </span>
+              {seed.account.issuer && (
+                <span className="text-[13px] font-normal text-muted-foreground">
+                  Through {hostOf(seed.account.issuer)}.
+                </span>
+              )}
             </div>
           </div>
         </form>
