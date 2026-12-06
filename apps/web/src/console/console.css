@@ -312,3 +312,24 @@ main select[aria-hidden="true"] { min-width: 0; }
 .icon-problem { flex-basis: 100%; text-align: right; color: var(--destructive-text); font-size: 13px; }
 
 @keyframes strike { to { background-size: 100% 1.5px; } }
+
+/* One sidebar (change u1-console-navigation): products with their pages as sub-items, a page's sections as
+   centered tabs under the header. */
+.nav .chev { width: 14px; height: 14px; color: var(--muted-foreground); }
+.nav li[data-open] > a { color: var(--foreground); font-weight: 600; }
+/* Only collapsed products carry a chevron; the open one shows its pages instead. */
+.nav li[data-open] > a .chev { display: none; }
+.nav [data-slot="sidebar-menu-item"] > a { white-space: nowrap; }
+.nav [data-slot="sidebar-menu-sub"] { gap: 2px; margin: 2px 0 4px 17px; padding: 0 0 0 8px; }
+.nav [data-slot="sidebar-menu-sub"] a { height: 30px; font-size: 13.5px; }
+.page-tabs { display: flex; justify-content: safe center; overflow-x: auto; scrollbar-width: none; }
+.page-tabs [data-slot="tabs-trigger"] { flex: none; white-space: nowrap; }
+.app[data-folded] :is([data-slot="sidebar-menu-sub"], .nav .chev) { display: none; }
+@media (max-width: 860px) {
+  .nav .chev { display: none; }
+  .nav [data-slot="sidebar-menu"], .nav li[data-open], .nav [data-slot="sidebar-menu-sub"] { display: flex; flex-direction: row; align-items: center; }
+  .nav [data-slot="sidebar-menu-sub"] { margin: 0; padding: 0 0 0 4px; border-left: 0; }
+  .nav [data-slot="sidebar-menu"] { width: auto; }
+  .nav [data-slot="sidebar-menu-item"] { flex: none; }
+  .nav li[data-open] > a { width: auto; }
+}

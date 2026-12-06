@@ -1,0 +1,174 @@
+// The console's navigation (change u1-console-navigation): products and their pages in one sidebar, a page's
+// sections as tabs. Pure, so nav.test.ts checks the mapping; the shell in Console.tsx only draws it.
+import type { IconName } from "./kit";
+
+type Spaces = Record<string, [tab: string, label: string, icon: IconName, group?: string][]>;
+
+export interface Section {
+  id: string;
+  label: string;
+  href: string;
+}
+export interface Page {
+  id: string;
+  label: string;
+  icon: IconName;
+  sections: Section[];
+}
+export interface NavProduct {
+  id: string;
+  name: string;
+  icon: IconName;
+  href: string;
+  pages: Page[];
+}
+export interface Nav {
+  top: (Section & { icon: IconName })[];
+  products: NavProduct[];
+  planned: NavProduct[];
+  workspace: NavProduct;
+}
+export interface Here {
+  product?: NavProduct;
+  page: Page | (Section & { icon: IconName });
+  section: Section;
+}
+
+export interface NavInput {
+  spaces: Spaces;
+  products: { id: string; name: string; icon: IconName; planned: boolean }[];
+  /** The project in scope, or undefined for all projects. */
+  project?: string;
+  projectAdmin: boolean;
+  isAdmin: boolean;
+}
+
+/** How a product's sections group into pages: page id, label, and its section ids in tab order. */
+const groups: Record<string, [id: string, label: string, sections: string[]][]> = {
+  access: [
+    ["sessions", "Sessions", ["sessions", "activity"]],
+    ["agents", "Agents", ["agents"]],
+    ["grants", "Grants", ["grants"]],
+    ["bindings", "Bindings", ["bindings"]],
+    ["settings", "Settings", ["settings"]],
+  ],
+  secrets: [
+    ["secrets", "Secrets", ["secrets", "history", "activity"]],
+    ["lifecycle", "Lifecycle", ["rotation", "syncs", "dynamic"]],
+    ["sharing", "Secret sharing", ["sharing"]],
+    ["access", "Access", ["access", "members", "machines", "approvals"]],
+    ["project", "Project settings", ["environments", "settings"]],
+  ],
+  "secrets-lobby": [
+    ["secrets", "Secrets", ["secrets", "overview", "activity"]],
+    ["sharing", "Secret sharing", ["sharing"]],
+  ],
+};
+/** Sections of a project that only its admins open. */
+const adminOnly = ["members", "machines", "environments", "settings"];
+
+const pagesOf = (space: string, spaces: Spaces, href: (t: string) => string, keep: (t: string) => boolean): Page[] => {
+  const all = spaces[space] ?? [];
+  const section = (t: string): Section | undefined => {
+    const s = all.find(([id]) => id === t);
+    return s && keep(t) ? { id: t, label: s[1], href: href(t) } : undefined;
+  };
+  // A product without a grouping gets one page per section.
+  const grouping = groups[space] ?? all.map(([t, label]) => [t, label, [t]] as [string, string, string[]]);
+  return grouping
+    .map(([id, label, ids]) => ({
+      id,
+      label,
+      icon: all.find(([t]) => t === ids[0])?.[2] ?? "doc",
+      sections: ids.map(section).filter((s): s is Section => !!s),
+    }))
+    .filter((p) => p.sections.length > 0);
+};
+
+export function navModel({ spaces, products, project, projectAdmin, isAdmin }: NavInput): Nav {
+  const product = (p: NavInput["products"][number]): NavProduct => {
+    const pages =
+      p.id === "access"
+        ? pagesOf(
+            "access",
+            spaces,
+            (t) => `#/access/${t}`,
+            () => true,
+          )
+        : p.id === "secrets"
+          ? project
+            ? pagesOf(
+                "secrets",
+                spaces,
+                (t) => `#/secrets/${project}/${t}`,
+                (t) => projectAdmin || !adminOnly.includes(t),
+              )
+            : pagesOf(
+                "secrets-lobby",
+                spaces,
+                (t) => (t === "secrets" ? "#/secrets" : t === "sharing" ? "#/sharing" : `#/sm/${t}`),
+                () => true,
+              )
+          : pagesOf(
+              p.id,
+              spaces,
+              (t) => `#/app/${p.id}/${t}`,
+              () => true,
+            );
+    return { id: p.id, name: p.name, icon: p.icon, href: pages[0]?.sections[0]?.href ?? `#/app/${p.id}`, pages };
+  };
+  const ws = (id: string, label: string, icon: IconName): Page => ({
+    id,
+    label,
+    icon,
+    sections: [{ id, label, href: `#/${id}` }],
+  });
+  const wsPages = [
+    ws("integrations", "Integrations", "s_code"),
+    ws("mcp", "MCP", "s_terminal"),
+    ...(isAdmin
+      ? [
+          ws("members", "User Management", "sessions"),
+          ws("projects", "Projects", "s_folder"),
+          ws("environments", "Environments", "s_layers"),
+          ws("billing", "Plan and billing", "clock"),
+          ws("activity", "Activity", "doc"),
+          ws("settings", "Settings", "s_window"),
+        ]
+      : []),
+  ];
+  return {
+    top: [
+      { id: "home", label: "Home", href: "#/home", icon: "grid" },
+      { id: "notifications", label: "Notifications", href: "#/notifications", icon: "alert" },
+    ],
+    products: products.filter((p) => !p.planned).map(product),
+    planned: products.filter((p) => p.planned).map(product),
+    workspace: { id: "workspace", name: "Workspace", icon: "s_window", href: "#/integrations", pages: wsPages },
+  };
+}
+
+/** The open page: the section whose address leads the route, or a product's first section on its bare address. */
+export function current(nav: Nav, route: string[]): Here | undefined {
+  const path = route.length ? route : ["home"];
+  const parts = (href: string) => href.slice(2).split("/");
+  const leads = (href: string) => parts(href).every((x, i) => path[i] === x);
+  let best: (Here & { len: number }) | undefined;
+  for (const t of nav.top)
+    if (leads(t.href) && (!best || parts(t.href).length > best.len))
+      best = { page: t, section: t, len: parts(t.href).length };
+  for (const product of [...nav.products, ...nav.planned, nav.workspace])
+    for (const page of product.pages)
+      for (const section of page.sections) {
+        const len = parts(section.href).length;
+        if (leads(section.href) && (!best || len > best.len)) best = { product, page, section, len };
+      }
+  if (best) return { product: best.product, page: best.page, section: best.section };
+  // A product's bare address (#/access, #/secrets/<p>, #/app/<id>) is its first page.
+  for (const product of [...nav.products, ...nav.planned]) {
+    const page = product.pages[0];
+    const section = page?.sections[0];
+    if (section && parts(section.href).slice(0, -1).join("/") === path.join("/")) return { product, page, section };
+  }
+  return undefined;
+}

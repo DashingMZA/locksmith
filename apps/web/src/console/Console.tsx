@@ -4,6 +4,9 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarProvider,
 } from "@locksmith-hq/ui/sidebar";
 import { Popover, PopoverContent, PopoverTrigger } from "@locksmith-hq/ui/popover";
@@ -30,7 +33,7 @@ import { PasswordField } from "@locksmith-hq/ui/password-field";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
-import { ArrowRight, Bell, KeyRound, Search, Trash2 } from "lucide-react";
+import { ArrowRight, Bell, ChevronRight, KeyRound, Search, Trash2 } from "lucide-react";
 import { KindIcon } from "@locksmith-hq/ui/kind-icon";
 import { cn } from "cn";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
@@ -39,7 +42,8 @@ import { Toaster } from "@locksmith-hq/ui/sonner";
 import { Spinner } from "@locksmith-hq/ui/spinner";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { pageKey } from "./page-key";
-import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn, type IconName } from "./kit";
+import { current, navModel } from "./nav";
+import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
@@ -668,7 +672,6 @@ export function Console() {
   };
   // A project the viewer cannot open is treated exactly like one that does not exist.
   const proj = page === "secrets" ? seed.projects.find((p) => p.id === route[1] && acl.roleIn(p.id)) : undefined;
-  const own = proj ? secrets.filter((x) => x.project === proj.id) : secrets;
   // A product is its own space with its own sidebar. Secrets needs a project first; planned products only have placeholders.
   const product =
     page === "access"
@@ -681,7 +684,6 @@ export function Console() {
   // The product's own front door (no project open yet): Projects and Secret sharing.
   const lobby = !product && (page === "secrets" || page === "sharing" || page === "sm");
   const lobbyTab = page === "secrets" ? "secrets" : page === "sharing" ? "sharing" : (route[1] ?? "");
-  const crumbProduct = product ?? (lobby ? "secrets" : undefined);
   // The project scope (ScopeSwitch): one project the viewer can open, or "all". Projects belong to the workspace,
   // not to a product, so the scope sits in the header and every product reads it. Secret Management carries it in
   // the address; elsewhere it is remembered per workspace. Someone in exactly one project is simply in it.
@@ -722,25 +724,28 @@ export function Console() {
     ([t]) =>
       !proj || !["members", "machines", "environments", "settings"].includes(t) || acl.roleIn(proj.id) === "Admin",
   );
-  const base = product === "access" ? "#/access" : product === "secrets" ? `#/secrets/${route[1]}` : `#/app/${product}`;
   const tab = (product === "access" ? route[1] : route[2]) ?? items[0]?.[0] ?? "";
-  const link = (id: string, label: string, icon: IconName, count?: number) => (
-    <SidebarMenuItem key={id}>
-      <SidebarMenuButton asChild>
-        <a
-          href={`#/${id}`}
-          title={label}
-          aria-current={route.join("/").startsWith(id) || (id === "home" && !route.length) ? "page" : undefined}
-        >
-          <Icon name={icon} />
-          {label}
-          {count !== undefined && (
-            <span className="count ml-auto text-xs font-medium text-muted-foreground">{count}</span>
-          )}
-        </a>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
+  // One sidebar for the whole console (change u1-console-navigation): products with their pages, a page's sections as tabs.
+  const nav = navModel({
+    spaces: seed.spaces,
+    products: seed.products.map((p) => ({ ...p, planned: !built(p) })),
+    project: scope === "all" ? undefined : scope,
+    projectAdmin: scope !== "all" && acl.roleIn(scope) === "Admin",
+    isAdmin,
+  });
+  const here = current(nav, route);
+  const tabs = here && "sections" in here.page && here.page.sections.length > 1 ? here.page.sections : [];
+  const countOf = (product: string, pg: string) =>
+    product === "access" && pg === "sessions"
+      ? live.length
+      : product === "secrets" && pg === "secrets"
+        ? secrets.filter((x) => (scope === "all" ? visible.some((p) => p.id === x.project) : x.project === scope))
+            .length
+        : product === "workspace" && pg === "members"
+          ? seed.members.length
+          : undefined;
+  const count = (n?: number) =>
+    n !== undefined && <span className="count ml-auto text-xs font-medium text-muted-foreground">{n}</span>;
 
   // The page's copy marks the sessions ended; connected, the API revokes their tokens first and the rows still live
   // are read back (with "End all" it ends every live session, also ones reported since the page loaded).
@@ -862,92 +867,65 @@ export function Console() {
               <Logo size={36} open={brandHover} />
               <Word />
             </a>
-            {product ? (
-              <>
-                <nav
-                  className="nav flex flex-col gap-0.5"
-                  aria-label={seed.products.find((x) => x.id === product)!.name}
-                >
-                  <SidebarMenu>
-                    {items.map(([t, label, icon, group], i) => (
-                      <Fragment key={t}>
-                        {group && group !== items[i - 1]?.[3] && (
-                          <SidebarGroupLabel asChild>
-                            <li className="nav-h">{group}</li>
-                          </SidebarGroupLabel>
-                        )}
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild>
-                            <a href={`${base}/${t}`} title={label} aria-current={tab === t ? "page" : undefined}>
-                              <Icon name={icon} />
-                              {label}
-                              {t === "secrets" && (
-                                <span className="count ml-auto text-xs font-medium text-muted-foreground">
-                                  {own.length}
-                                </span>
-                              )}
-                              {product === "access" && t === "sessions" && (
-                                <span className="count ml-auto text-xs font-medium text-muted-foreground">
-                                  {live.length}
-                                </span>
-                              )}
-                            </a>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      </Fragment>
-                    ))}
-                  </SidebarMenu>
-                </nav>
-              </>
-            ) : lobby ? (
-              <nav className="nav flex flex-col gap-0.5" aria-label="Secret Management">
-                <SidebarMenu>
-                  {seed.spaces["secrets-lobby"]!.map(([t, label, icon]) => (
-                    <SidebarMenuItem key={t}>
-                      <SidebarMenuButton asChild>
-                        <a
-                          href={t === "secrets" ? "#/secrets" : t === "sharing" ? "#/sharing" : `#/sm/${t}`}
-                          title={label}
-                          aria-current={lobbyTab === t ? "page" : undefined}
-                        >
-                          <Icon name={icon} />
-                          {label}
-                          {t === "secrets" && (
-                            <span className="count ml-auto text-xs font-medium text-muted-foreground">
-                              {secrets.filter((x) => visible.some((p) => p.id === x.project)).length}
-                            </span>
-                          )}
-                        </a>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </nav>
-            ) : (
-              <>
-                <nav className="nav flex flex-col gap-0.5" aria-label="Main">
-                  <SidebarMenu>
-                    {link("home", "Home", "grid")}
-                    {link("notifications", "Notifications", "alert", unread || undefined)}
-                    {link("integrations", "Integrations", "s_code")}
-                    {link("mcp", "MCP", "s_terminal")}
-                    {isAdmin && (
-                      <>
-                        <SidebarGroupLabel asChild>
-                          <li className="nav-h">Administration</li>
-                        </SidebarGroupLabel>
-                        {link("members", "User Management", "sessions", seed.members.length)}
-                        {link("billing", "Plan and billing", "clock")}
-                        {link("projects", "Projects", "s_folder")}
-                        {link("environments", "Environments", "s_layers")}
-                        {link("activity", "Activity", "doc")}
-                        {link("settings", "Settings", "s_window")}
-                      </>
+            <nav className="nav flex flex-col gap-0.5" aria-label="Console">
+              <SidebarMenu>
+                {nav.top.map((t) => (
+                  <SidebarMenuItem key={t.id}>
+                    <SidebarMenuButton asChild>
+                      <a href={t.href} title={t.label} aria-current={here?.section === t ? "page" : undefined}>
+                        <Icon name={t.icon} />
+                        {t.label}
+                        {count(t.id === "notifications" ? unread || undefined : undefined)}
+                      </a>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+                {(
+                  [
+                    ["Products", nav.products],
+                    ["Coming", nav.planned],
+                    ["", [nav.workspace]],
+                  ] as const
+                ).map(([group, list]) => (
+                  <Fragment key={group || "workspace"}>
+                    {group && list.length > 0 && (
+                      <SidebarGroupLabel asChild>
+                        <li className="nav-h">{group}</li>
+                      </SidebarGroupLabel>
                     )}
-                  </SidebarMenu>
-                </nav>
-              </>
-            )}
+                    {list.map((p) => (
+                      <SidebarMenuItem key={p.id} data-open={here?.product === p || undefined}>
+                        <SidebarMenuButton asChild>
+                          <a href={p.href} title={p.name} aria-expanded={here?.product === p}>
+                            <Icon name={p.icon} />
+                            {p.name}
+                            <ChevronRight className="chev ml-auto" aria-hidden="true" />
+                          </a>
+                        </SidebarMenuButton>
+                        {here?.product === p && (
+                          <SidebarMenuSub>
+                            {p.pages.map((pg) => (
+                              <SidebarMenuSubItem key={pg.id}>
+                                <SidebarMenuSubButton asChild>
+                                  <a
+                                    href={pg.sections[0]!.href}
+                                    title={pg.label}
+                                    aria-current={here.page === pg ? "page" : undefined}
+                                  >
+                                    {pg.label}
+                                    {count(countOf(p.id, pg.id))}
+                                  </a>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            ))}
+                          </SidebarMenuSub>
+                        )}
+                      </SidebarMenuItem>
+                    ))}
+                  </Fragment>
+                ))}
+              </SidebarMenu>
+            </nav>
             <div className="side-foot mt-auto flex flex-col gap-3">
               <Selector
                 className="user"
@@ -1014,18 +992,12 @@ export function Console() {
               {(isAdmin || visible.length > 0) && (
                 <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} canCreate={isAdmin} />
               )}
-              {crumbProduct && (isAdmin || visible.length > 0) && <i aria-hidden="true">/</i>}
-              {crumbProduct && <ProductSwitch id={crumbProduct} />}
-              {!proj && lobby && (
+              {here?.product && (
                 <>
+                  {(isAdmin || visible.length > 0) && <i aria-hidden="true">/</i>}
+                  <span>{here.product.name}</span>
                   <i aria-hidden="true">/</i>
-                  <span>{seed.spaces["secrets-lobby"]!.find(([t]) => t === lobbyTab)?.[1]}</span>
-                </>
-              )}
-              {product && (
-                <>
-                  <i aria-hidden="true">/</i>
-                  <span>{items.find(([t]) => t === tab)?.[1]}</span>
+                  <span>{here.page.label}</span>
                 </>
               )}
             </nav>
@@ -1071,6 +1043,19 @@ export function Console() {
               <Workspace at={at} limit={wsLimit} />
             </div>
           </header>
+          {here && tabs.length > 0 && (
+            <div className="page-tabs border-b border-border px-7 max-[860px]:px-4">
+              <Tabs value={here.section.id}>
+                <TabsList variant="line" aria-label={here.page.label}>
+                  {tabs.map((t) => (
+                    <TabsTrigger key={t.id} value={t.id} asChild>
+                      <a href={t.href}>{t.label}</a>
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </div>
+          )}
           <TabBusy value={loaded.where !== where}>
             <main className="mx-auto w-full max-w-[1240px] px-7 pt-7 pb-10" aria-busy={loaded.where !== where}>
               {loaded.whole !== whole ? (
@@ -1962,43 +1947,6 @@ function Welcome({ create }: { create: (w: (typeof seed.workspaces)[number]) => 
       </div>
       <Button type="submit">Create workspace</Button>
     </form>
-  );
-}
-
-/** Inside a project the sidebar belongs to that project; this switches to a sibling or back to the list. */
-/** Inside a product space: jump to another product without going back to Home. */
-function ProductSwitch({ id }: { id: string }) {
-  const at = seed.products.find((x) => x.id === id)!;
-  return (
-    <Selector
-      title="Switch product"
-      summary={
-        <>
-          <span className="pic" data-tint={at.tint}>
-            <Icon name={at.icon} />
-          </span>
-          <span>
-            {at.name}
-            <small>Product</small>
-          </span>
-          <Chevrons />
-        </>
-      }
-    >
-      {(shut) => (
-        <>
-          {seed.products.map((x) => (
-            <a key={x.id} href={x.href ?? `#/app/${x.id}`} aria-current={x.id === id || undefined} onClick={shut}>
-              <span className="pic" data-tint={x.tint}>
-                <Icon name={x.icon} />
-              </span>
-              {x.name}
-              {x.id === id ? <Check /> : !built(x) && <Badge variant="secondary">Planned</Badge>}
-            </a>
-          ))}
-        </>
-      )}
-    </Selector>
   );
 }
 
