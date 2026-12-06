@@ -44,7 +44,7 @@ import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { pageKey } from "./page-key";
 import { Dashboard } from "./Dashboard";
 import { current, navModel } from "./nav";
-import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn } from "./kit";
+import { Icon, Logo, TabBusy, TabLoader, warn } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
@@ -1200,63 +1200,17 @@ const Head = ({ title, sub, children }: { title: string; sub?: React.ReactNode; 
   </div>
 );
 function Hub({ db, org, name }: { db: Db; org: boolean; name: string }) {
-  const live = db.sessions.filter((s) => s.state === "active").length;
-  const stats: Record<string, [number | string, string][]> = {
-    secrets: [
-      [db.secrets.length, "secrets"],
-      [new Set(db.secrets.map((s) => s.project + s.env)).size, "environments"],
-      [seed.projects.length, "projects"],
-    ],
-    access: [
-      [db.agents.length, "agents"],
-      [live, "live sessions"],
-      [db.secrets.reduce((n, s) => n + s.grants.length, 0), "grants"],
-    ],
-  };
-  const groups = [...new Set(seed.products.map((p) => p.group))];
   return (
     <section className="hub">
       <Head
         title={org ? `${name} home` : "Your home"}
         sub={
           org
-            ? "What your agents and secrets are doing across the organization, and every Locksmith product."
-            : "What your agents and secrets are doing, and every Locksmith product. Only you can see this workspace."
+            ? "What your agents and secrets are doing across the organization."
+            : "What your agents and secrets are doing. Only you can see this workspace."
         }
       />
       <Dashboard sessions={db.sessions} secrets={db.secrets} agents={db.agents} now={NOW} />
-      {groups.map((g) => (
-        <Fragment key={g}>
-          <SectionHead spaced>
-            <h2>{g}</h2>
-          </SectionHead>
-          <div className="hub-grid">
-            {seed.products
-              .filter((p) => p.group === g)
-              .map((p) => (
-                <a key={p.id} className="pcard" href={p.href ?? `#/app/${p.id}`} data-planned={!built(p) || undefined}>
-                  <span className="pic" data-tint={p.tint}>
-                    <Icon name={p.icon} />
-                  </span>
-                  <span className="pname">
-                    {p.name}
-                    {!built(p) && <Badge variant="secondary">Planned</Badge>}
-                  </span>
-                  <span className="pblurb">{p.blurb}</span>
-                  {stats[p.id] && (
-                    <span className="pstats">
-                      {stats[p.id]!.map(([n, l]) => (
-                        <span key={l}>
-                          <b>{n}</b> {l}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                </a>
-              ))}
-          </div>
-        </Fragment>
-      ))}
     </section>
   );
 }
