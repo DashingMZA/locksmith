@@ -691,6 +691,60 @@ pub fn restriction_changed(
     )
 }
 
+/// What a share event records: the share and, for a saved secret, where it lives and which version.
+#[derive(Debug, Clone, Copy)]
+pub struct ShareFacts {
+    pub org_id: Uuid,
+    pub share_id: Uuid,
+    /// `(project, environment, secret, version)` for a saved secret; `None` for a pasted value.
+    pub saved: Option<(Uuid, Uuid, Uuid, i32)>,
+    /// The project a pasted value was shared from, if any.
+    pub project: Option<Uuid>,
+}
+
+fn share(kind: Code, actor: Actor, f: &ShareFacts, attrs: Attrs) -> Event {
+    let mut attrs = attrs.id(attr::SHARE_ID, f.share_id);
+    let target = match f.saved {
+        Some((project, environment, secret, version)) => {
+            attrs = attrs
+                .id(attr::PROJECT_ID, project)
+                .id(attr::ENVIRONMENT_ID, environment)
+                .id(attr::SECRET_ID, secret)
+                .int(attr::VERSION, i64::from(version));
+            Target::Secret(secret)
+        }
+        None => {
+            if let Some(project) = f.project {
+                attrs = attrs.id(attr::PROJECT_ID, project);
+            }
+            Target::Org(f.org_id)
+        }
+    };
+    admin(kind, actor, target, attrs)
+}
+
+/// `share.created`: a share link was made. Never the label, the link or its key.
+pub fn share_created(actor: Actor, f: &ShareFacts, expires_at: OffsetDateTime) -> Event {
+    let attrs = Attrs::new().int(attr::EXPIRES_AT, expires_at.unix_timestamp());
+    share(kind::SHARE_CREATED, actor, f, attrs)
+}
+
+/// `share.opened`: whoever holds the link opened it (a view was counted). The actor is the API: the person who
+/// opened it is not known.
+pub fn share_opened(f: &ShareFacts) -> Event {
+    share(
+        kind::SHARE_OPENED,
+        Actor::Service(Code::new("control_plane")),
+        f,
+        Attrs::new(),
+    )
+}
+
+/// `share.revoked`.
+pub fn share_revoked(actor: Actor, f: &ShareFacts) -> Event {
+    share(kind::SHARE_REVOKED, actor, f, Attrs::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::issuer_host;

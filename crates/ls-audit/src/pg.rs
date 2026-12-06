@@ -364,8 +364,14 @@ pub async fn signed_checkpoints_between_in_tx(
                     at_micros,
                 },
                 key_id,
-                signature: <[u8; 64]>::try_from(signature.as_slice()).map_err(|_| {
-                    Error::Decode("audit checkpoint signature is not 64 bytes".into())
+                signature: [
+                    crate::hybrid::ED25519_SIGNATURE_LEN,
+                    crate::hybrid::HYBRID_SIGNATURE_LEN,
+                ]
+                .contains(&signature.len())
+                .then_some(signature)
+                .ok_or_else(|| {
+                    Error::Decode("audit checkpoint signature is not 64 or 3373 bytes".into())
                 })?,
             })
         })

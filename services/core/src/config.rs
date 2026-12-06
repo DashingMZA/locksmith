@@ -29,6 +29,9 @@ pub const ENV_AWS_KMS_KEY_VERSION: &str = "LOCKSMITH_CORE_AWS_KMS_KEY_VERSION";
 pub const ENV_AWS_REGION: &str = "AWS_REGION";
 pub const DEFAULT_AWS_KMS_KEY_NAME: &str = "aws";
 pub const ENV_CHECKPOINT_KEY: &str = "LOCKSMITH_CORE_CHECKPOINT_KEY";
+/// Post-quantum: the ML-DSA-65 seed (32 bytes, base64) that signs each checkpoint together with
+/// the transit Ed25519 key (`ls_audit::hybrid`). Unset: checkpoints are Ed25519 only.
+pub const ENV_CHECKPOINT_ML_DSA_SEED: &str = "LOCKSMITH_CORE_CHECKPOINT_ML_DSA_SEED";
 pub const DEFAULT_CHECKPOINT_KEY: &str = "audit-checkpoint";
 pub const ENV_OTLP_ENDPOINT: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
 const DEFAULT_BIND: &str = "127.0.0.1:8090";
@@ -76,6 +79,8 @@ pub struct CheckpointKms {
     pub addr: String,
     pub token: SecretString,
     pub key: String,
+    /// [`ENV_CHECKPOINT_ML_DSA_SEED`]: when set, checkpoints are hybrid Ed25519 + ML-DSA-65.
+    pub ml_dsa_seed: Option<SecretString>,
 }
 
 /// No `Debug`, `Display` or `Clone`: it holds the OpenBao token (wrap and unwrap policy).
@@ -128,6 +133,9 @@ impl Config {
                 key: get(ENV_CHECKPOINT_KEY)
                     .filter(|v| !v.trim().is_empty())
                     .unwrap_or_else(|| DEFAULT_CHECKPOINT_KEY.to_owned()),
+                ml_dsa_seed: get(ENV_CHECKPOINT_ML_DSA_SEED)
+                    .filter(|v| !v.trim().is_empty())
+                    .map(SecretString::from),
             }),
             _ => None,
         };

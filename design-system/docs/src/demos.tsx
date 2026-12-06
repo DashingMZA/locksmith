@@ -106,6 +106,7 @@ import { RelayPath } from "@locksmith-hq/ui/relay-path";
 import { Facts } from "@locksmith-hq/ui/facts";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@locksmith-hq/ui/field";
 import { FileUpload } from "@locksmith-hq/ui/file-upload";
+import { AvatarUpload, PictureAvatar } from "@locksmith-hq/ui/avatar-upload";
 import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
 import { Input } from "@locksmith-hq/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
@@ -134,6 +135,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@locksmith-hq/ui/popove
 import { Progress, ProgressRing, ProgressRow } from "@locksmith-hq/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@locksmith-hq/ui/radio-group";
 import { ScopeChip } from "@locksmith-hq/ui/scope-chip";
+import { KindIcon, McpIcon } from "@locksmith-hq/ui/kind-icon";
 import { Secret } from "@locksmith-hq/ui/secret";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@locksmith-hq/ui/select";
 import { Separator } from "@locksmith-hq/ui/separator";
@@ -154,7 +156,17 @@ import {
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { StepList, StepListItem } from "@locksmith-hq/ui/step-list";
 
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@locksmith-hq/ui/sheet";
+import {
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@locksmith-hq/ui/sheet";
 import {
   Sidebar,
   SidebarContent,
@@ -410,6 +422,18 @@ function StepperDemo() {
         </Button>
       </Row>
     </Col>
+  );
+}
+
+function AvatarUploadDemo() {
+  const [src, setSrc] = useState<string | null>(null);
+  return (
+    <Row>
+      <AvatarUpload name="Dana Levi" src={src} onChange={setSrc} onRemove={() => setSrc(null)} />
+      <AvatarUpload name="acme-api" shape="square" hint="Shown in the project switcher." />
+      <PictureAvatar name="Dana Levi" />
+      <PictureAvatar name="billing" shape="square" />
+    </Row>
   );
 }
 
@@ -979,6 +1003,10 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
       />
     </div>,
   ],
+  "avatar-upload": [
+    "A user's or project's picture. The chosen file is cropped to a square and re-encoded in the browser; without a picture, the initials show.",
+    <AvatarUploadDemo />,
+  ],
   table: [
     "A key register on a plate.",
     <Table>
@@ -1168,6 +1196,25 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
       <ScopeChip>repo:read</ScopeChip>
       <ScopeChip>issues:write</ScopeChip>
       <ScopeChip icon={<Users />}>org:members</ScopeChip>
+      <ScopeChip>mcp</ScopeChip>
+      <ScopeChip>http</ScopeChip>
+    </Row>,
+  ],
+  "kind-icon": [
+    "What a session, binding or scope is for, as an icon: the MCP logo for mcp, a globe for http, a branch for git, a cloud for aws, a database for db. ScopeChip picks it from its text; in a Badge put it before the label.",
+    <Row>
+      <McpIcon className="size-5" />
+      {["http", "git", "aws", "db", "run"].map((k) => (
+        <KindIcon key={k} kind={k} className="size-5" />
+      ))}
+      <Badge variant="secondary">
+        <KindIcon kind="mcp" />
+        MCP server
+      </Badge>
+      <Badge variant="secondary">
+        <KindIcon kind="http" />
+        HTTP API
+      </Badge>
     </Row>,
   ],
   "live-dot": [
@@ -1460,14 +1507,20 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
           <SheetTitle>deploy-bot</SheetTitle>
           <SheetDescription>Signed in 2 minutes ago from production.</SheetDescription>
         </SheetHeader>
-        <div className="px-4">
+        <SheetBody>
           <Facts
             items={[
               { label: "Grants", value: "3" },
               { label: "Calls today", value: "1,204" },
+              { label: "Last address", value: "https://deploy.acme.example/hooks/production/very-long-path" },
             ]}
           />
-        </div>
+        </SheetBody>
+        <SheetFooter>
+          <SheetClose asChild>
+            <Button variant="outline">Close</Button>
+          </SheetClose>
+        </SheetFooter>
       </SheetContent>
     </Sheet>,
   ],

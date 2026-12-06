@@ -11,6 +11,9 @@ export const members: Member[] = [
     created_at: "2026-11-01T09:00:00.000Z",
     agents_blocked: false,
     agents_blocked_until: null,
+    display_name: null,
+    avatar: null,
+    groups: [],
   },
   {
     user_id: "u2",
@@ -19,6 +22,9 @@ export const members: Member[] = [
     created_at: "2026-11-02T09:00:00.000Z",
     agents_blocked: false,
     agents_blocked_until: null,
+    display_name: null,
+    avatar: null,
+    groups: [],
   },
   {
     user_id: "u3",
@@ -27,6 +33,9 @@ export const members: Member[] = [
     created_at: "2026-11-03T09:00:00.000Z",
     agents_blocked: false,
     agents_blocked_until: null,
+    display_name: null,
+    avatar: null,
+    groups: [],
   },
 ];
 

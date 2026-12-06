@@ -33,7 +33,6 @@ import {
   Globe,
   KeyRound,
   Loader as ClaudeRays,
-  Play,
   Plus,
   RotateCw,
   ShieldAlert,
@@ -168,20 +167,16 @@ const Empty = EmptyState;
 const ROW = "mb-4 flex flex-wrap items-center gap-2 *:data-[slot=input]:w-56";
 const STACK = "flex flex-col gap-3";
 
-const SCOPE_ICONS: Record<string, LucideIcon> = { run: Play, git: GitBranch, http: Globe, db: Database, aws: Cloud };
 const Scopes = ({ scopes }: { scopes: readonly string[] }) => (
   <ul
     className="m-0 flex list-none flex-wrap gap-1 p-0"
     aria-label={scopes.length ? `Scopes granted: ${scopes.join(", ")}` : "No scopes granted"}
   >
-    {scopes.map((s) => {
-      const ScopeIcon = SCOPE_ICONS[s] ?? KeyRound;
-      return (
-        <li key={s}>
-          <ScopeChip icon={<ScopeIcon />}>{s}</ScopeChip>
-        </li>
-      );
-    })}
+    {scopes.map((s) => (
+      <li key={s}>
+        <ScopeChip>{s}</ScopeChip>
+      </li>
+    ))}
   </ul>
 );
 

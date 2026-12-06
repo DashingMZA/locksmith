@@ -395,7 +395,7 @@ async fn workload_exchange_mints_a_gateway_verifiable_agent_token() {
     // Verifies with the gateway's verifier and the served JWKS; only the agent claims.
     let jwks = call(&f.app, "GET", "/.well-known/jwks.json", None, None).await;
     let set: JwkSet = serde_json::from_value(jwks.body).unwrap();
-    let claims = verify(token, &set.keys[0].decoding_key().unwrap()).unwrap();
+    let claims = verify(token, &set.keys[0].verifying_key().unwrap()).unwrap();
     assert_eq!((claims.sub, claims.org), (f.agent, f.org));
     assert_eq!(claims.aud, AUDIENCE);
     assert_eq!(claims.exp - claims.iat, 15 * 60);

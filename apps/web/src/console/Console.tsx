@@ -12,7 +12,15 @@ import { Badge } from "@locksmith-hq/ui/badge";
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@locksmith-hq/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
@@ -23,6 +31,7 @@ import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
 import { ArrowRight, Bell, KeyRound, Search, Trash2 } from "lucide-react";
+import { KindIcon } from "@locksmith-hq/ui/kind-icon";
 import { cn } from "cn";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
 import { toast } from "sonner";
@@ -35,24 +44,57 @@ import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
 import { isLive, pollingAllowed, send, startWorkspace, switchOrg, warmSeal, write } from "./live";
-import { paid } from "./paid";
+import { paid, type AccessPick } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
 import { Settings } from "./Settings";
-import { Activity, ActivityLog } from "./Activity";
+import { Activity, ActivityLog, WorkspaceActivity } from "./Activity";
 import { Grants } from "./Grants";
+import { ShareSheet, Sharing } from "./Sharing";
 import { GatewaySettings } from "./GatewaySettings";
-import { WorkspaceIcon } from "./WorkspaceIcon";
+import { PictureTile, WorkspaceIcon } from "./WorkspaceIcon";
+import { GitHubMark, GoogleG } from "./SignIn";
+import { AvatarUpload, PictureAvatar } from "@locksmith-hq/ui/avatar-upload";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@locksmith-hq/ui/dialog";
+import { Textarea } from "@locksmith-hq/ui/textarea";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
 import { SessionPage } from "./SessionPage";
+import { UserPage, userHref } from "./UserPage";
 import { KIND as SESSION_KIND, Sessions, personOf } from "./Sessions";
 import { AGENT_TYPE, AgentName, agentTitle } from "./agentName";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
-import { AgentBlockButton, BlockedNotice, blockOf, blockedUntil, endOf, type Block, type BlockEnd } from "./AgentBlock";
+import {
+  AgentBlockButton,
+  BlockedNotice,
+  blockOf,
+  blockedUntil,
+  endOf,
+  useAgentBlock,
+  type Block,
+  type BlockEnd,
+} from "./AgentBlock";
+import { KebabButton } from "@locksmith-hq/ui/kebab-button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@locksmith-hq/ui/dropdown-menu";
 import type { AgentProfile } from "@locksmith/control-plane-client";
 import { liveReady, pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
@@ -249,27 +291,141 @@ function Selector({
   );
 }
 
-const me = seed.members[0]!;
-function Account({ appearance, setAppearance }: { appearance: Appearance; setAppearance: (a: Appearance) => void }) {
+/** The signed-in user: the first member, read when drawn, because signing in replaces the sample rows. */
+const viewerRow = () => seed.members[0]!;
+
+/** The provider a user signed in with, with its mark. */
+const LOGIN_ICON: Record<string, React.ReactNode> = {
+  google: <GoogleG />,
+  github: <GitHubMark />,
+  password: <Icon name="key" />,
+};
+
+function Account({
+  appearance,
+  setAppearance,
+  say,
+}: {
+  appearance: Appearance;
+  setAppearance: (a: Appearance) => void;
+  say: (note: string) => void;
+}) {
+  const me = viewerRow();
+  const [name, setName] = useState(me.name);
+  const [saved, setSaved] = useState(me.name);
+  const [saving, setSaving] = useState(false);
+  const [avatar, setAvatar] = useState(me.avatar);
+  const [uploading, setUploading] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const login = seed.account.login;
+  const saveName = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const next = name.trim();
+    if (!next || next === saved) return;
+    setSaving(true);
+    write(
+      (r) => r.setDisplayName(next),
+      () => {
+        setSaving(false);
+        setSaved(next);
+        setName(next);
+        me.name = next;
+        seed.account.displayName = next;
+        say("Name saved");
+      },
+      (m) => {
+        setSaving(false);
+        warn(m);
+      },
+    );
+  };
+  const putAvatar = (next: string | null) => {
+    setUploading(true);
+    write(
+      (r) => r.setMyAvatar(next),
+      () => {
+        setUploading(false);
+        setProblem(undefined);
+        setAvatar(next ?? undefined);
+        me.avatar = next ?? undefined;
+        say(next ? "Picture updated" : "Picture removed");
+      },
+      (m) => {
+        setUploading(false);
+        setProblem(m);
+      },
+    );
+  };
   return (
     <section>
       <Head title="User settings" sub="These follow you across every workspace you belong to." />
       <Card variant="panel" className="panel form mb-4">
-        <form className="contents" onSubmit={(e) => e.preventDefault()}>
+        <h2>Picture</h2>
+        <p className="text-muted-foreground">Shown in the sidebar and to the other users of your workspaces.</p>
+        <div style={{ marginTop: 12 }}>
+          <AvatarUpload
+            name={name || me.email}
+            src={avatar}
+            busy={uploading}
+            error={problem}
+            onChange={(url) => putAvatar(url)}
+            onRemove={() => putAvatar(null)}
+          />
+        </div>
+      </Card>
+      <Card variant="panel" className="panel form mb-4">
+        <form className="contents" onSubmit={saveName}>
           <h2>Profile</h2>
-          <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
-            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
+          <div className="add grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4 max-[640px]:grid-cols-1">
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
               Name
-              <Input defaultValue={me.name} autoComplete="name" />
+              <Input
+                name="name"
+                value={name}
+                maxLength={100}
+                autoComplete="name"
+                onChange={(e) => setName(e.target.value)}
+              />
             </Label>
-            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-              Email
-              <Input defaultValue={me.email} readOnly style={{ width: 260 }} />
-            </Label>
-            <Button variant="outline" type="submit">
+            <Button variant="outline" type="submit" disabled={saving || !name.trim() || name.trim() === saved}>
+              {saving ? <Spinner /> : null}
               Save
             </Button>
-            <span />
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+              Email
+              <InputGroup data-disabled>
+                <InputGroupInput value={me.email} readOnly aria-describedby="email-note" />
+                <InputGroupAddon align="inline-end">
+                  <Icon name="lock" />
+                </InputGroupAddon>
+              </InputGroup>
+              <span id="email-note" className="text-[13px] font-normal text-muted-foreground">
+                Comes from how you sign in, so it cannot be changed here.
+              </span>
+            </Label>
+            <div className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+              Signed in with
+              <span
+                className="flex h-9 items-center gap-2 rounded-md border border-border px-3 font-normal [&_svg]:size-4"
+                data-testid="login-provider"
+              >
+                {login.name ? (
+                  <>
+                    {LOGIN_ICON[login.kind] ?? <Icon name="shield" />}
+                    {login.name}
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">Not reported by this server</span>
+                )}
+              </span>
+              <span className="text-[13px] font-normal text-muted-foreground">
+                {seed.account.issuer
+                  ? `Through ${hostOf(seed.account.issuer)}.`
+                  : "Sign out and pick another way on the sign-in page to switch."}
+              </span>
+            </div>
           </div>
         </form>
       </Card>
@@ -290,6 +446,15 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
     </section>
   );
 }
+
+/** "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_x" -> "cognito-idp.eu-west-1.amazonaws.com". */
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
 
 /** A product stops being "Planned" once its first page exists, either built in or in ./pages. */
 const built = (p: seed.Product) => {
@@ -481,9 +646,10 @@ export function Console() {
   const [planOf, setPlanOf] = useState<PlanId[]>(() =>
     seed.live.on ? seed.workspaces.map((_, i) => (i === at ? (livePlan.id ?? "Free") : "Free")) : ["Free", "Team"],
   );
-  // The account's best plan sets how many workspaces it may have (Free 1, Team 3, Enterprise by arrangement).
+  // The account's best plan sets how many workspaces it may have (Free 1, Team 3, Enterprise by arrangement). The API
+  // does not count workspaces, so on a real workspace with no plan catalog (self-hosted) nothing limits them.
   const best = bestPlan(planOf);
-  const wsCap = workspaceCap(best);
+  const wsCap = seed.live.on && !paid.plans ? null : workspaceCap(best);
   const wsLimit = wsCap !== null && seed.workspaces.length >= wsCap ? { best, cap: wsCap } : null;
   const gate = gateOf(route); // the feature this address needs, when it is not in every plan
   const Billing = paid.billing ?? PlanAndBilling; // the billing module replaces the open page when a build has it
@@ -536,8 +702,15 @@ export function Console() {
       // private window: the choice lasts for this page only
     }
     setSaved(s);
+    // Secret sharing exists for all projects and for each one: switching keeps you on it.
+    const sharing = (proj && tab === "sharing") || (lobby && lobbyTab === "sharing");
     if (page === "secrets" || lobby)
-      location.hash = s === "all" ? "#/secrets" : `#/secrets/${s}/${proj ? tab : "secrets"}`;
+      location.hash =
+        s === "all"
+          ? sharing
+            ? "#/sharing"
+            : "#/secrets"
+          : `#/secrets/${s}/${sharing ? "sharing" : proj ? tab : "secrets"}`;
   };
   // Secret Management with one project in scope opens that project.
   useEffect(() => {
@@ -766,6 +939,7 @@ export function Console() {
                         {link("billing", "Plan and billing", "clock")}
                         {link("projects", "Projects", "s_folder")}
                         {link("environments", "Environments", "s_layers")}
+                        {link("activity", "Activity", "doc")}
                         {link("settings", "Settings", "s_window")}
                       </>
                     )}
@@ -776,15 +950,13 @@ export function Console() {
             <div className="side-foot mt-auto flex flex-col gap-3">
               <Selector
                 className="user"
-                title={`${me.name}, your account`}
+                title={`${viewerRow().name}, your account`}
                 summary={
                   <>
-                    <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                      {me.name[0]}
-                    </span>
+                    <PictureTile name={viewerRow().name} src={viewerRow().avatar} />
                     <span>
-                      {me.name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
-                      <small>{me.email}</small>
+                      {viewerRow().name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
+                      <small>{viewerRow().email}</small>
                     </span>
                     <Chevrons />
                   </>
@@ -898,7 +1070,7 @@ export function Console() {
             </div>
           </header>
           <TabBusy value={loaded.where !== where}>
-            <main className="max-w-[1240px] px-7 pt-7 pb-10" aria-busy={loaded.where !== where}>
+            <main className="mx-auto w-full max-w-[1240px] px-7 pt-7 pb-10" aria-busy={loaded.where !== where}>
               {loaded.whole !== whole ? (
                 <Loader />
               ) : gate && (lacks(planOf[at]!, gate) || !pageFor(`secrets/${route[2]}`)) ? (
@@ -939,6 +1111,7 @@ export function Console() {
                     setPlanOf((x) => x.map((v, i) => (i === at ? p : v)));
                     say(`${ws.name} is now on ${p}`);
                   }}
+                  say={say}
                 />
               ) : page === "billing" ? (
                 <Billing
@@ -959,18 +1132,31 @@ export function Console() {
               ) : page === "integrations" ? (
                 <Integrations say={say} />
               ) : page === "sharing" ? (
-                <Sharing say={say} />
+                <Sharing secrets={db.secrets.filter((s) => acl.isAdmin || acl.roleIn(s.project) === "Admin")} />
               ) : page === "sm" && route[1] === "activity" ? (
                 <section>
-                  <Head title="Activity" sub="What agents and users did across the projects you can open." />
-                  <ActivityLog scope={visible.map((p) => p.id)} />
+                  <Head
+                    title="Activity"
+                    sub="Changes to secrets and who may read them, across the projects you can open. Agent activity is in the Agent Gateway."
+                  />
+                  <ActivityLog area="secrets" scope={visible.map((p) => p.id)} />
                 </section>
               ) : page === "sm" ? (
                 <Soon id="secrets" tab={route[1]} space="secrets-lobby" sub={route[2]} say={say} />
+              ) : page === "activity" && isAdmin ? (
+                <WorkspaceActivity />
+              ) : page === "members" && route[1] === "user" ? (
+                <UserPage
+                  key={route[2] ?? ""}
+                  email={decodeURIComponent(route[2] ?? "")}
+                  pm={acl.pm}
+                  agents={db.agents}
+                  sessions={db.sessions}
+                />
               ) : page === "members" ? (
                 <Members acl={acl} tab={route[1]} />
               ) : page === "account" ? (
-                <Account appearance={appearance} setAppearance={setAppearance} />
+                <Account appearance={appearance} setAppearance={setAppearance} say={say} />
               ) : page === "app" ? (
                 <Soon id={route[1]} tab={product ? tab : undefined} sub={route[3]} say={say} />
               ) : page === "switch" ? (
@@ -1307,150 +1493,6 @@ function Integrations({ say }: { say: (note: string) => void }) {
   );
 }
 
-function Sharing({ say }: { say: (note: string) => void }) {
-  const [rows, setRows] = useState(seed.shares);
-  const [adding, setAdding] = useState(false);
-  const [once, setOnce] = useState<string | null>(null);
-  const create = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const id = `shr_new${rows.length}`;
-    // The value field is dropped on purpose: the console never keeps what was typed.
-    setRows((r) => [
-      {
-        id,
-        label: String(f.get("label")),
-        by: me.name,
-        created: NOW,
-        expires: NOW + Number(f.get("ttl")),
-        views: 0,
-        maxViews: Number(f.get("views")),
-      },
-      ...r,
-    ]);
-    setOnce(id);
-    setAdding(false);
-  };
-  return (
-    <section>
-      <Head
-        title="Secret sharing"
-        sub="Hand one secret to someone outside this workspace through a link that expires and counts its views. Agents never get these links."
-      >
-        <Button type="button" onClick={() => setAdding(true)} disabled={adding}>
-          <Icon name="plus" />
-          Share a secret
-        </Button>
-      </Head>
-      {adding && (
-        <Card variant="panel" className="panel form mb-4">
-          <form className="contents" onSubmit={create} aria-label="Share a secret">
-            <h2>Share a secret</h2>
-            <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4 share">
-              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                What it is
-                <Input
-                  name="label"
-                  required
-                  autoFocus
-                  placeholder="Staging DB password for Sam"
-                  autoComplete="off"
-                  style={{ width: 300 }}
-                />
-              </Label>
-              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                Value
-                <Input name="value" type="password" required autoComplete="off" placeholder="Paste the value" />
-              </Label>
-              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                Expires after
-                <Dropdown name="ttl" defaultValue={86400}>
-                  <Option value={3600}>1 hour</Option>
-                  <Option value={86400}>1 day</Option>
-                  <Option value={604800}>7 days</Option>
-                </Dropdown>
-              </Label>
-              <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                Can be opened
-                <Dropdown name="views" defaultValue={1}>
-                  <Option value={1}>Once</Option>
-                  <Option value={5}>5 times</Option>
-                </Dropdown>
-              </Label>
-              <Button type="submit">Create link</Button>
-              <Button variant="ghost" type="button" onClick={() => setAdding(false)}>
-                Cancel
-              </Button>
-            </div>
-            <p className="hint">
-              The value is encrypted in this browser and the key travels only inside the link, so Locksmith cannot read
-              it. After the last view or the expiry, the link shows nothing.
-            </p>
-          </form>
-        </Card>
-      )}
-      {once && (
-        <Card variant="panel" className="panel once block" role="status">
-          <h2>Copy the link now</h2>
-          <p>It is shown once. Anyone with the link can open the secret until it expires or runs out of views.</p>
-          <code className="block">https://share.locksmith.example/s/{once}#sample-key-not-real</code>
-          <Button variant="outline" size="sm" type="button" style={{ marginTop: 12 }} onClick={() => setOnce(null)}>
-            I have copied it
-          </Button>
-        </Card>
-      )}
-      {rows.length === 0 ? (
-        <EmptyState title="No active links">
-          Share a secret to send one to someone who is not in this workspace.
-        </EmptyState>
-      ) : (
-        <div className="table-wrap">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Shared secret</TableHead>
-                <TableHead>Created by</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead>Opened</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="strong">{r.label}</TableCell>
-                  <TableCell>{r.by}</TableCell>
-                  <TableCell className="text-muted-foreground">{ago(r.created)}</TableCell>
-                  <TableCell>{until(r.expires).replace("expires ", "")}</TableCell>
-                  <TableCell className="mono">
-                    {r.views} of {r.maxViews}
-                  </TableCell>
-                  <TableCell className="num">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-(--destructive-text)"
-                      type="button"
-                      aria-label={`Revoke link: ${r.label}`}
-                      onClick={() => {
-                        setRows((x) => x.filter((y) => y !== r));
-                        say("Link revoked");
-                      }}
-                    >
-                      Revoke
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-    </section>
-  );
-}
-
 function Members({ acl, tab }: { acl: Acl; tab?: string }) {
   const at = tab === "groups" || tab === "roles" ? tab : "users";
   const roles = seed.roles;
@@ -1460,6 +1502,17 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
   const noGroups = useLocked("groups");
   const Groups = paid.pages["members/groups"];
+  // Every plan lists each user's groups (the API reads them on Free too, often none). Putting a user in a group is
+  // the Team plan's, and needs a groups page to manage them: only then does the invite form offer one.
+  const canSetGroup = !noGroups && (!!Groups || !seed.live.on);
+  const groupsOf = (u: (typeof users)[number]) => u.groups ?? (u.team ? [u.team] : []);
+  // A click anywhere on a row opens the user's page, except on its controls (the role menu, the row's actions) and
+  // on anything a control opened in a portal, which is outside the row.
+  const openRow = (e: React.MouseEvent<HTMLTableRowElement>, email: string) => {
+    const t = e.target as HTMLElement;
+    if (!e.currentTarget.contains(t) || t.closest("a, button, input, select, [role=combobox], [role=menu]")) return;
+    location.hash = userHref(email);
+  };
   const plan = useContext(PlanContext);
   const cap = limitsOf(plan).users; // null on a per-seat plan: seats are bought on the billing page
   const full = cap !== null && users.length >= cap;
@@ -1580,14 +1633,18 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       ))}
                     </Dropdown>
                   </Label>
-                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                    Group
-                    <Dropdown name="group">
-                      {seed.groups.map((g) => (
-                        <Option key={g.name}>{g.name}</Option>
-                      ))}
-                    </Dropdown>
-                  </Label>
+                  {canSetGroup ? (
+                    <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
+                      Group
+                      <Dropdown name="group">
+                        {seed.groups.map((g) => (
+                          <Option key={g.name}>{g.name}</Option>
+                        ))}
+                      </Dropdown>
+                    </Label>
+                  ) : (
+                    <span />
+                  )}
                   <span />
                   <Button type="submit">Send invite</Button>
                   <Button
@@ -1614,7 +1671,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                 <TableRow>
                   <TableHead>User</TableHead>
                   <TableHead>Role</TableHead>
-                  <TableHead>Group</TableHead>
+                  <TableHead>Groups</TableHead>
                   <TableHead>Projects</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead />
@@ -1622,11 +1679,22 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
               </TableHeader>
               <TableBody>
                 {users.map((u) => (
-                  <TableRow key={u.email}>
+                  <TableRow
+                    key={u.email}
+                    className="cursor-pointer hover:bg-muted/50"
+                    onClick={(e) => openRow(e, u.email)}
+                  >
                     <TableCell>
-                      <span className="strong">{u.name}</span>
-                      <br />
-                      <span className="mono text-muted-foreground">{u.email}</span>
+                      <span className="flex items-center gap-3">
+                        <PictureAvatar name={u.name} src={u.avatar} />
+                        <span className="min-w-0">
+                          <a className="strong text-foreground no-underline hover:underline" href={userHref(u.email)}>
+                            {u.name}
+                          </a>
+                          <br />
+                          <span className="mono text-muted-foreground">{u.email}</span>
+                        </span>
+                      </span>
                     </TableCell>
                     <TableCell>
                       {u.i === 0 ? (
@@ -1652,7 +1720,13 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                         </Dropdown>
                       )}
                     </TableCell>
-                    <TableCell>{u.team}</TableCell>
+                    <TableCell>
+                      {groupsOf(u).length ? (
+                        groupsOf(u).join(", ")
+                      ) : (
+                        <span className="text-muted-foreground">None</span>
+                      )}
+                    </TableCell>
                     <TableCell className={elevated(u.role) ? "text-muted-foreground" : undefined}>
                       {u.invited ? <span className="text-muted-foreground">After they accept</span> : projectsOf(u)}
                     </TableCell>
@@ -1675,78 +1749,51 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       )}
                     </TableCell>
                     <TableCell className="num nowrap">
-                      {u.i > 0 && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          title="See the console as this user sees it"
-                          onClick={() => {
-                            acl.preview(u.i);
-                            location.hash = "#/secrets";
-                          }}
-                        >
-                          Preview as
-                        </Button>
-                      )}
-                      {u.i !== 0 &&
-                        !u.invited &&
-                        (u.agentsBlock ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            aria-label={`Unblock ${u.name}'s agents`}
-                            onClick={() =>
-                              write(
-                                (r) => r.unblockMemberAgents(u.email),
-                                () => {
-                                  setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: null } : x)));
-                                  toast.success(`Unblocked ${u.name}'s agents`);
-                                },
-                                warn,
-                              )
-                            }
-                          >
-                            Unblock agents
-                          </Button>
-                        ) : (
-                          <AgentBlockButton
-                            person
-                            name={u.name}
-                            block={null}
-                            onBlock={(d) =>
-                              write(
-                                (r) => r.blockMemberAgents(u.email, d),
-                                (answer) => {
-                                  const b = { until: answer ? answer.until : endOf(d) };
-                                  setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: b } : x)));
-                                  toast.success(
-                                    `Blocked ${u.name}'s agents ${blockedUntil(b)}. The gateway refuses them within 10 seconds.`,
-                                  );
-                                },
-                                warn,
-                              )
-                            }
-                          />
-                        ))}
                       {u.i !== 0 && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-(--destructive-text)"
-                          type="button"
-                          aria-label={`${u.invited ? "Cancel invite for" : "Remove"} ${u.name}`}
-                          onClick={() =>
+                        <MemberActions
+                          u={u}
+                          preview={
+                            u.i > 0
+                              ? () => {
+                                  acl.preview(u.i);
+                                  location.hash = "#/secrets";
+                                }
+                              : undefined
+                          }
+                          onUnblock={() =>
                             write(
-                              (r) => (u.invited ? r.cancelInvite(u.email) : r.removeMember(u.email)),
-                              () => setUsers((us) => us.filter((x) => x !== u)),
+                              (r) => r.unblockMemberAgents(u.email),
+                              () => {
+                                setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: null } : x)));
+                                toast.success(`Unblocked ${u.name}'s agents`);
+                              },
                               warn,
                             )
                           }
-                        >
-                          {u.invited ? "Cancel invite" : "Remove"}
-                        </Button>
+                          onBlock={(d) =>
+                            write(
+                              (r) => r.blockMemberAgents(u.email, d),
+                              (answer) => {
+                                const b = { until: answer ? answer.until : endOf(d) };
+                                setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: b } : x)));
+                                toast.success(
+                                  `Blocked ${u.name}'s agents ${blockedUntil(b)}. The gateway refuses them within 10 seconds.`,
+                                );
+                              },
+                              warn,
+                            )
+                          }
+                          onRemove={() =>
+                            write(
+                              (r) => (u.invited ? r.cancelInvite(u.email) : r.removeMember(u.email)),
+                              () => {
+                                setUsers((us) => us.filter((x) => x !== u));
+                                toast.success(u.invited ? `Cancelled the invite for ${u.email}` : `Removed ${u.name}`);
+                              },
+                              warn,
+                            )
+                          }
+                        />
                       )}
                     </TableCell>
                   </TableRow>
@@ -1776,6 +1823,65 @@ function ProjectMembers({ acl, id }: { acl: Acl; id: string }) {
       <Head title="Members" sub={`Users who can open ${id}, and their role in it.`} />
       <Locked feature="groups" />
     </section>
+  );
+}
+
+/**
+ * Everything that can be done to one user, behind the row's vertical kebab: preview the console as them, block or
+ * unblock their agents, and remove them (or cancel their invite) after a confirmation.
+ */
+function MemberActions({
+  u,
+  preview,
+  onBlock,
+  onUnblock,
+  onRemove,
+}: {
+  u: seed.Member;
+  preview?: () => void;
+  onBlock: (d: BlockEnd) => void;
+  onUnblock: () => void;
+  onRemove: () => void;
+}) {
+  const block = useAgentBlock({ name: u.name, onBlock, person: true });
+  const [removing, setRemoving] = useState(false);
+  return (
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <KebabButton type="button" label={`Actions for ${u.name}`} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-56">
+          {preview && <DropdownMenuItem onSelect={preview}>Preview as {u.name.split(" ")[0]}</DropdownMenuItem>}
+          {!u.invited &&
+            (u.agentsBlock ? (
+              <DropdownMenuItem onSelect={onUnblock}>Unblock agents</DropdownMenuItem>
+            ) : (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Block agents</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-56">{block.items}</DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ))}
+          {(preview || !u.invited) && <DropdownMenuSeparator />}
+          <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
+            {u.invited ? "Cancel invite" : "Remove from workspace"}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {block.dialogs}
+      <ConfirmDialog
+        danger
+        open={removing}
+        onClose={() => setRemoving(false)}
+        onConfirm={onRemove}
+        title={u.invited ? `Cancel the invite for ${u.email}?` : `Remove ${u.name} from this workspace?`}
+        confirmLabel={u.invited ? "Cancel invite" : "Remove"}
+      >
+        {u.invited
+          ? "Their invite link stops working. You can invite them again later."
+          : "They lose access to every project here at once, and their agents with them. You can invite them again later."}
+      </ConfirmDialog>
+    </>
   );
 }
 
@@ -1917,9 +2023,13 @@ function ScopeSwitch({
   const label = scope === "all" ? "All projects" : scope;
   const face = (
     <>
-      <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-        {scope === "all" ? <Icon name="grid" /> : scope[0]!.toUpperCase()}
-      </span>
+      {scope === "all" ? (
+        <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+          <Icon name="grid" />
+        </span>
+      ) : (
+        <PictureTile scope name={scope} src={projects.find((x) => x.id === scope)?.avatar} />
+      )}
       <span>
         {label}
         <small>{scope === "all" ? `${plural(projects.length, "project")}` : "Project"}</small>
@@ -1981,9 +2091,7 @@ function ScopeSwitch({
                 aria-current={x.id === scope || undefined}
                 onClick={() => choose(x.id)}
               >
-                <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                  {x.id[0]!.toUpperCase()}
-                </span>
+                <PictureTile scope name={x.id} src={x.avatar} />
                 {x.id}
                 {x.id === scope && <Check />}
               </Button>
@@ -2008,6 +2116,9 @@ function ScopeSwitch({
 /** Secret Management with "All projects" in scope: every secret the viewer can see, with its project. */
 function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
   const [q, setQ] = useState("");
+  const [sharing, setSharing] = useState<Secret | null>(null);
+  // Sharing a saved secret is for those who manage its project (owners, admins, the project's admins).
+  const canShare = (s: Secret) => acl.isAdmin || acl.roleIn(s.project) === "Admin";
   const mine = seed.projects.filter((p) => acl.roleIn(p.id));
   const rows = db.secrets.filter(
     (s) =>
@@ -2061,6 +2172,9 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
                   <TableHead>Name</TableHead>
                   <TableHead>Version</TableHead>
                   <TableHead>Updated</TableHead>
+                  <TableHead className="w-12">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2075,6 +2189,18 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
                     <TableCell className="font-mono">{s.name}</TableCell>
                     <TableCell>v{s.version}</TableCell>
                     <TableCell>{ago(s.updated)}</TableCell>
+                    <TableCell className="text-right">
+                      <RowActions
+                        name={s.name}
+                        actions={[
+                          {
+                            label: "Open",
+                            run: () => (location.hash = `#/secrets/${s.project}/secrets/${encodeURIComponent(s.env)}`),
+                          },
+                          ...(canShare(s) ? [{ label: "Share by link", run: () => setSharing(s) }] : []),
+                        ]}
+                      />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -2082,6 +2208,7 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
           )}
         </>
       )}
+      {sharing && <ShareSheet open onClose={() => setSharing(null)} secrets={[]} secret={sharing} />}
     </section>
   );
 }
@@ -2172,7 +2299,8 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
     );
   return (
     <section>
-      <Head title="Settings" sub={`The description of ${p.id}, and deleting it.`} />
+      <Head title="Settings" sub={`The picture and description of ${p.id}, and deleting it.`} />
+      <ProjectPicture p={p} db={db} />
       <Card variant="panel" className="panel form mb-4">
         <form className="contents" onSubmit={save}>
           <h2>Description</h2>
@@ -2212,6 +2340,209 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
   );
 }
 
+/** A project's name as the API keeps it: lower case, letters, digits and dashes. */
+const projectSlug = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+/**
+ * "New project": a dialog with the project's name, what it is, and its picture. It starts with the workspace's default
+ * environments; on success it opens the new project.
+ */
+function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [avatar, setAvatar] = useState<string>();
+  const [picks, setPicks] = useState<AccessPick[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const groupsLocked = useLocked("groups");
+  const access = groupsLocked ? undefined : paid.projectAccess;
+  const id = projectSlug(name);
+  const taken = !!id && seed.projects.some((p) => p.id === id);
+  const reset = () => {
+    setName("");
+    setDescription("");
+    setAvatar(undefined);
+    setPicks([]);
+    setProblem(undefined);
+    setBusy(false);
+  };
+  const create = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!id || taken) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const envs = await send((r) => r.createProject(id, description.trim()));
+      const made = Object.assign(seed.newProject(id, envs ?? seed.defaults.envs), {
+        description: description.trim(),
+      });
+      seed.projects.push(made);
+      // The picture goes once the project exists; a refused picture leaves the project made, without one.
+      if (avatar)
+        await send((r) => r.setProjectAvatar(id, avatar)).then(
+          () => (made.avatar = avatar),
+          (err: unknown) => warn(`Created ${id}, but its picture was not saved: ${(err as Error).message}`),
+        );
+      // Then who can open it; a refusal leaves the project made, and its Members page can finish the job.
+      if (access && picks.length)
+        await access
+          .apply(id, picks)
+          .catch((err: unknown) =>
+            warn(`Created ${id}, but not everyone was added to it: ${(err as Error).message}. See its Members page.`),
+          );
+      toast.success(`Created ${id}`, { description: "It starts with the workspace's default environments." });
+      onOpenChange(false);
+      reset();
+      location.hash = `#/secrets/${id}`;
+    } catch (err) {
+      setBusy(false);
+      setProblem((err as Error).message);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (busy) return;
+        onOpenChange(o);
+        if (!o) reset();
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <form className="contents" onSubmit={(e) => void create(e)}>
+          <DialogHeader>
+            <DialogTitle>New project</DialogTitle>
+            <DialogDescription>
+              A project holds the secrets of one codebase. It starts with the workspace's default environments.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-4 py-2">
+            <AvatarUpload
+              name={id || "New project"}
+              src={avatar}
+              shape="square"
+              hint="Optional. Shown in the project switcher and list."
+              onChange={setAvatar}
+              onRemove={() => setAvatar(undefined)}
+            />
+            <div className="flex flex-col gap-1.5">
+              <Label className="flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+                Name
+                <Input
+                  name="name"
+                  required
+                  autoFocus
+                  autoComplete="off"
+                  placeholder="my-project"
+                  maxLength={200}
+                  value={name}
+                  aria-invalid={taken || undefined}
+                  aria-describedby="new-project-name"
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </Label>
+              <span
+                id="new-project-name"
+                className={cn("text-[13px] font-normal", taken ? "text-(--destructive-text)" : "text-muted-foreground")}
+              >
+                {taken
+                  ? `There is already a project named ${id}.`
+                  : id && id !== name.trim()
+                    ? `It will be called ${id}.`
+                    : "Lower case letters, numbers and dashes."}
+              </span>
+            </div>
+            <Label className="flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+              Description
+              <Textarea
+                name="description"
+                rows={3}
+                maxLength={4096}
+                placeholder="What this project is, for example: Public REST API and background workers"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </Label>
+            <div className="flex flex-col gap-1.5 text-[13px] leading-5">
+              <span className="flex items-center gap-2 font-semibold text-foreground">
+                Who can open it <GateBadge feature="groups" />
+              </span>
+              {access ? (
+                <access.Picker value={picks} onChange={setPicks} disabled={busy} />
+              ) : (
+                <span className="text-muted-foreground">
+                  Everyone in the workspace.
+                  {groupsLocked && " With groups and project roles, choose users and groups and the role each gets."}
+                </span>
+              )}
+            </div>
+            {problem && (
+              <Alert variant="destructive">
+                <AlertDescription>{problem}</AlertDescription>
+              </Alert>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !id || taken}>
+              {busy ? <Spinner /> : null}
+              Create project
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A project's picture on its Settings page (project admins). */
+function ProjectPicture({ p, db }: { p: seed.Project; db: Db }) {
+  const [src, setSrc] = useState(p.avatar);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const put = (next: string | null) => {
+    setBusy(true);
+    write(
+      (r) => r.setProjectAvatar(p.id, next),
+      () => {
+        setBusy(false);
+        setProblem(undefined);
+        setSrc(next ?? undefined);
+        p.avatar = next ?? undefined;
+        db.say(next ? `Updated the picture of ${p.id}` : `Removed the picture of ${p.id}`);
+      },
+      (m) => {
+        setBusy(false);
+        setProblem(m);
+      },
+    );
+  };
+  return (
+    <Card variant="panel" className="panel form mb-4">
+      <h2>Picture</h2>
+      <p className="text-muted-foreground">Shown in the project switcher and the projects list.</p>
+      <div style={{ marginTop: 12 }}>
+        <AvatarUpload
+          name={p.id}
+          src={src}
+          shape="square"
+          busy={busy}
+          error={problem}
+          onChange={(url) => put(url)}
+          onRemove={() => put(null)}
+        />
+      </div>
+    </Card>
+  );
+}
+
 /** The projects list: in Secret Management, and as the organization's own Projects page (`all`). */
 function Projects({
   db,
@@ -2233,23 +2564,6 @@ function Projects({
   useEffect(() => {
     if (startNaming && acl.isAdmin && !projectsFull) setNaming(true);
   }, [startNaming]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A new project starts out inheriting the organization's environments (`seed.defaults`).
-  const create = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const id = String(new FormData(e.currentTarget).get("name"))
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "-");
-    if (!id || seed.projects.some((p) => p.id === id)) return;
-    write(
-      (r) => r.createProject(id),
-      (envs) => {
-        seed.projects.push(seed.newProject(id, envs ?? seed.defaults.envs));
-        setNaming(false);
-      },
-      warn,
-    );
-  };
   return (
     <section>
       <Head
@@ -2272,15 +2586,7 @@ function Projects({
           </Button>
         )}
       </Head>
-      {naming && (
-        <form className="flex flex-wrap items-center gap-2" onSubmit={create}>
-          <Input name="name" required autoFocus aria-label="Project name" placeholder="my-project" autoComplete="off" />
-          <Button type="submit">Create project</Button>
-          <Button type="button" variant="ghost" onClick={() => setNaming(false)}>
-            Cancel
-          </Button>
-        </form>
-      )}
+      <NewProjectDialog open={naming} onOpenChange={setNaming} />
       {projectsFull && acl.isAdmin && (
         <Alert>
           <AlertDescription>
@@ -2323,9 +2629,7 @@ function Projects({
                 className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
                 href={`#/secrets/${p.id}`}
               >
-                <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
-                  <Icon name="key" />
-                </span>
+                <PictureAvatar name={p.id} src={p.avatar} shape="square" />
                 <span>
                   <b>{p.id}</b>
                   <p>{p.description}</p>
@@ -2354,6 +2658,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<Secret | null>(null);
+  const [sharing, setSharing] = useState<Secret | null>(null);
   const role = acl.roleIn(id);
   const canEdit = role !== "Viewer";
   if (!p || !role)
@@ -2370,14 +2675,19 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
     );
   if (tab === "members") return <ProjectMembers acl={acl} id={id} />;
   if (tab === "environments") return <ProjectEnvironments p={p} />;
-  if (tab && !["secrets", "access", "activity", "settings"].includes(tab))
+  if (tab && !["secrets", "access", "activity", "settings", "sharing"].includes(tab))
     return <Soon id="secrets" tab={tab} project={id} sub={envParam} say={db.say} />;
+  // Sharing a saved secret is for those who manage the project; anyone in it may share a new value.
+  if (tab === "sharing")
+    return (
+      <Sharing key={id} project={id} secrets={role === "Admin" ? db.secrets.filter((s) => s.project === id) : []} />
+    );
   if (tab === "access") return <ProjectAccess db={db} id={id} />;
   if (tab === "activity")
     return (
       <section>
-        <Head title="Activity" sub={`What agents and users did in ${id}.`} />
-        <ActivityLog scope={[id]} />
+        <Head title="Activity" sub={`Changes to the secrets in ${id} and who may read them.`} />
+        <ActivityLog area="secrets" scope={[id]} />
       </section>
     );
   if (tab === "settings") return <ProjectSettings p={p} db={db} />;
@@ -2639,6 +2949,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                             ? [
                                 { label: s.restricted ? "Open to the project" : "Restrict", run: () => restrict(s) },
                                 { label: "Give access", run: () => (location.hash = "#/access/grants/~users") },
+                                { label: "Share by link", run: () => setSharing(s) },
                               ]
                             : []),
                           ...(canEdit ? [{ label: "Delete", run: () => setDeleting(s), danger: true }] : []),
@@ -2657,6 +2968,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
                           start={start.step}
                           patch={(f) => patch(s.id, f)}
                           onDelete={() => setDeleting(s)}
+                          onShare={canRestrict ? () => setSharing(s) : undefined}
                         />
                       </TableCell>
                     </TableRow>
@@ -2678,6 +2990,7 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
       >
         Every version is removed and any agent that uses it is refused from its next call. This cannot be undone here.
       </ConfirmDialog>
+      {sharing && <ShareSheet open onClose={() => setSharing(null)} secrets={[]} secret={sharing} />}
     </section>
   );
 }
@@ -2692,6 +3005,7 @@ function SecretDetail({
   start,
   patch,
   onDelete,
+  onShare,
 }: {
   s: Secret;
   db: Db;
@@ -2699,6 +3013,8 @@ function SecretDetail({
   start?: DetailStep;
   patch: (f: (s: Secret) => Secret) => void;
   onDelete: () => void;
+  /** Share the current version by link: owners, admins and the project's admins only. */
+  onShare?: () => void;
 }) {
   const [rotating, setRotating] = useState(canEdit && start === "rotate");
   const [saving, setSaving] = useState(false);
@@ -2764,12 +3080,20 @@ function SecretDetail({
             Agents always get the current version. Older versions are kept for the record.
           </p>
         </div>
-        {canEdit && !rotating && (
-          <Button variant="outline" size="sm" type="button" onClick={() => setRotating(true)}>
-            <Icon name="rotate" />
-            New version
-          </Button>
-        )}
+        <div className="flex gap-2">
+          {onShare && (
+            <Button variant="outline" size="sm" type="button" onClick={onShare}>
+              <Icon name="share" />
+              Share by link
+            </Button>
+          )}
+          {canEdit && !rotating && (
+            <Button variant="outline" size="sm" type="button" onClick={() => setRotating(true)}>
+              <Icon name="rotate" />
+              New version
+            </Button>
+          )}
+        </div>
       </div>
 
       {rotating && (
@@ -2936,7 +3260,10 @@ function AgentSessions({ db, agent }: { db: Db; agent: string }) {
         </p>
       </header>
       {ss.length > 0 && (
-        <ul className="m-0 grid max-h-[240px] list-none gap-1 overflow-y-auto p-0" aria-label={`Sessions of ${agent}`}>
+        <ul
+          className="m-0 grid max-h-[240px] list-none grid-cols-[minmax(0,1fr)] gap-1 overflow-y-auto p-0"
+          aria-label={`Sessions of ${agent}`}
+        >
           {ss.map((s) => (
             <li key={s.id}>
               <a
@@ -2944,6 +3271,9 @@ function AgentSessions({ db, agent }: { db: Db; agent: string }) {
                 className="flex items-center gap-2 rounded-[10px] border border-border px-3 py-2 text-foreground no-underline hover:bg-accent"
               >
                 {s.state === "active" && <LiveDot label="Live" className="shrink-0" />}
+                {!s.project && s.kind ? (
+                  <KindIcon kind={s.kind} className="size-3.5 shrink-0 text-muted-foreground" />
+                ) : null}
                 <span className="min-w-0 flex-1 truncate">
                   {s.project
                     ? `${s.secrets.join(", ")} in ${s.project} / ${s.env}`
@@ -3270,7 +3600,7 @@ function Agents({ db }: { db: Db }) {
                 />
               </Label>
               <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                What it is for
+                Description
                 <Input name="description" placeholder="Claude Code on my laptop" autoComplete="off" />
               </Label>
               <Button type="submit">Create agent</Button>
@@ -3382,19 +3712,19 @@ function Agents({ db }: { db: Db }) {
         </ul>
       )}
       <Sheet open={chosen !== undefined} onOpenChange={(o) => !o && setOpen(null)}>
-        <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
+        <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
           {chosen && a !== undefined && (
             <>
               <SheetHeader className="border-b border-border">
-                <div className="flex items-center gap-3 pr-8">
+                <div className="flex min-w-0 items-center gap-3">
                   <AgentLogo
                     logo={a.profile?.logo ?? a.profile?.product ?? (a.icon === "s_claude" ? "claude" : null)}
                     name={a.name}
                     type={a.profile?.type ?? "service"}
                     size={40}
                   />
-                  <div className="grid min-w-0 gap-0.5">
-                    <SheetTitle className="flex items-center gap-2">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <SheetTitle className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                       <AgentName name={a.name} agent={a} />
                       {isLiveAgent(a.name) && <LiveDot label="Has a live session" className="shrink-0" />}
                       {a.profile && (
@@ -3406,29 +3736,31 @@ function Agents({ db }: { db: Db }) {
                   </div>
                 </div>
               </SheetHeader>
-              {(() => {
-                const b = blockOf(a);
-                return b ? (
-                  <div className="px-4 pt-4">
-                    <BlockedNotice block={b} onUnblock={() => db.unblock(a.name)} />
-                  </div>
-                ) : null;
-              })()}
-              <dl className="m-0 grid grid-cols-[104px_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 p-4 sm:grid-cols-[130px_minmax(0,1fr)] text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
-                {a.profile ? (
-                  <AgentProfileFacts p={a.profile} />
-                ) : (
-                  <>
-                    <dt>Enrolled</dt>
-                    <dd>
-                      {ago(a.enrolled)}
-                      {a.machine ? ` on ${a.machine}` : ""}
-                    </dd>
-                  </>
-                )}
-              </dl>
-              <AgentGrants db={db} agent={a.name} />
-              <AgentSessions db={db} agent={a.name} />
+              <SheetBody className="px-0 pb-0">
+                {(() => {
+                  const b = blockOf(a);
+                  return b ? (
+                    <div className="px-4 pt-4">
+                      <BlockedNotice block={b} onUnblock={() => db.unblock(a.name)} />
+                    </div>
+                  ) : null;
+                })()}
+                <dl className="m-0 grid grid-cols-[104px_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 p-4 sm:grid-cols-[130px_minmax(0,1fr)] text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
+                  {a.profile ? (
+                    <AgentProfileFacts p={a.profile} />
+                  ) : (
+                    <>
+                      <dt>Enrolled</dt>
+                      <dd>
+                        {ago(a.enrolled)}
+                        {a.machine ? ` on ${a.machine}` : ""}
+                      </dd>
+                    </>
+                  )}
+                </dl>
+                <AgentGrants db={db} agent={a.name} />
+                <AgentSessions db={db} agent={a.name} />
+              </SheetBody>
               <SheetFooter className="mt-auto flex-row flex-wrap items-center gap-2 border-t border-border">
                 <AgentBlockButton
                   name={agentTitle(a.name, a)}

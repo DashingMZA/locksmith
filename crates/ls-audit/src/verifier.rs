@@ -1,7 +1,8 @@
 //! Verifying one org's ledger against its signed checkpoints (S5 design decision 8, task 5.1).
 //!
-//! [`verify_org`] first checks each checkpoint's Ed25519 signature under a [`KeyRing`] of public
-//! keys (`ed25519-dalek`, strict verification), then walks the records with [`crate::verify`],
+//! [`verify_org`] first checks each checkpoint's signature under a [`KeyRing`] of public keys
+//! (Ed25519 with `ed25519-dalek` strict verification, or the hybrid Ed25519 + ML-DSA-65 of
+//! [`crate::hybrid`], where both must verify), then walks the records with [`crate::verify`],
 //! trusting only the checkpoints whose signature verified. The org fails when:
 //! - a record was edited, deleted, reordered or inserted (the walk's first break), or a record
 //!   belongs to another org;
@@ -18,36 +19,59 @@ use uuid::Uuid;
 
 use crate::checkpoint::SignedCheckpoint;
 use crate::event::{AttrTag, Record, attr, kind};
+use crate::hybrid::{
+    ED25519_PUBLIC_KEY_LEN, ED25519_SIGNATURE_LEN, HYBRID_PUBLIC_KEY_LEN, HYBRID_SIGNATURE_LEN,
+    MlDsaVerifyingKey,
+};
 use crate::{Break, BreakKind, Truncation, verify};
 
-/// A public key that is not a valid Ed25519 point.
+/// A public key that is not a valid Ed25519 point (32 bytes) or hybrid key (1984 bytes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidKey;
 
 impl std::fmt::Display for InvalidKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("not a valid Ed25519 public key")
+        f.write_str("not a valid Ed25519 or hybrid Ed25519 + ML-DSA-65 public key")
     }
 }
 
 impl std::error::Error for InvalidKey {}
 
-/// Checkpoint public keys by key id (`audit-checkpoint:1`, as in `audit_checkpoints.key_id`).
+/// One checkpoint public key.
+#[derive(Debug, Clone)]
+enum RingKey {
+    Ed25519(VerifyingKey),
+    /// Both signatures must verify.
+    Hybrid(VerifyingKey, MlDsaVerifyingKey),
+}
+
+/// Checkpoint public keys by key id (`audit-checkpoint:1`, or for a hybrid key
+/// `audit-checkpoint:1+ml-dsa-65:<id>`, as in `audit_checkpoints.key_id`).
 #[derive(Debug, Clone, Default)]
-pub struct KeyRing(BTreeMap<String, VerifyingKey>);
+pub struct KeyRing(BTreeMap<String, RingKey>);
 
 impl KeyRing {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn insert(
-        &mut self,
-        key_id: impl Into<String>,
-        public: &[u8; 32],
-    ) -> Result<(), InvalidKey> {
-        let vk = VerifyingKey::from_bytes(public).map_err(|_| InvalidKey)?;
-        self.0.insert(key_id.into(), vk);
+    /// Add an Ed25519 key (32 bytes) or a hybrid key (`ed25519_vk(32) | ml_dsa_65_vk(1952)`).
+    pub fn insert(&mut self, key_id: impl Into<String>, public: &[u8]) -> Result<(), InvalidKey> {
+        let ed = |b: &[u8]| {
+            <[u8; 32]>::try_from(b)
+                .ok()
+                .and_then(|b| VerifyingKey::from_bytes(&b).ok())
+                .ok_or(InvalidKey)
+        };
+        let key = match public.len() {
+            ED25519_PUBLIC_KEY_LEN => RingKey::Ed25519(ed(public)?),
+            HYBRID_PUBLIC_KEY_LEN => {
+                let (e, m) = public.split_at(ED25519_PUBLIC_KEY_LEN);
+                RingKey::Hybrid(ed(e)?, MlDsaVerifyingKey::from_bytes(m).ok_or(InvalidKey)?)
+            }
+            _ => return Err(InvalidKey),
+        };
+        self.0.insert(key_id.into(), key);
         Ok(())
     }
 
@@ -61,13 +85,32 @@ impl KeyRing {
 
     /// Check `cp`'s signature under the key it names.
     pub fn check(&self, cp: &SignedCheckpoint) -> Result<(), CheckpointProblem> {
-        let vk = self
+        let key = self
             .0
             .get(&cp.key_id)
             .ok_or(CheckpointProblem::UnknownKey)?;
-        let sig = Signature::from_bytes(&cp.signature);
-        vk.verify_strict(&cp.body.message(), &sig)
-            .map_err(|_| CheckpointProblem::BadSignature)
+        let message = cp.body.message();
+        let ed_ok = |vk: &VerifyingKey, sig: &[u8]| {
+            <[u8; ED25519_SIGNATURE_LEN]>::try_from(sig)
+                .map(|s| {
+                    vk.verify_strict(&message, &Signature::from_bytes(&s))
+                        .is_ok()
+                })
+                .unwrap_or(false)
+        };
+        let ok = match key {
+            RingKey::Ed25519(vk) => ed_ok(vk, &cp.signature),
+            RingKey::Hybrid(vk, ml) => {
+                cp.signature.len() == HYBRID_SIGNATURE_LEN && {
+                    let (e, m) = cp.signature.split_at(ED25519_SIGNATURE_LEN);
+                    // Both, always: no short cut on the first failure.
+                    let a = ed_ok(vk, e);
+                    let b = ml.verify(&message, m);
+                    a && b
+                }
+            }
+        };
+        ok.then_some(()).ok_or(CheckpointProblem::BadSignature)
     }
 }
 
@@ -291,7 +334,8 @@ mod tests {
             key_id: KEY_ID.into(),
             signature: SigningKey::from_bytes(seed)
                 .sign(&body.message())
-                .to_bytes(),
+                .to_bytes()
+                .to_vec(),
         }
     }
 
@@ -505,5 +549,65 @@ mod tests {
         not_a_point[0] = 2;
         assert_eq!(k.insert("x", &not_a_point), Err(InvalidKey));
         assert!(k.is_empty());
+    }
+
+    /// A hybrid checkpoint: Ed25519 from the KMS and ML-DSA-65 from the seed, both required.
+    fn hybrid() -> (crate::hybrid::MlDsaCheckpointKey, KeyRing, String) {
+        let ml = crate::hybrid::MlDsaCheckpointKey::from_seed(zeroize::Zeroizing::new([5; 32]));
+        let mut public = SigningKey::from_bytes(&SEED)
+            .verifying_key()
+            .to_bytes()
+            .to_vec();
+        public.extend_from_slice(ml.verifying_key());
+        let id = crate::hybrid::hybrid_key_id(KEY_ID, ml.verifying_key());
+        let mut k = keys();
+        k.insert(id.clone(), &public).unwrap();
+        (ml, k, id)
+    }
+
+    fn sign_hybrid(ml: &crate::hybrid::MlDsaCheckpointKey, r: &Record) -> SignedCheckpoint {
+        let ed = sign(&SEED, r);
+        let (key_id, signature) = ml.combine(KEY_ID, &ed.signature, &ed.body.message());
+        SignedCheckpoint {
+            body: ed.body,
+            key_id,
+            signature,
+        }
+    }
+
+    #[test]
+    fn hybrid_checkpoints_need_both_signatures() {
+        let (ml, ring, id) = hybrid();
+        let l = ledger(ORG, 10);
+        // An Ed25519-only checkpoint before the switch, a hybrid one after.
+        let cps = vec![sign(&SEED, &l[3]), sign_hybrid(&ml, &l[7])];
+        let r = verify_org(ORG, &l, &cps, &ring);
+        assert!(r.ok(), "{r:?}");
+        assert_eq!(r.latest_checkpoint_seq, Some(8));
+
+        let bad = |edit: fn(&mut Vec<u8>)| {
+            let mut cp = sign_hybrid(&ml, &l[7]);
+            edit(&mut cp.signature);
+            ring.check(&cp)
+        };
+        assert_eq!(bad(|_| {}), Ok(()));
+        // Either half broken, or the ML-DSA half missing: refused.
+        assert_eq!(bad(|s| s[0] ^= 1), Err(CheckpointProblem::BadSignature));
+        assert_eq!(bad(|s| s[100] ^= 1), Err(CheckpointProblem::BadSignature));
+        assert_eq!(
+            bad(|s| s.truncate(64)),
+            Err(CheckpointProblem::BadSignature)
+        );
+        assert_eq!(bad(|s| s.push(0)), Err(CheckpointProblem::BadSignature));
+        // An Ed25519-only signature under the hybrid key id is refused.
+        let mut ed_only = sign(&SEED, &l[7]);
+        ed_only.key_id = id;
+        assert_eq!(ring.check(&ed_only), Err(CheckpointProblem::BadSignature));
+        // A hybrid signature under the Ed25519 key id is refused too.
+        let mut long = sign_hybrid(&ml, &l[7]);
+        long.key_id = KEY_ID.into();
+        assert_eq!(ring.check(&long), Err(CheckpointProblem::BadSignature));
+        // A key of any other length is not a key.
+        assert_eq!(KeyRing::new().insert("x", &[0; 33]), Err(InvalidKey));
     }
 }

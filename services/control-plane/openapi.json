@@ -649,7 +649,7 @@
         "description": "A minted agent token (RFC 6749 section 5.1 shape). No `Debug`: the token is a bearer\ncredential for the gateway only.",
         "properties": {
           "access_token": {
-            "description": "EdDSA JWT; claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`.",
+            "description": "JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`); claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`.",
             "readOnly": true,
             "type": "string"
           },
@@ -795,6 +795,10 @@
             "description": "Identifier-typed attributes (ids, hosts, codes, integers) only.",
             "type": "object"
           },
+          "category": {
+            "description": "The area of the console the event belongs to: `secrets`, `gateway` or `workspace` (the\n`category` filter's values).",
+            "type": "string"
+          },
           "digest": {
             "description": "This event's SHA-256 chain digest, lowercase hex.",
             "type": "string"
@@ -832,6 +836,7 @@
           "id",
           "at",
           "kind",
+          "category",
           "actor",
           "outcome",
           "attrs",
@@ -1741,39 +1746,34 @@
         "type": "object"
       },
       "Jwk": {
-        "description": "One public key in the JWKS (RFC 7517, RFC 8037 `OKP`/`Ed25519`).",
+        "description": "One public key in the JWKS: a composite `AKP` key (draft-ietf-jose-pq-composite-sigs).",
         "properties": {
           "alg": {
-            "description": "Always `EdDSA`.",
-            "type": "string"
-          },
-          "crv": {
-            "description": "Always `Ed25519`.",
+            "description": "Always `ML-DSA-44-Ed25519`.",
             "type": "string"
           },
           "kid": {
-            "description": "Key id: the RFC 7638 SHA-256 thumbprint of this key.",
+            "description": "Key id: the RFC 7638 SHA-256 thumbprint of this key (`alg`, `kty`, `pub`).",
             "type": "string"
           },
           "kty": {
-            "description": "Always `OKP`.",
+            "description": "Always `AKP`.",
+            "type": "string"
+          },
+          "pub": {
+            "description": "The composite public key (ML-DSA-44 then Ed25519, 1344 bytes), base64url without\npadding.",
             "type": "string"
           },
           "use": {
             "description": "Always `sig`.",
             "type": "string"
-          },
-          "x": {
-            "description": "The public key, base64url without padding.",
-            "type": "string"
           }
         },
         "required": [
           "kty",
-          "crv",
-          "x",
-          "kid",
           "alg",
+          "pub",
+          "kid",
           "use"
         ],
         "type": "object"
@@ -1878,6 +1878,24 @@
           "workload_identities",
           "relayed_requests_per_month",
           "audit_days"
+        ],
+        "type": "object"
+      },
+      "LoginMethod": {
+        "description": "How the user signed in, for display.",
+        "properties": {
+          "kind": {
+            "description": "`password` for the issuer's own email and password; `google`, `github`, `apple`,\n`microsoft` or `facebook` for those providers; `sso` for any other provider the issuer\nbrokers (a company's SAML or OIDC provider).",
+            "type": "string"
+          },
+          "name": {
+            "description": "The provider's name as people know it: \"Email and password\", \"Google\", or the name the\nissuer gives a company's provider.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
         ],
         "type": "object"
       },
@@ -2072,6 +2090,62 @@
         ],
         "type": "string"
       },
+      "Me": {
+        "description": "The signed-in user's profile.",
+        "properties": {
+          "avatar": {
+            "description": "The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "The name the user chose; null until they set one (a console then shows the name in their\ntoken, else the email).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "description": "From the sign-in provider; read-only. Null when the issuer gave none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email_verified": {
+            "type": "boolean"
+          },
+          "issuer": {
+            "description": "The issuer that vouched for the user (its URL).",
+            "type": "string"
+          },
+          "login": {
+            "$ref": "#/components/schemas/LoginMethod",
+            "description": "How the user signed in for this request's token."
+          },
+          "user_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "email_verified",
+          "display_name",
+          "avatar",
+          "login",
+          "issuer",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "Member": {
         "description": "One member of the bound org. `email` is null for an identity whose issuer gave none.",
         "properties": {
@@ -2087,15 +2161,36 @@
               "null"
             ]
           },
+          "avatar": {
+            "description": "The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "display_name": {
+            "description": "The name the user chose on their settings page; null until they set one.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "email": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "groups": {
+            "description": "The groups the member is in, by name. Read on every plan: a workspace without the\n`groups` feature lists the groups it kept (often none) but cannot change them.",
+            "items": {
+              "$ref": "#/components/schemas/MemberGroup"
+            },
+            "type": "array"
           },
           "role": {
             "$ref": "#/components/schemas/OrgRole"
@@ -2108,10 +2203,87 @@
         "required": [
           "user_id",
           "email",
+          "display_name",
+          "avatar",
           "role",
           "created_at",
           "agents_blocked",
-          "agents_blocked_until"
+          "agents_blocked_until",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "MemberDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Member"
+          },
+          {
+            "properties": {
+              "projects": {
+                "description": "The projects they can open, by name, as the API enforces it for them.",
+                "items": {
+                  "$ref": "#/components/schemas/MemberProject"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "projects"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "One member, with the projects they can open."
+      },
+      "MemberGroup": {
+        "description": "A group a member is in.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "MemberProject": {
+        "description": "One project a member can open, and how.",
+        "properties": {
+          "granted": {
+            "description": "Whether keys or environments of the project were given to them or to one of their groups.",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRole",
+                "description": "Their role on the project (directly, through a group, or as a workspace owner or admin);\nnull when they open it only through keys or environments given to them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "project_id",
+          "name",
+          "role",
+          "granted"
         ],
         "type": "object"
       },
@@ -2353,6 +2525,20 @@
         "required": [
           "agent_id",
           "reason"
+        ],
+        "type": "object"
+      },
+      "NewAvatar": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /v1/me/avatar`.",
+        "properties": {
+          "avatar": {
+            "description": "A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image. A console crops\nand scales the chosen file to a small square before it sends it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "avatar"
         ],
         "type": "object"
       },
@@ -2676,6 +2862,23 @@
         ],
         "type": "object"
       },
+      "NewProjectAvatar": {
+        "additionalProperties": false,
+        "description": "Body of `PUT /v1/projects/{project_id}/avatar`: an image data URL, or null to remove the\npicture. The field must be present.",
+        "properties": {
+          "avatar": {
+            "description": "A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image; null removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "avatar"
+        ],
+        "type": "object"
+      },
       "NewRelayEvent": {
         "additionalProperties": false,
         "description": "One relay event from the gateway. Ids, codes, a host and numbers only: there is no field\nfor a URL, path, query string, header, body or value.",
@@ -2865,8 +3068,8 @@
             "type": "integer"
           },
           "wrapped_dek": {
-            "description": "A0-7 `dek-wrap` blob with alg_id 3 (HPKE), 100 bytes, base64.",
-            "maxLength": 200,
+            "description": "A0-7 `dek-wrap` blob with alg_id 4 (HPKE with X-Wing), 1188 bytes, base64.",
+            "maxLength": 1600,
             "type": "string"
           }
         },
@@ -2906,6 +3109,63 @@
         },
         "required": [
           "value"
+        ],
+        "type": "object"
+      },
+      "NewShare": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_seconds": {
+            "description": "3600, 86400 or 604800.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "description": "What it is, for the list (at most 200 characters). Not shown to whoever opens the link.",
+            "type": "string"
+          },
+          "link_public_key": {
+            "description": "The link key's X-Wing public half, base64 (1216 bytes).",
+            "type": "string"
+          },
+          "lookup": {
+            "description": "The lookup the link's page will send: base64url (no padding) of 32 bytes, a hash of the link key.",
+            "type": "string"
+          },
+          "max_views": {
+            "description": "How many times it can be opened, 1 to 100.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "pasted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PastedValue",
+                "description": "A pasted value. Exactly one of `pasted` and `secret`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secret": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SharedSecret",
+                "description": "A saved secret. Exactly one of `pasted` and `secret`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "expires_in_seconds",
+          "max_views",
+          "lookup",
+          "link_public_key"
         ],
         "type": "object"
       },
@@ -3196,7 +3456,7 @@
       "OAuthToken": {
         "properties": {
           "access_token": {
-            "description": "A 15-minute agent token (EdDSA JWT, audience `gateway`).",
+            "description": "A 15-minute agent token (ML-DSA-44 + Ed25519 JWT, audience `gateway`).",
             "type": "string"
           },
           "expires_in": {
@@ -3261,6 +3521,68 @@
         },
         "required": [
           "grant_type"
+        ],
+        "type": "object"
+      },
+      "OpenShare": {
+        "additionalProperties": false,
+        "properties": {
+          "lookup": {
+            "description": "The lookup the link's page derived from the link key: base64url (no padding) of 32 bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lookup"
+        ],
+        "type": "object"
+      },
+      "OpenedShare": {
+        "description": "What the link's page needs to open the value with the link key. Ciphertext and a sealed key only.",
+        "properties": {
+          "bind_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ciphertext": {
+            "contentEncoding": "base64",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "org_id": {
+            "description": "The org and id the envelope is bound to, and its version.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "views_left": {
+            "description": "Views left after this one.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "wrapped_dek": {
+            "contentEncoding": "base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "org_id",
+          "bind_id",
+          "version",
+          "ciphertext",
+          "wrapped_dek",
+          "expires_at",
+          "views_left"
         ],
         "type": "object"
       },
@@ -3743,15 +4065,36 @@
                     "null"
                   ]
                 },
+                "avatar": {
+                  "description": "The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "display_name": {
+                  "description": "The name the user chose on their settings page; null until they set one.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "email": {
                   "type": [
                     "string",
                     "null"
                   ]
+                },
+                "groups": {
+                  "description": "The groups the member is in, by name. Read on every plan: a workspace without the\n`groups` feature lists the groups it kept (often none) but cannot change them.",
+                  "items": {
+                    "$ref": "#/components/schemas/MemberGroup"
+                  },
+                  "type": "array"
                 },
                 "role": {
                   "$ref": "#/components/schemas/OrgRole"
@@ -3764,10 +4107,13 @@
               "required": [
                 "user_id",
                 "email",
+                "display_name",
+                "avatar",
                 "role",
                 "created_at",
                 "agents_blocked",
-                "agents_blocked_until"
+                "agents_blocked_until",
+                "groups"
               ],
               "type": "object"
             },
@@ -3836,6 +4182,13 @@
           "items": {
             "items": {
               "properties": {
+                "avatar": {
+                  "description": "The project's picture as an image data URL (PNG, JPEG or WebP); null when it has none\n(a console shows its initials).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -3859,6 +4212,7 @@
                 "id",
                 "name",
                 "description",
+                "avatar",
                 "created_at",
                 "updated_at"
               ],
@@ -4025,6 +4379,41 @@
         ],
         "type": "object"
       },
+      "PastedValue": {
+        "additionalProperties": false,
+        "description": "A pasted value, sealed in the browser to the link key: version 1, bound to `(org, bind_id)`.",
+        "properties": {
+          "bind_id": {
+            "description": "The id the browser bound the value to (a fresh UUID).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "ciphertext": {
+            "description": "A0-7 `secret-payload` blob, base64.",
+            "maxLength": 100000,
+            "type": "string"
+          },
+          "project_id": {
+            "description": "The project whose Secret sharing page made it, so it is listed there. The caller must be able to open it.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "wrapped_dek": {
+            "description": "The data key sealed with HPKE to the link key (alg_id 3, 100 bytes), base64.",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bind_id",
+          "ciphertext",
+          "wrapped_dek"
+        ],
+        "type": "object"
+      },
       "Patch": {
         "additionalProperties": false,
         "description": "`PATCH` body for projects and secrets: name and description only (environments take `EnvironmentPatch`).",
@@ -4036,6 +4425,27 @@
             ]
           },
           "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PatchMe": {
+        "additionalProperties": false,
+        "description": "Body of `PATCH /v1/me`. Only the display name can change.",
+        "properties": {
+          "display_name": {
+            "description": "The new display name (trimmed, 1 to 100 characters), or null to go back to the name the\nsign-in provider gives. Left out, it stays.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "description": "Refused with `403`: the email comes from the sign-in provider and cannot be changed here.",
             "type": [
               "string",
               "null"
@@ -4606,6 +5016,13 @@
       },
       "Project": {
         "properties": {
+          "avatar": {
+            "description": "The project's picture as an image data URL (PNG, JPEG or WebP); null when it has none\n(a console shows its initials).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -4629,6 +5046,7 @@
           "id",
           "name",
           "description",
+          "avatar",
           "created_at",
           "updated_at"
         ],
@@ -4976,6 +5394,73 @@
         ],
         "type": "object"
       },
+      "ResealKey": {
+        "description": "An environment's active X-Wing seal key, with its private half still KMS-wrapped. Never the\nkey itself.",
+        "properties": {
+          "environment_id": {
+            "description": "The KMS binding of the private half is (org, environment, version 0).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "key_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "wrap_key_id": {
+            "description": "The KMS key the private half is wrapped under, e.g. `gateway:v1`.",
+            "type": "string"
+          },
+          "wrapped_key": {
+            "contentEncoding": "base64",
+            "description": "A0-7 `dek-wrap` blob of the private half (KMS-wrapped), standard base64 with padding.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "environment_id",
+          "wrap_key_id",
+          "wrapped_key"
+        ],
+        "type": "object"
+      },
+      "ResealPending": {
+        "description": "The org's versions whose data key is still sealed with X25519, oldest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VersionRef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ResealedDek": {
+        "additionalProperties": false,
+        "description": "A data key re-sealed by the gateway to the environment's X-Wing key.",
+        "properties": {
+          "key_id": {
+            "description": "The X-Wing seal key it was sealed to (`ResealKey.key_id`).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "wrapped_dek": {
+            "contentEncoding": "base64",
+            "description": "A0-7 `dek-wrap` blob with `alg_id` 4 (HPKE with X-Wing), 1188 bytes, base64.",
+            "maxLength": 1600,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "wrapped_dek"
+        ],
+        "type": "object"
+      },
       "Restriction": {
         "additionalProperties": false,
         "properties": {
@@ -5029,7 +5514,7 @@
         "type": "object"
       },
       "SealKey": {
-        "description": "An environment's seal key: the public half and the core's Ed25519 signature over\n(org, environment, key id, public key). Public data only: the wrapped private key is never\nreturned.",
+        "description": "An environment's seal key: the public half and the core's hybrid signature over\n(org, environment, key id, public key). Public data only: the wrapped private key is never\nreturned.",
         "properties": {
           "environment_id": {
             "format": "uuid",
@@ -5044,11 +5529,11 @@
             "type": "string"
           },
           "public_key": {
-            "description": "X25519 public key, 32 bytes, base64.",
+            "description": "X-Wing (ML-KEM-768 + X25519) public key, 1216 bytes, base64.",
             "type": "string"
           },
           "signature": {
-            "description": "Ed25519 signature, 64 bytes, base64.",
+            "description": "Ed25519 then ML-DSA-65 signature, 3373 bytes, base64.",
             "type": "string"
           },
           "signing_key_id": {
@@ -5270,6 +5755,181 @@
         ],
         "type": "string"
       },
+      "Share": {
+        "description": "One share link, as its maker and the workspace's owners and admins see it. Never the link, its key or the value.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`secret` for a saved secret, `value` for a pasted value.",
+            "example": "secret",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it is, in the maker's words.",
+            "type": "string"
+          },
+          "max_views": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret_name": {
+            "description": "The saved secret's name (a pasted value has none).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "`active`, `expired`, `used` (no views left) or `revoked`.",
+            "example": "active",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version shared (1 for a pasted value).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "views": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind",
+          "version",
+          "created_at",
+          "expires_at",
+          "views",
+          "max_views",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ShareList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Share"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ShareRewrapTarget": {
+        "description": "What the gateway needs to seal a saved secret's data key to a link. Ids and a public key only.",
+        "properties": {
+          "link_public_key": {
+            "description": "The link key's X-Wing public half, base64.",
+            "type": "string"
+          },
+          "secret_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "share_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "share_id",
+          "secret_id",
+          "version",
+          "link_public_key"
+        ],
+        "type": "object"
+      },
+      "SharedSecret": {
+        "additionalProperties": false,
+        "description": "A saved secret: its current version is shared.",
+        "properties": {
+          "confirm_production": {
+            "description": "Must be `true` for a secret in a production environment: the person confirmed they share production.",
+            "type": "boolean"
+          },
+          "environment_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "secret_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "environment_id",
+          "secret_id"
+        ],
+        "type": "object"
+      },
       "SlackChannel": {
         "description": "Slack is not available yet, so it is only ever `configured: false`.",
         "properties": {
@@ -5355,6 +6015,24 @@
           "projects",
           "agents",
           "workload_identities"
+        ],
+        "type": "object"
+      },
+      "VersionRef": {
+        "description": "One secret version, by id.",
+        "properties": {
+          "secret_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "secret_id",
+          "version"
         ],
         "type": "object"
       },
@@ -6202,6 +6880,95 @@
         ]
       }
     },
+    "/internal/v1/environments/{environment_id}/reseal-key": {
+      "get": {
+        "description": "Made by the core first when the environment has no X-Wing key; an X25519 key is retired then, so versions sealed to it still open.",
+        "operationId": "get_reseal_key",
+        "parameters": [
+          {
+            "description": "Environment id",
+            "in": "path",
+            "name": "environment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The org the gateway acts for",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResealKey"
+                }
+              }
+            },
+            "description": "The key, private half KMS-wrapped"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid service token or org header"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (including another org's secret)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "The environment's X-Wing seal key, private half KMS-wrapped (gateway only)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
     "/internal/v1/gateway/bindings": {
       "put": {
         "description": "The gateway publishes its non-secret binding inventory at startup. The body replaces the org's latest snapshot, which `GET /v1/bindings` serves. Fields are names, hosts, ports, users, databases, header names and similar; a password, header template, a `secret_id` on any kind but `aws`, or any unknown field is a `400`; the `aws` secret id is stored as the join key to `delegate` grants and never served.",
@@ -7005,6 +7772,84 @@
         ]
       }
     },
+    "/internal/v1/reseal/pending": {
+      "get": {
+        "operationId": "list_reseal_pending",
+        "parameters": [
+          {
+            "description": "The org the gateway acts for",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResealPending"
+                }
+              }
+            },
+            "description": "Up to 100 versions, oldest first"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid service token or org header"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (including another org's secret)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "List versions whose data key is still sealed with X25519 (gateway only)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
     "/internal/v1/secrets/{secret_id}/versions/{version}/material": {
       "get": {
         "operationId": "get_secret_version_material",
@@ -7099,6 +7944,200 @@
           }
         ],
         "summary": "Fetch the encrypted material of a secret version (gateway only; no plaintext)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/secrets/{secret_id}/versions/{version}/wrapped-dek": {
+      "put": {
+        "description": "Only a data key sealed with X25519 may be replaced, and only by one sealed to the environment's active X-Wing key. `409` when the version is already re-sealed or the active key changed.",
+        "operationId": "put_resealed_dek",
+        "parameters": [
+          {
+            "description": "Secret id",
+            "in": "path",
+            "name": "secret_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Version number, starting at 1",
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The org the gateway acts for",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResealedDek"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid service token or org header"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such version in the org"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Already re-sealed, or the key is not the environment's active X-Wing key"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request body too large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported media type"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "Store a data key re-sealed to the environment's X-Wing key (gateway only)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/shares/{share_id}": {
+      "get": {
+        "operationId": "get_share_rewrap_target",
+        "parameters": [
+          {
+            "description": "Share id",
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The org the gateway acts for",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareRewrapTarget"
+                }
+              }
+            },
+            "description": "The secret, its version and the link's public key"
+          },
+          "404": {
+            "description": "No such share waiting for its data key in this org"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "A new share of a saved secret, for the gateway to seal its data key to the link (gateway only)",
         "tags": [
           "internal"
         ]
@@ -7860,7 +8899,7 @@
     },
     "/v1/agent-tokens": {
       "post": {
-        "description": "Returns an EdDSA JWT valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.",
+        "description": "Returns a JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`, post-quantum) valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.",
         "operationId": "create_agent_token",
         "requestBody": {
           "content": {
@@ -8988,6 +10027,15 @@
             "description": "Agent session ids, comma-separated: only the gateway events tagged with one of them (what\nthe agent did in that session).",
             "in": "query",
             "name": "session",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Areas of the console, comma-separated: `secrets` (secret values and versions, and who may\nread them), `gateway` (agents, sessions, grants, bindings and every call the gateway made)\nor `workspace` (sign-ins, users, groups, roles and workspace settings). Every code is in\nexactly one area; a code no area names is in `workspace`.",
+            "in": "query",
+            "name": "category",
             "required": false,
             "schema": {
               "type": "string"
@@ -10200,6 +11248,326 @@
         "summary": "Turn one MCP tool on or off for the org",
         "tags": [
           "mcp"
+        ]
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "operationId": "get_me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get the signed-in user's profile",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchMe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Change the signed-in user's display name",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/avatar": {
+      "delete": {
+        "operationId": "delete_my_avatar",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Remove the signed-in user's picture",
+        "tags": [
+          "me"
+        ]
+      },
+      "put": {
+        "operationId": "set_my_avatar",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAvatar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Set the signed-in user's picture",
+        "tags": [
+          "me"
         ]
       }
     },
@@ -12289,6 +13657,82 @@
           "members"
         ]
       },
+      "get": {
+        "operationId": "get_member",
+        "parameters": [
+          {
+            "description": "The member's user id",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "One member, their groups and projects",
+        "tags": [
+          "members"
+        ]
+      },
       "patch": {
         "operationId": "set_member_role",
         "parameters": [
@@ -13529,6 +14973,114 @@
           }
         ],
         "summary": "Update a project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/avatar": {
+      "put": {
+        "operationId": "set_project_avatar",
+        "parameters": [
+          {
+            "description": "Project id",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProjectAvatar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Set or remove a project's picture",
         "tags": [
           "projects"
         ]
@@ -15632,6 +17184,293 @@
         ]
       }
     },
+    "/v1/shares": {
+      "get": {
+        "operationId": "list_shares",
+        "parameters": [
+          {
+            "description": "Only this project's links: its saved secrets', and values pasted on its page.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareList"
+                }
+              }
+            },
+            "description": "Newest first"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Share links: every one for workspace owners and admins, a project's for its admins, your own for anyone else",
+        "tags": [
+          "shares"
+        ]
+      },
+      "post": {
+        "operationId": "create_share",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewShare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Share"
+                }
+              }
+            },
+            "description": "Created. The link is the caller's: it is never returned."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Make a share link for a pasted value or a saved secret (a saved one: workspace owners and admins, project admins)",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/shares/open": {
+      "post": {
+        "operationId": "open_share",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenShare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenedShare"
+                }
+              }
+            },
+            "description": "The sealed value"
+          },
+          "404": {
+            "description": "Unknown, expired, used up or revoked: always the same answer"
+          }
+        },
+        "summary": "Open a share link: counts a view and returns the sealed value (no sign-in; the link key opens it)",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/v1/shares/{share_id}": {
+      "delete": {
+        "operationId": "revoke_share",
+        "parameters": [
+          {
+            "description": "Share id",
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked; the link opens nothing from now on"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Revoke a share link at once and drop its key (its maker, a workspace owner or admin, or the project's admin)",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
     "/v1/workload-identities": {
       "get": {
         "operationId": "list_workload_identities",
@@ -16100,6 +17939,10 @@
     {
       "description": "Sign-in and sign-out markers for the audit ledger; human bearer token only",
       "name": "auth"
+    },
+    {
+      "description": "The signed-in user's own profile: display name, picture and how they signed in; email is read-only; human bearer token only",
+      "name": "me"
     },
     {
       "name": "orgs"

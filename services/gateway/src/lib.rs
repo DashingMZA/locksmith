@@ -32,6 +32,8 @@ pub mod org_app;
 pub mod pg;
 pub mod pin;
 pub mod relay;
+pub mod reseal;
+pub mod share_rewrap;
 pub mod short_lived;
 pub mod ssm_env;
 pub mod tenants;

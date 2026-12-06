@@ -22,16 +22,19 @@ pub mod extract;
 mod gateway_bindings;
 mod internal;
 mod mcp;
+mod me;
 mod members;
 mod notifications;
 mod oauth;
 mod orgs;
 pub(crate) mod policies;
 pub(crate) mod projects;
+mod reseal;
 mod responses;
 mod sealed;
 pub(crate) mod secrets;
 mod session;
+mod shares;
 pub(crate) mod versions;
 mod workload_identities;
 mod workload_tokens;
@@ -63,7 +66,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(orgs::get_current))
         .routes(routes!(orgs::get_icon, orgs::set_icon))
         .routes(routes!(members::list))
-        .routes(routes!(members::set_role, members::remove))
+        .routes(routes!(members::read, members::set_role, members::remove))
         .routes(routes!(members::invite, members::invites))
         .routes(routes!(members::revoke))
         .routes(routes!(members::accept))
@@ -104,6 +107,7 @@ pub fn router() -> OpenApiRouter<AppState> {
             projects::patch,
             projects::delete
         ))
+        .routes(routes!(projects::set_avatar))
         .routes(routes!(environments::create, environments::list))
         .routes(routes!(
             environments::get_one,
@@ -149,6 +153,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(workload_tokens::exchange))
         .routes(routes!(session::sign_in))
         .routes(routes!(session::sign_out))
+        .routes(routes!(me::get, me::patch))
+        .routes(routes!(me::set_avatar, me::delete_avatar))
         .routes(routes!(audit::list_events))
         .routes(routes!(audit::status))
         .routes(routes!(bindings::list))
@@ -157,7 +163,14 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(mcp::update_tool))
         .routes(routes!(mcp::list_clients))
         .routes(routes!(mcp::revoke_client))
+        .routes(routes!(shares::list, shares::create))
+        .routes(routes!(shares::revoke))
+        .routes(routes!(shares::open))
+        .routes(routes!(shares::rewrap_target))
         .routes(routes!(internal::material))
+        .routes(routes!(reseal::pending))
+        .routes(routes!(reseal::key))
+        .routes(routes!(reseal::store))
         .routes(routes!(internal::agent_grants))
         .routes(routes!(internal::agent_tool_settings))
         .routes(routes!(internal::append_agent_mcp_call))

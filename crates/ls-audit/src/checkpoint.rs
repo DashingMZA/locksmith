@@ -73,12 +73,13 @@ impl CheckpointBody {
 }
 
 /// A stored checkpoint: the body, the signing key's id (`<name>:<version>`, e.g.
-/// `audit-checkpoint:1`) and the Ed25519 signature over [`CheckpointBody::message`].
+/// `audit-checkpoint:1`) and the signature over [`CheckpointBody::message`]: Ed25519 (64 bytes),
+/// or Ed25519 then ML-DSA-65 for a hybrid key ([`crate::hybrid`], 3373 bytes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedCheckpoint {
     pub body: CheckpointBody,
     pub key_id: String,
-    pub signature: [u8; 64],
+    pub signature: Vec<u8>,
 }
 
 #[cfg(test)]

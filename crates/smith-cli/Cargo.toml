@@ -39,7 +39,7 @@ ls-connector = { path = "../ls-connector" }
 secrecy = "0.10"
 url = "2"
 # `smith doctor` db.gateway: TLS probe of the Postgres gateway listener (same pins as ls-proxy).
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 rustls-native-certs = "0.8"
 webpki-roots = "1"
 ls-hooks = { version = "0.0.1-alpha.4", path = "../ls-hooks" }

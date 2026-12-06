@@ -123,8 +123,20 @@ async function open(): Promise<boolean> {
   return true;
 }
 
+/** A share link is #/s/<key>: it opens for anyone who has it, signed in or not, and never loads the console. */
+const shareKey = /^#\/s\/([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
+
 try {
-  if (await open()) {
+  if (shareKey) {
+    const { SharedLinkPage } = await import("./Sharing");
+    const { Toaster } = await import("@locksmith-hq/ui/sonner");
+    root.render(
+      <StrictMode>
+        <SharedLinkPage client={url ? createClient("", url.replace(/\/$/, "")) : undefined} linkKey={shareKey} />
+        <Toaster />
+      </StrictMode>,
+    );
+  } else if (await open()) {
     // Imported after the load: the console's stores copy ./data when their modules are first evaluated.
     const { Console } = await import("./Console");
     // Paid pages register themselves when a build has them. This folder is git-ignored and empty in the open build.

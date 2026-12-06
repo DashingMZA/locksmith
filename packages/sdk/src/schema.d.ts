@@ -195,6 +195,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/environments/{environment_id}/reseal-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The environment's X-Wing seal key, private half KMS-wrapped (gateway only)
+         * @description Made by the core first when the environment has no X-Wing key; an X25519 key is retired then, so versions sealed to it still open.
+         */
+        get: operations["get_reseal_key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/gateway/bindings": {
         parameters: {
             query?: never;
@@ -349,6 +369,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/reseal/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List versions whose data key is still sealed with X25519 (gateway only) */
+        get: operations["list_reseal_pending"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/secrets/{secret_id}/versions/{version}/material": {
         parameters: {
             query?: never;
@@ -358,6 +395,43 @@ export interface paths {
         };
         /** Fetch the encrypted material of a secret version (gateway only; no plaintext) */
         get: operations["get_secret_version_material"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/secrets/{secret_id}/versions/{version}/wrapped-dek": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store a data key re-sealed to the environment's X-Wing key (gateway only)
+         * @description Only a data key sealed with X25519 may be replaced, and only by one sealed to the environment's active X-Wing key. `409` when the version is already re-sealed or the active key changed.
+         */
+        put: operations["put_resealed_dek"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A new share of a saved secret, for the gateway to seal its data key to the link (gateway only) */
+        get: operations["get_share_rewrap_target"];
         put?: never;
         post?: never;
         delete?: never;
@@ -524,7 +598,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange an enrollment secret for a short-lived agent token
-         * @description Returns an EdDSA JWT valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.
+         * @description Returns a JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`, post-quantum) valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.
          */
         post: operations["create_agent_token"];
         delete?: never;
@@ -872,6 +946,42 @@ export interface paths {
         put: operations["update_mcp_tool_setting"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the signed-in user's profile */
+        get: operations["get_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the signed-in user's display name */
+        patch: operations["patch_me"];
+        trace?: never;
+    };
+    "/v1/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the signed-in user's picture */
+        put: operations["set_my_avatar"];
+        post?: never;
+        /** Remove the signed-in user's picture */
+        delete: operations["delete_my_avatar"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1231,7 +1341,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** One member, their groups and projects */
+        get: operations["get_member"];
         put?: never;
         post?: never;
         /** Remove a member, or leave */
@@ -1372,6 +1483,23 @@ export interface paths {
         head?: never;
         /** Update a project */
         patch: operations["update_project"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or remove a project's picture */
+        put: operations["set_project_avatar"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/projects/{project_id}/environments": {
@@ -1573,6 +1701,58 @@ export interface paths {
          * @description Agents of the person lose production secrets within the gateway's 10-second grant cache.
          */
         delete: operations["remove_production_access"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Share links: every one for workspace owners and admins, a project's for its admins, your own for anyone else */
+        get: operations["list_shares"];
+        put?: never;
+        /** Make a share link for a pasted value or a saved secret (a saved one: workspace owners and admins, project admins) */
+        post: operations["create_share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shares/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open a share link: counts a view and returns the sealed value (no sign-in; the link key opens it) */
+        post: operations["open_share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a share link at once and drop its key (its maker, a workspace owner or admin, or the project's admin) */
+        delete: operations["revoke_share"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1896,7 +2076,7 @@ export interface components {
          *     credential for the gateway only.
          */
         AgentToken: {
-            /** @description EdDSA JWT; claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`. */
+            /** @description JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`); claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`. */
             readonly access_token: string;
             /** Format: date-time */
             expires_at: string;
@@ -1960,6 +2140,11 @@ export interface components {
             at: string;
             /** @description Identifier-typed attributes (ids, hosts, codes, integers) only. */
             attrs: Record<string, never>;
+            /**
+             * @description The area of the console the event belongs to: `secrets`, `gateway` or `workspace` (the
+             *     `category` filter's values).
+             */
+            category: string;
             /** @description This event's SHA-256 chain digest, lowercase hex. */
             digest: string;
             /** Format: uuid */
@@ -2291,20 +2476,21 @@ export interface components {
              */
             readonly token: string;
         };
-        /** @description One public key in the JWKS (RFC 7517, RFC 8037 `OKP`/`Ed25519`). */
+        /** @description One public key in the JWKS: a composite `AKP` key (draft-ietf-jose-pq-composite-sigs). */
         Jwk: {
-            /** @description Always `EdDSA`. */
+            /** @description Always `ML-DSA-44-Ed25519`. */
             alg: string;
-            /** @description Always `Ed25519`. */
-            crv: string;
-            /** @description Key id: the RFC 7638 SHA-256 thumbprint of this key. */
+            /** @description Key id: the RFC 7638 SHA-256 thumbprint of this key (`alg`, `kty`, `pub`). */
             kid: string;
-            /** @description Always `OKP`. */
+            /** @description Always `AKP`. */
             kty: string;
+            /**
+             * @description The composite public key (ML-DSA-44 then Ed25519, 1344 bytes), base64url without
+             *     padding.
+             */
+            pub: string;
             /** @description Always `sig`. */
             use: string;
-            /** @description The public key, base64url without padding. */
-            x: string;
         };
         /** @description The JWK set published at `/.well-known/jwks.json`. Public keys only. */
         JwkSet: {
@@ -2338,6 +2524,20 @@ export interface components {
             users: number | null;
             /** Format: int64 */
             workload_identities: number | null;
+        };
+        /** @description How the user signed in, for display. */
+        LoginMethod: {
+            /**
+             * @description `password` for the issuer's own email and password; `google`, `github`, `apple`,
+             *     `microsoft` or `facebook` for those providers; `sso` for any other provider the issuer
+             *     brokers (a company's SAML or OIDC provider).
+             */
+            kind: string;
+            /**
+             * @description The provider's name as people know it: "Email and password", "Google", or the name the
+             *     issuer gives a company's provider.
+             */
+            name: string;
         };
         /**
          * @description The outcome of an agent MCP call.
@@ -2418,6 +2618,27 @@ export interface components {
          * @enum {string}
          */
         McpUpstreamReason: "hide" | "deny" | "hold" | "unknown_tool" | "policy_unavailable" | "catalogue_unavailable" | "denied" | "denied_address" | "upstream_unreachable" | "secret_unavailable" | "secret_unusable" | "upstream_error" | "upstream_unsupported" | "upstream_timeout" | "redaction_failed" | "internal";
+        /** @description The signed-in user's profile. */
+        Me: {
+            /** @description The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none. */
+            avatar: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description The name the user chose; null until they set one (a console then shows the name in their
+             *     token, else the email).
+             */
+            display_name: string | null;
+            /** @description From the sign-in provider; read-only. Null when the issuer gave none. */
+            email: string | null;
+            email_verified: boolean;
+            /** @description The issuer that vouched for the user (its URL). */
+            issuer: string;
+            /** @description How the user signed in for this request's token. */
+            login: components["schemas"]["LoginMethod"];
+            /** Format: uuid */
+            user_id: string;
+        };
         /** @description One member of the bound org. `email` is null for an identity whose issuer gave none. */
         Member: {
             /**
@@ -2431,12 +2652,41 @@ export interface components {
              *     when they are not blocked.
              */
             agents_blocked_until: string | null;
+            /** @description The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none. */
+            avatar: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description The name the user chose on their settings page; null until they set one. */
+            display_name: string | null;
             email: string | null;
+            /**
+             * @description The groups the member is in, by name. Read on every plan: a workspace without the
+             *     `groups` feature lists the groups it kept (often none) but cannot change them.
+             */
+            groups: components["schemas"]["MemberGroup"][];
             role: components["schemas"]["OrgRole"];
             /** Format: uuid */
             user_id: string;
+        };
+        /** @description One member, with the projects they can open. */
+        MemberDetail: components["schemas"]["Member"] & {
+            /** @description The projects they can open, by name, as the API enforces it for them. */
+            projects: components["schemas"]["MemberProject"][];
+        };
+        /** @description A group a member is in. */
+        MemberGroup: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description One project a member can open, and how. */
+        MemberProject: {
+            /** @description Whether keys or environments of the project were given to them or to one of their groups. */
+            granted: boolean;
+            name: string;
+            /** Format: uuid */
+            project_id: string;
+            role: components["schemas"]["ProjectRole"] | null;
         };
         NewAccessGrant: {
             /** @description Also write new versions (default: see it and let their agents use it). */
@@ -2540,6 +2790,14 @@ export interface components {
              *     (`session_id`). Never stored: the ledger gets the session's id only.
              */
             token_jti?: string | null;
+        };
+        /** @description Body of `PUT /v1/me/avatar`. */
+        NewAvatar: {
+            /**
+             * @description A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image. A console crops
+             *     and scales the chosen file to a small square before it sends it.
+             */
+            avatar: string;
         };
         NewDefaultEnvironment: {
             name: string;
@@ -2677,6 +2935,14 @@ export interface components {
             name: string;
         };
         /**
+         * @description Body of `PUT /v1/projects/{project_id}/avatar`: an image data URL, or null to remove the
+         *     picture. The field must be present.
+         */
+        NewProjectAvatar: {
+            /** @description A PNG, JPEG or WebP image as a base64 data URL, at most 64 KB of image; null removes it. */
+            avatar: string | null;
+        };
+        /**
          * @description One relay event from the gateway. Ids, codes, a host and numbers only: there is no field
          *     for a URL, path, query string, header, body or value.
          */
@@ -2780,7 +3046,7 @@ export interface components {
              *     is fixed before sealing.
              */
             version: number;
-            /** @description A0-7 `dek-wrap` blob with alg_id 3 (HPKE), 100 bytes, base64. */
+            /** @description A0-7 `dek-wrap` blob with alg_id 4 (HPKE with X-Wing), 1188 bytes, base64. */
             wrapped_dek: string;
         };
         NewSecret: {
@@ -2794,6 +3060,26 @@ export interface components {
              * @description The secret value (UTF-8). Write-only: no endpoint ever returns it.
              */
             value: string;
+        };
+        NewShare: {
+            /**
+             * Format: int64
+             * @description 3600, 86400 or 604800.
+             */
+            expires_in_seconds: number;
+            /** @description What it is, for the list (at most 200 characters). Not shown to whoever opens the link. */
+            label: string;
+            /** @description The link key's X-Wing public half, base64 (1216 bytes). */
+            link_public_key: string;
+            /** @description The lookup the link's page will send: base64url (no padding) of 32 bytes, a hash of the link key. */
+            lookup: string;
+            /**
+             * Format: int32
+             * @description How many times it can be opened, 1 to 100.
+             */
+            max_views: number;
+            pasted?: components["schemas"]["PastedValue"] | null;
+            secret?: components["schemas"]["SharedSecret"] | null;
         };
         NewWorkloadIdentity: {
             /**
@@ -2890,7 +3176,7 @@ export interface components {
             token_endpoint_auth_methods_supported: string[];
         };
         OAuthToken: {
-            /** @description A 15-minute agent token (EdDSA JWT, audience `gateway`). */
+            /** @description A 15-minute agent token (ML-DSA-44 + Ed25519 JWT, audience `gateway`). */
             access_token: string;
             /**
              * Format: int64
@@ -2910,6 +3196,32 @@ export interface components {
             grant_type: string;
             redirect_uri?: string | null;
             refresh_token?: string | null;
+        };
+        OpenShare: {
+            /** @description The lookup the link's page derived from the link key: base64url (no padding) of 32 bytes. */
+            lookup: string;
+        };
+        /** @description What the link's page needs to open the value with the link key. Ciphertext and a sealed key only. */
+        OpenedShare: {
+            /** Format: uuid */
+            bind_id: string;
+            ciphertext: string;
+            /** Format: date-time */
+            expires_at: string;
+            label: string;
+            /**
+             * Format: uuid
+             * @description The org and id the envelope is bound to, and its version.
+             */
+            org_id: string;
+            /** Format: int32 */
+            version: number;
+            /**
+             * Format: int32
+             * @description Views left after this one.
+             */
+            views_left: number;
+            wrapped_dek: string;
         };
         Org: {
             /** Format: date-time */
@@ -3074,9 +3386,18 @@ export interface components {
                  *     when they are not blocked.
                  */
                 agents_blocked_until: string | null;
+                /** @description The user's picture as an image data URL (PNG, JPEG or WebP); null when they have none. */
+                avatar: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /** @description The name the user chose on their settings page; null until they set one. */
+                display_name: string | null;
                 email: string | null;
+                /**
+                 * @description The groups the member is in, by name. Read on every plan: a workspace without the
+                 *     `groups` feature lists the groups it kept (often none) but cannot change them.
+                 */
+                groups: components["schemas"]["MemberGroup"][];
                 role: components["schemas"]["OrgRole"];
                 /** Format: uuid */
                 user_id: string;
@@ -3099,6 +3420,11 @@ export interface components {
         /** @description One page of a list. `next` is absent on the last page. */
         Paged_Project: {
             items: {
+                /**
+                 * @description The project's picture as an image data URL (PNG, JPEG or WebP); null when it has none
+                 *     (a console shows its initials).
+                 */
+                avatar: string | null;
                 /** Format: date-time */
                 created_at: string;
                 description: string;
@@ -3160,10 +3486,37 @@ export interface components {
             }[];
             next?: string | null;
         };
+        /** @description A pasted value, sealed in the browser to the link key: version 1, bound to `(org, bind_id)`. */
+        PastedValue: {
+            /**
+             * Format: uuid
+             * @description The id the browser bound the value to (a fresh UUID).
+             */
+            bind_id: string;
+            /** @description A0-7 `secret-payload` blob, base64. */
+            ciphertext: string;
+            /**
+             * Format: uuid
+             * @description The project whose Secret sharing page made it, so it is listed there. The caller must be able to open it.
+             */
+            project_id?: string | null;
+            /** @description The data key sealed with HPKE to the link key (alg_id 3, 100 bytes), base64. */
+            wrapped_dek: string;
+        };
         /** @description `PATCH` body for projects and secrets: name and description only (environments take `EnvironmentPatch`). */
         Patch: {
             description?: string | null;
             name?: string | null;
+        };
+        /** @description Body of `PATCH /v1/me`. Only the display name can change. */
+        PatchMe: {
+            /**
+             * @description The new display name (trimmed, 1 to 100 characters), or null to go back to the name the
+             *     sign-in provider gives. Left out, it stays.
+             */
+            display_name?: string | null;
+            /** @description Refused with `403`: the email comes from the sign-in provider and cannot be changed here. */
+            email?: string | null;
         };
         PatchMember: {
             role: components["schemas"]["OrgRole"];
@@ -3344,6 +3697,11 @@ export interface components {
             last_user_agent: string | null;
         };
         Project: {
+            /**
+             * @description The project's picture as an image data URL (PNG, JPEG or WebP); null when it has none
+             *     (a console shows its initials).
+             */
+            avatar: string | null;
             /** Format: date-time */
             created_at: string;
             description: string;
@@ -3472,6 +3830,37 @@ export interface components {
             /** @description The caller's `User-Agent`, as sent; stored without control characters, at most 512. */
             user_agent?: string | null;
         };
+        /**
+         * @description An environment's active X-Wing seal key, with its private half still KMS-wrapped. Never the
+         *     key itself.
+         */
+        ResealKey: {
+            /**
+             * Format: uuid
+             * @description The KMS binding of the private half is (org, environment, version 0).
+             */
+            environment_id: string;
+            /** Format: uuid */
+            key_id: string;
+            /** @description The KMS key the private half is wrapped under, e.g. `gateway:v1`. */
+            wrap_key_id: string;
+            /** @description A0-7 `dek-wrap` blob of the private half (KMS-wrapped), standard base64 with padding. */
+            wrapped_key: string;
+        };
+        /** @description The org's versions whose data key is still sealed with X25519, oldest first. */
+        ResealPending: {
+            items: components["schemas"]["VersionRef"][];
+        };
+        /** @description A data key re-sealed by the gateway to the environment's X-Wing key. */
+        ResealedDek: {
+            /**
+             * Format: uuid
+             * @description The X-Wing seal key it was sealed to (`ResealKey.key_id`).
+             */
+            key_id: string;
+            /** @description A0-7 `dek-wrap` blob with `alg_id` 4 (HPKE with X-Wing), 1188 bytes, base64. */
+            wrapped_dek: string;
+        };
         Restriction: {
             restricted: boolean;
         };
@@ -3489,7 +3878,7 @@ export interface components {
             revoked: number;
         };
         /**
-         * @description An environment's seal key: the public half and the core's Ed25519 signature over
+         * @description An environment's seal key: the public half and the core's hybrid signature over
          *     (org, environment, key id, public key). Public data only: the wrapped private key is never
          *     returned.
          */
@@ -3500,9 +3889,9 @@ export interface components {
             key_id: string;
             /** Format: uuid */
             org_id: string;
-            /** @description X25519 public key, 32 bytes, base64. */
+            /** @description X-Wing (ML-KEM-768 + X25519) public key, 1216 bytes, base64. */
             public_key: string;
-            /** @description Ed25519 signature, 64 bytes, base64. */
+            /** @description Ed25519 then ML-DSA-65 signature, 3373 bytes, base64. */
             signature: string;
             signing_key_id: string;
         };
@@ -3588,6 +3977,74 @@ export interface components {
         };
         /** @enum {string} */
         SessionState: "live" | "expired" | "revoked";
+        /** @description One share link, as its maker and the workspace's owners and admins see it. Never the link, its key or the value. */
+        Share: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            created_by?: string | null;
+            created_by_email?: string | null;
+            /** Format: uuid */
+            environment_id?: string | null;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `secret` for a saved secret, `value` for a pasted value.
+             * @example secret
+             */
+            kind: string;
+            /** @description What it is, in the maker's words. */
+            label: string;
+            /** Format: int32 */
+            max_views: number;
+            /** Format: uuid */
+            project_id?: string | null;
+            /** Format: date-time */
+            revoked_at?: string | null;
+            /** Format: uuid */
+            secret_id?: string | null;
+            /** @description The saved secret's name (a pasted value has none). */
+            secret_name?: string | null;
+            /**
+             * @description `active`, `expired`, `used` (no views left) or `revoked`.
+             * @example active
+             */
+            state: string;
+            /**
+             * Format: int32
+             * @description The version shared (1 for a pasted value).
+             */
+            version: number;
+            /** Format: int32 */
+            views: number;
+        };
+        ShareList: {
+            items: components["schemas"]["Share"][];
+        };
+        /** @description What the gateway needs to seal a saved secret's data key to a link. Ids and a public key only. */
+        ShareRewrapTarget: {
+            /** @description The link key's X-Wing public half, base64. */
+            link_public_key: string;
+            /** Format: uuid */
+            secret_id: string;
+            /** Format: uuid */
+            share_id: string;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A saved secret: its current version is shared. */
+        SharedSecret: {
+            /** @description Must be `true` for a secret in a production environment: the person confirmed they share production. */
+            confirm_production?: boolean;
+            /** Format: uuid */
+            environment_id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            secret_id: string;
+        };
         /** @description Slack is not available yet, so it is only ever `configured: false`. */
         SlackChannel: {
             configured: boolean;
@@ -3622,6 +4079,13 @@ export interface components {
             users: number;
             /** Format: int64 */
             workload_identities: number;
+        };
+        /** @description One secret version, by id. */
+        VersionRef: {
+            /** Format: uuid */
+            secret_id: string;
+            /** Format: int32 */
+            version: number;
         };
         /**
          * @description A trust policy. The `handle` is the non-secret routing value a workload sends to the
@@ -4209,6 +4673,68 @@ export interface operations {
             };
             /** @description Unsupported media type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_reseal_key: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The org the gateway acts for */
+                "X-Locksmith-Org": string;
+            };
+            path: {
+                /** @description Environment id */
+                environment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key, private half KMS-wrapped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResealKey"];
+                };
+            };
+            /** @description Missing or invalid service token or org header */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found (including another org's secret) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4834,6 +5360,65 @@ export interface operations {
             };
         };
     };
+    list_reseal_pending: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The org the gateway acts for */
+                "X-Locksmith-Org": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 100 versions, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResealPending"];
+                };
+            };
+            /** @description Missing or invalid service token or org header */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found (including another org's secret) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_secret_version_material: {
         parameters: {
             query?: never;
@@ -4895,6 +5480,141 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+        };
+    };
+    put_resealed_dek: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The org the gateway acts for */
+                "X-Locksmith-Org": string;
+            };
+            path: {
+                /** @description Secret id */
+                secret_id: string;
+                /** @description Version number, starting at 1 */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResealedDek"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid service token or org header */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such version in the org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Already re-sealed, or the key is not the environment's active X-Wing key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported media type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_share_rewrap_target: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The org the gateway acts for */
+                "X-Locksmith-Org": string;
+            };
+            path: {
+                /** @description Share id */
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The secret, its version and the link's public key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareRewrapTarget"];
+                };
+            };
+            /** @description No such share waiting for its data key in this org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -6299,6 +7019,13 @@ export interface operations {
                  *     the agent did in that session).
                  */
                 session?: string;
+                /**
+                 * @description Areas of the console, comma-separated: `secrets` (secret values and versions, and who may
+                 *     read them), `gateway` (agents, sessions, grants, bindings and every call the gateway made)
+                 *     or `workspace` (sign-ins, users, groups, roles and workspace settings). Every code is in
+                 *     exactly one area; a code no area names is in `workspace`.
+                 */
+                category?: string;
                 /** @description RFC 3339; events at or after it. */
                 from?: string;
                 /** @description RFC 3339; events before it. */
@@ -7216,6 +7943,292 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["McpToolSetting"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patch_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchMe"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_my_avatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAvatar"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_my_avatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
                 };
             };
             /** @description Invalid request */
@@ -8892,6 +9905,65 @@ export interface operations {
             };
         };
     };
+    get_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The member's user id */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberDetail"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     remove_member: {
         parameters: {
             query?: never;
@@ -9857,6 +10929,87 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Patch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    set_project_avatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project id */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProjectAvatar"];
             };
         };
         responses: {
@@ -11321,6 +12474,240 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_shares: {
+        parameters: {
+            query?: {
+                /** @description Only this project's links: its saved secrets', and values pasted on its page. */
+                project_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareList"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewShare"];
+            };
+        };
+        responses: {
+            /** @description Created. The link is the caller's: it is never returned. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Share"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    open_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenShare"];
+            };
+        };
+        responses: {
+            /** @description The sealed value */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedShare"];
+                };
+            };
+            /** @description Unknown, expired, used up or revoked: always the same answer */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    revoke_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Share id */
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked; the link opens nothing from now on */
             204: {
                 headers: {
                     [name: string]: unknown;

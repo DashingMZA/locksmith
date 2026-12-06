@@ -1,6 +1,6 @@
 [package]
 name = "ls-agent-token"
-description = "Agent tokens: short-lived EdDSA JWTs minted by the control plane and verified by the gateway (shared by the control plane and the core service)."
+description = "Agent tokens: short-lived post-quantum (ML-DSA-44 + Ed25519) JWTs minted by the control plane and verified by the gateway (shared by the control plane and the core service)."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -12,8 +12,11 @@ workspace = true
 [dependencies]
 ls-crypto = { path = "../ls-crypto" }
 base64 = "0.22"
-ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast", "pkcs8", "zeroize"] }
-jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
+# The post-quantum half of the composite ML-DSA-44-Ed25519 signature (src/composite.rs). RustCrypto, unaudited: only
+# ever used together with Ed25519.
+ml-dsa = { version = "0.1.2", default-features = false, features = ["zeroize"] }
+serde_json = { workspace = true }
 serde = { workspace = true }
 sha2 = "0.10"
 time = { version = "0.3.55" }

@@ -34,7 +34,7 @@ impl CheckpointSigner for FakeSigner {
         Box::pin(async move {
             Ok(Signed {
                 key_id: "audit-checkpoint:1".into(),
-                signature: [7u8; 64],
+                signature: vec![7u8; 64],
             })
         })
     }

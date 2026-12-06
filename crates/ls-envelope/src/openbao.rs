@@ -67,7 +67,7 @@ pub struct OpenBaoTransit {
 impl OpenBaoTransit {
     /// `addr` is the OpenBao base URL (`http://127.0.0.1:8200`); `key` is the transit key
     /// name and the version new wraps use. Mount defaults to `transit`. The default client
-    /// verifies TLS against the OS trust store (rustls, ring), follows no redirects, ignores
+    /// verifies TLS against the OS trust store (rustls, aws-lc-rs), follows no redirects, ignores
     /// proxy environment variables and times out after 10 s.
     pub fn new(addr: &str, key: WrapKeyId, token: BaoToken) -> Result<Self, WrapError> {
         Self::with_client(default_client()?, addr, key, token)

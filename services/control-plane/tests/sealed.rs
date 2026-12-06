@@ -9,12 +9,16 @@ use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use common::people::World;
+use ls_control_plane::auth::ServiceToken;
 use ls_control_plane::db::sql;
 use ls_control_plane::seal_keys::{ProvisionedSealKey, SealKeyError, SealKeyFuture, SealKeySource};
+use secrecy::SecretString;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 const SIGNING_KEY: &str = "seal-sign:0102030405060708";
+// Test-only token value.
+const GATEWAY_TOKEN: &str = "test-only-gateway-service-token-0123456789";
 
 /// Stands in for the core: counts the keys it made and can be switched off.
 #[derive(Default)]
@@ -34,10 +38,10 @@ impl SealKeySource for FakeCore {
             self.asked.lock().unwrap().push((org_id, environment_id));
             Ok(ProvisionedSealKey {
                 key_id: Uuid::now_v7(),
-                public_key: [7; 32],
+                public_key: vec![7; 1216],
                 wrapped_private_key: vec![8; 80],
                 wrap_key_id: "gateway:v1".to_owned(),
-                signature: [9; 64],
+                signature: vec![9; 64 + 3309],
                 signing_key_id: SIGNING_KEY.to_owned(),
             })
         })
@@ -89,7 +93,11 @@ async fn new_org(w: &World, name: &str) -> Uuid {
 async fn setup(name: &str) -> Setup {
     let core = Arc::new(FakeCore::default());
     let source: Arc<dyn SealKeySource> = core.clone();
-    let w = World::start_with(|s| s.with_seal_keys(source)).await;
+    let w = World::start_with(|s| {
+        s.with_seal_keys(source)
+            .with_service_token(ServiceToken::new(SecretString::from(GATEWAY_TOKEN)))
+    })
+    .await;
     let org = new_org(&w, name).await;
     let other = new_org(&w, &format!("{name}-other")).await;
     let mut c = w.pg.admin().await;
@@ -142,7 +150,7 @@ fn sealed(key: &str, version: u32) -> Value {
         "version": version,
         "key_id": key,
         "ciphertext": blob(1, "0198c0de-0000-7000-8000-00000000d0d0", 72),
-        "wrapped_dek": blob(3, key, 100),
+        "wrapped_dek": blob(4, key, 1188),
     })
 }
 
@@ -171,8 +179,8 @@ async fn a_seal_key_is_made_once_per_environment_and_returned_without_the_privat
     assert_eq!(k["org_id"], s.org.to_string());
     assert_eq!(k["environment_id"], s.env_id.to_string());
     assert_eq!(k["signing_key_id"], SIGNING_KEY);
-    assert_eq!(k["public_key"], B64.encode([7u8; 32]));
-    assert_eq!(k["signature"], B64.encode([9u8; 64]));
+    assert_eq!(k["public_key"], B64.encode([7u8; 1216]));
+    assert_eq!(k["signature"], B64.encode([9u8; 64 + 3309]));
 
     assert_eq!(s.key().await, k);
     assert_eq!(s.core.made.load(Ordering::SeqCst), 1);
@@ -184,6 +192,51 @@ async fn a_seal_key_is_made_once_per_environment_and_returned_without_the_privat
     let nobody = s.w.anonymous().get(&uri).await;
     nobody.expect(StatusCode::UNAUTHORIZED);
     assert_eq!(s.core.made.load(Ordering::SeqCst), 1);
+}
+
+/// An environment whose active key predates X-Wing (an X25519 key, Ed25519-only signature) gets a
+/// new X-Wing key on its next read; the old key is retired, not deleted, so versions sealed to it
+/// still open at the gateway, and a write still naming it is told to re-seal.
+#[tokio::test]
+async fn an_x25519_seal_key_is_replaced_on_next_read() {
+    let s = setup("seal-rotate").await;
+    let old = s.key().await;
+    let old_id: Uuid = old["key_id"].as_str().unwrap().parse().unwrap();
+    s.w.exec(
+        "UPDATE environment_seal_keys SET public_key = decode(repeat('07', 32), 'hex'), \
+         signature = decode(repeat('09', 64), 'hex') WHERE id = $1",
+        &[old_id],
+    )
+    .await;
+
+    let new = s.key().await;
+    assert_ne!(new["key_id"], old["key_id"]);
+    assert_eq!(new["public_key"], B64.encode([7u8; 1216]));
+    assert_eq!(s.core.made.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        s.w.count("environment_seal_keys", s.org, "status = 'active'")
+            .await,
+        1
+    );
+    assert_eq!(
+        s.w.count("environment_seal_keys", s.org, "status = 'retired'")
+            .await,
+        1
+    );
+    // Stable from now on: the X-Wing key is not replaced again.
+    assert_eq!(s.key().await, new);
+    assert_eq!(s.core.made.load(Ordering::SeqCst), 2);
+
+    // A client still holding the old key id is told the key changed.
+    let r = s
+        .post(json!({
+            "version": 1,
+            "key_id": old_id.to_string(),
+            "ciphertext": blob(1, &Uuid::now_v7().to_string(), 64),
+            "wrapped_dek": blob(4, &old_id.to_string(), 1188),
+        }))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
 }
 
 #[tokio::test]
@@ -410,11 +463,13 @@ async fn a_plaintext_value_malformed_blobs_and_another_key_are_refused() {
         with(good.clone(), "ciphertext", json!("not base64")),
         // A payload shorter than a header, nonce and tag.
         with(good.clone(), "ciphertext", json!(blob(1, key, 47))),
-        // A data key that is not an HPKE wrap, or not 100 bytes.
-        with(good.clone(), "wrapped_dek", json!(blob(1, key, 100))),
-        with(good.clone(), "wrapped_dek", json!(blob(3, key, 80))),
+        // A data key that is not an X-Wing HPKE wrap, or not 1188 bytes.
+        with(good.clone(), "wrapped_dek", json!(blob(1, key, 1188))),
+        with(good.clone(), "wrapped_dek", json!(blob(4, key, 100))),
+        // Sealed to an X25519 key (alg_id 3), the pre-X-Wing format.
+        with(good.clone(), "wrapped_dek", json!(blob(3, key, 100))),
         // Sealed to another key than the one named.
-        with(good.clone(), "wrapped_dek", json!(blob(3, stranger, 100))),
+        with(good.clone(), "wrapped_dek", json!(blob(4, stranger, 1188))),
         with(good.clone(), "version", json!(0)),
         with(good.clone(), "version", json!("1")),
     ];
@@ -439,4 +494,182 @@ async fn a_plaintext_value_malformed_blobs_and_another_key_are_refused() {
         .await
         .expect(StatusCode::NOT_FOUND);
     assert_eq!(s.w.count("secret_versions", s.org, "true").await, 0);
+}
+
+impl Setup {
+    /// A gateway call (service token) for `org`.
+    fn gateway(&self, org: Uuid) -> common::people::Call<'_> {
+        self.w
+            .anonymous()
+            .header("authorization", &format!("Bearer {GATEWAY_TOKEN}"))
+            .header("x-locksmith-org", &org.to_string())
+    }
+
+    /// Store version 1 as the browser sealed it before X-Wing: `alg_id` 3, 100 bytes.
+    async fn plant_x25519_version(&self, old_key: Uuid) {
+        let mut c = self.w.pg.admin().await;
+        sql::query(
+            "INSERT INTO secret_versions (org_id, secret_id, version, ciphertext, wrapped_dek, key_id) \
+             VALUES ($1, $2, 1, $3, $4, $5)",
+        )
+        .bind(self.org)
+        .bind(self.secret)
+        .bind(B64.decode(blob(1, "0198c0de-0000-7000-8000-00000000d0d0", 72)).unwrap())
+        .bind(B64.decode(blob(3, &old_key.to_string(), 100)).unwrap())
+        .bind(format!("seal:{old_key}"))
+        .execute(&mut c)
+        .await
+        .unwrap();
+    }
+}
+
+/// The gateway re-seals an X25519-sealed data key: it lists the pending versions, gets the
+/// environment's X-Wing key (private half KMS-wrapped) and stores the new blob in place. Only an
+/// `alg_id` 4 blob sealed to the active key replaces an `alg_id` 3 one, once.
+#[tokio::test]
+async fn an_x25519_sealed_data_key_is_resealed_to_the_xwing_key_once() {
+    let s = setup("reseal").await;
+    let old_key = Uuid::now_v7();
+    s.plant_x25519_version(old_key).await;
+
+    let pending = s.gateway(s.org).get("/internal/v1/reseal/pending").await;
+    let pending = pending.expect(StatusCode::OK).body;
+    assert_eq!(
+        pending,
+        json!({ "items": [{ "secret_id": s.secret.to_string(), "version": 1 }] })
+    );
+    let other = s.gateway(s.other).get("/internal/v1/reseal/pending").await;
+    assert_eq!(other.expect(StatusCode::OK).body, json!({ "items": [] }));
+    let nobody = s.w.anonymous().get("/internal/v1/reseal/pending").await;
+    nobody.expect(StatusCode::UNAUTHORIZED);
+
+    // No key yet: the core makes one. Asked again, the same key.
+    let key_uri = format!("/internal/v1/environments/{}/reseal-key", s.env_id);
+    let key = s
+        .gateway(s.org)
+        .get(&key_uri)
+        .await
+        .expect(StatusCode::OK)
+        .body;
+    assert_eq!(key["environment_id"], s.env_id.to_string());
+    assert_eq!(key["wrap_key_id"], "gateway:v1");
+    assert_eq!(key["wrapped_key"], B64.encode([8u8; 80]));
+    assert_eq!(s.gateway(s.org).get(&key_uri).await.body, key);
+    assert_eq!(s.core.made.load(Ordering::SeqCst), 1);
+    assert_eq!(s.key().await["key_id"], key["key_id"]);
+    s.gateway(s.other)
+        .get(&key_uri)
+        .await
+        .expect(StatusCode::NOT_FOUND);
+    let key_id = key["key_id"].as_str().unwrap().to_owned();
+
+    let uri = format!("/internal/v1/secrets/{}/versions/1/wrapped-dek", s.secret);
+    let put = |org: Uuid, key: &str, wrapped: String| {
+        let call = s.gateway(org);
+        let body = json!({ "key_id": key, "wrapped_dek": wrapped });
+        let uri = uri.clone();
+        async move { call.put(&uri, body).await }
+    };
+    // Malformed: X25519 again, the wrong length, another key in the header.
+    for wrapped in [
+        blob(3, &key_id, 100),
+        blob(4, &key_id, 1187),
+        blob(4, &Uuid::now_v7().to_string(), 1188),
+    ] {
+        let r = put(s.org, &key_id, wrapped).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    }
+    // Not the environment's active key.
+    let stranger = Uuid::now_v7().to_string();
+    let r = put(s.org, &stranger, blob(4, &stranger, 1188)).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    // Another org cannot see the version.
+    let r = put(s.other, &key_id, blob(4, &key_id, 1188)).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+
+    let r = put(s.org, &key_id, blob(4, &key_id, 1188)).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let row =
+        s.w.row(
+            "SELECT get_byte(wrapped_dek, 3) AS alg, octet_length(wrapped_dek) AS len, key_id \
+             FROM secret_versions WHERE secret_id = $1::uuid",
+            &s.secret.to_string(),
+        )
+        .await;
+    use sqlx_core::row::Row as _;
+    assert_eq!(row.get::<i32, _>("alg"), 4);
+    assert_eq!(row.get::<i32, _>("len"), 1188);
+    assert_eq!(row.get::<String, _>("key_id"), format!("seal:{key_id}"));
+    let pending = s.gateway(s.org).get("/internal/v1/reseal/pending").await;
+    assert_eq!(pending.expect(StatusCode::OK).body, json!({ "items": [] }));
+
+    // Once: an X-Wing blob is never replaced.
+    let r = put(s.org, &key_id, blob(4, &key_id, 1188)).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+}
+
+/// An environment whose active key is still X25519 gets an X-Wing key from the core first.
+#[tokio::test]
+async fn the_reseal_key_of_an_x25519_environment_is_a_new_xwing_key() {
+    let s = setup("reseal-rotate").await;
+    let old = s.key().await;
+    let old_id: Uuid = old["key_id"].as_str().unwrap().parse().unwrap();
+    s.w.exec(
+        "UPDATE environment_seal_keys SET public_key = decode(repeat('07', 32), 'hex'), \
+         signature = decode(repeat('09', 64), 'hex') WHERE id = $1",
+        &[old_id],
+    )
+    .await;
+    let key_uri = format!("/internal/v1/environments/{}/reseal-key", s.env_id);
+    let key = s
+        .gateway(s.org)
+        .get(&key_uri)
+        .await
+        .expect(StatusCode::OK)
+        .body;
+    assert_ne!(key["key_id"], old["key_id"]);
+    assert_eq!(s.core.made.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        s.w.count("environment_seal_keys", s.org, "status = 'retired'")
+            .await,
+        1
+    );
+    s.core.down.store(true, Ordering::SeqCst);
+    assert_eq!(s.gateway(s.org).get(&key_uri).await.body, key);
+}
+
+/// The database refuses any other change to a version, even from the app role's own UPDATE.
+#[tokio::test]
+async fn only_an_x25519_data_key_may_be_replaced_in_the_database() {
+    let s = setup("reseal-guard").await;
+    let old_key = Uuid::now_v7();
+    s.plant_x25519_version(old_key).await;
+    let db = s.w.pg.app_db(Default::default());
+    let (org, secret) = (s.org, s.secret);
+    for (stmt, wrapped) in [
+        // Another X25519 blob, a wrong-length X-Wing blob, and a key id that is not a seal key.
+        (
+            "UPDATE secret_versions SET wrapped_dek = $2 WHERE secret_id = $1",
+            blob(3, &old_key.to_string(), 100),
+        ),
+        (
+            "UPDATE secret_versions SET wrapped_dek = $2 WHERE secret_id = $1",
+            blob(4, &old_key.to_string(), 1187),
+        ),
+        (
+            "UPDATE secret_versions SET wrapped_dek = $2, key_id = 'gateway:v1' WHERE secret_id = $1",
+            blob(4, &old_key.to_string(), 1188),
+        ),
+    ] {
+        let wrapped = B64.decode(wrapped).unwrap();
+        let err = db
+            .with_org(org, move |c| {
+                Box::pin(
+                    async move { sql::query(stmt).bind(secret).bind(wrapped).execute(c).await },
+                )
+            })
+            .await
+            .expect_err(stmt);
+        assert!(err.to_string().contains("append-only"), "{stmt}: {err}");
+    }
 }

@@ -17,7 +17,8 @@ use ls_control_plane::app::{self, AppState};
 use ls_control_plane::db::{Database, PoolSettings, sql};
 use ls_control_plane::readiness::ReadyFlag;
 use ls_envelope::{
-    Binding, KeyId, KeyWrapper, Purpose, SealPrivateKey, SealPublicKey, WrappedDek, verify_seal_key,
+    Binding, KeyId, KeyWrapper, Purpose, SealKeyKind, SealPrivateKey, SealPublicKey, WrappedDek,
+    verify_seal_key,
 };
 use ls_server::seal_keys::InProcessSealKeys;
 use serde_json::{Value, json};
@@ -33,8 +34,8 @@ async fn call(api: &Router, req: Request<Body>) -> (StatusCode, Value) {
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
 }
 
-fn bytes<const N: usize>(v: &Value) -> [u8; N] {
-    B64.decode(v.as_str().unwrap()).unwrap().try_into().unwrap()
+fn bytes(v: &Value) -> Vec<u8> {
+    B64.decode(v.as_str().unwrap()).unwrap()
 }
 
 #[tokio::test]
@@ -93,7 +94,7 @@ async fn an_environment_seal_key_is_made_by_the_core_in_process_and_stored() {
 
     // What the client checks before it seals: the core's signature over this environment's key.
     let key_id: Uuid = key["key_id"].as_str().unwrap().parse().unwrap();
-    let public = SealPublicKey::from_bytes(bytes(&key["public_key"]));
+    let public = SealPublicKey::from_bytes(&bytes(&key["public_key"])).unwrap();
     verify_seal_key(
         &verifying_key,
         org.as_bytes(),
@@ -130,6 +131,9 @@ async fn an_environment_seal_key_is_made_by_the_core_in_process_and_stored() {
         purpose: Purpose::DekWrap,
     };
     let wrapped = WrappedDek::from_bytes(stored).unwrap();
-    let private = SealPrivateKey::from_secret(kms.unwrap(&wrapped, &binding).await.unwrap());
+    let private = SealPrivateKey::from_secret(
+        SealKeyKind::XWing,
+        kms.unwrap(&wrapped, &binding).await.unwrap(),
+    );
     assert_eq!(private.public_key().to_bytes(), public.to_bytes());
 }

@@ -32,6 +32,8 @@ describe("brand", () => {
     for (const img of LOGO_IMAGES) expect(html).toContain(`cid:${img.contentId}`);
     expect(html).toContain("Chakra Petch");
     expect(html).toContain("prefers-color-scheme: dark");
+    // Outlook.com and its apps darken the email themselves: they get the light-on-dark logo too.
+    expect(html).toContain("[data-ogsc] .ls-logo-dark");
     expect(html).toContain(brand.dark.background);
     expect(html).toContain(brand.light.destructiveText);
     expect(html).toContain("Body &lt;b&gt;text&lt;/b&gt;");

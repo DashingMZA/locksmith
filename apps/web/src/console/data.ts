@@ -65,6 +65,8 @@ export interface Project {
   envs: string[];
   /** The environments tagged production (any number, usually one). */
   prod: string[];
+  /** The project's picture (an image data URL); without one its initials show. */
+  avatar?: string;
 }
 
 /** One environment of the workspace's starting list. */
@@ -551,7 +553,12 @@ export interface Member {
   name: string;
   email: string;
   role: string;
+  /** The user's groups, comma-separated (on sample data, their one group). */
   team: string;
+  /** The user's groups by name, as the API lists them on every plan; unset on sample rows, which use `team`. */
+  groups?: string[];
+  /** The user id from the control plane; unset on sample rows and pending invites. */
+  id?: string;
   /** When the person was last active. */
   seen: number;
   /** When the person joined; set for members read from the control plane, which reports no last-active time. */
@@ -560,7 +567,21 @@ export interface Member {
   invited?: boolean;
   /** Set while an owner or admin blocks every agent of this person; `until` null lasts until unblocked. */
   agentsBlock?: { until: string | null } | null;
+  /** The user's picture (an image data URL); without one their initials show. */
+  avatar?: string;
 }
+/**
+ * The signed-in user's own account, for User settings: how they signed in (read from their token by the API, so it
+ * cannot be changed here), and whether the name shown is one they chose. The sample viewer signed in with Google.
+ */
+export const account: {
+  login: { kind: string; name: string };
+  /** The issuer's address, shown beside the provider. */
+  issuer?: string;
+  /** The name the user chose on User settings; unset, the console shows the name from their sign-in. */
+  displayName?: string;
+} = { login: { kind: "google", name: "Google" } };
+
 export const members: Member[] = [
   { name: "Tomer Levy", email: "tomer@acme.example", role: "Owner", team: "Platform", seen: NOW - 2 * m },
   { name: "Dana Okafor", email: "dana@acme.example", role: "Admin", team: "Billing", seen: NOW - 44 * m },
@@ -614,6 +635,7 @@ export const spaces: Record<string, [tab: string, label: string, icon: IconName,
     ["secrets", "Secrets", "key", "Secrets"],
     ["dynamic", "Dynamic secrets", "power", "Secrets"],
     ["history", "History", "clock", "Secrets"],
+    ["sharing", "Secret sharing", "arrow", "Secrets"],
     ["rotation", "Rotation", "rotate", "Lifecycle"],
     ["syncs", "Syncs", "relay", "Lifecycle"],
     ["access", "Agent access", "s_terminal", "Access"],
@@ -659,7 +681,7 @@ export const spaces: Record<string, [tab: string, label: string, icon: IconName,
   ],
 };
 
-// One-time links that hand a secret to a person outside the workspace.
+// Links that hand one secret to someone outside the workspace: a pasted value, or a saved secret's current version.
 export interface Share {
   id: string;
   label: string;
@@ -668,12 +690,20 @@ export interface Share {
   expires: number;
   views: number;
   maxViews: number;
+  /** Worked out from the times and views when left out (sample rows). */
+  state?: "active" | "expired" | "used" | "revoked";
+  /** The project it belongs to: a saved secret's, or the project whose page a value was pasted on. */
+  project?: string;
+  /** A saved secret, when one was shared. */
+  secret?: { project: string; env: string; name: string };
+  version?: number;
 }
 export const shares: Share[] = [
   {
     id: "shr_4k2",
     label: "Staging DB password for the contractor",
     by: "Tomer Levy",
+    project: "acme-api",
     created: NOW - 3 * h,
     expires: NOW + 21 * h,
     views: 0,
@@ -683,6 +713,9 @@ export const shares: Share[] = [
     id: "shr_9aa",
     label: "Stripe test key for the design agency",
     by: "Dana Okafor",
+    project: "billing",
+    secret: { project: "billing", env: "staging", name: "STRIPE_SECRET_KEY" },
+    version: 3,
     created: NOW - 2 * d,
     expires: NOW + 5 * d,
     views: 2,
@@ -701,6 +734,12 @@ export const shares: Share[] = [
 
 // Who can open which project. Org owners and admins reach every project; a member only the ones listed here.
 export type ProjectRole = "Admin" | "Developer" | "Viewer";
+/** A project one user can open: their role on it (null when only keys or environments were given to them). */
+export interface UserProject {
+  name: string;
+  role: string | null;
+  granted: boolean;
+}
 export const projectMembers: Record<string, Record<string, ProjectRole>> = {
   "acme-api": { "ravi@acme.example": "Admin", "sam@acme.example": "Developer" },
   "acme-web": { "sam@acme.example": "Developer", "lea@acme.example": "Viewer" },

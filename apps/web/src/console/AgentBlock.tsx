@@ -64,22 +64,17 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 /**
- * Block one agent. Blocked, its live sessions end and the gateway refuses its every call within 10 seconds; it stays
- * connected and signed in, and works again on its own when the block ends. One click for the usual lengths, a date
- * and time of your own, or until someone unblocks it; then a confirmation. Nothing while the agent is blocked: the
- * BlockedNotice beside it carries the way out.
+ * The parts of blocking, for any menu: `items` (the lengths, a date and time, until unblocked) go inside a
+ * DropdownMenuContent or DropdownMenuSubContent, and `dialogs` (the confirmation and the date picker) go beside the
+ * menu, because a menu unmounts its items when it closes.
  */
-export function AgentBlockButton({
+export function useAgentBlock({
   name,
-  block,
   onBlock,
-  size = "sm",
   person = false,
 }: {
   name: string;
-  block: Block;
   onBlock: (e: BlockEnd) => void;
-  size?: "sm" | "default";
   /** Block every agent of the person `name`, and any they connect while it lasts, instead of one agent. */
   person?: boolean;
 }) {
@@ -91,7 +86,6 @@ export function AgentBlockButton({
   const tomorrow = new Date(Date.now() + 24 * HOUR);
   const [day, setDay] = useState(ymd(tomorrow));
   const [time, setTime] = useState("09:00");
-  if (block) return null;
   const at = new Date(`${day}T${time || "00:00"}`);
   const late = new Date(Date.now() + MAX_DAYS * 24 * HOUR);
   const problem = !day
@@ -106,32 +100,25 @@ export function AgentBlockButton({
     setTime("09:00");
     setCustom(true);
   };
-  return (
+  const items = (
     <>
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size={size} type="button" className="text-(--destructive-text)">
-            <Ban />
-            {action}
-            <ChevronDown className="opacity-70" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-56">
-          <DropdownMenuLabel>Block {what}</DropdownMenuLabel>
-          {PRESETS.map(([label, ms, words]) => (
-            <DropdownMenuItem key={label} onSelect={() => setAsking({ ms, words })}>
-              {label}
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuItem onSelect={openCustom}>Until a date and time…</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() => setAsking({ ms: null, words: `until someone unblocks ${person ? "them" : "it"}` })}
-          >
-            Until I unblock it
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <DropdownMenuLabel>Block {what}</DropdownMenuLabel>
+      {PRESETS.map(([label, ms, words]) => (
+        <DropdownMenuItem key={label} onSelect={() => setAsking({ ms, words })}>
+          {label}
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuItem onSelect={openCustom}>Until a date and time…</DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        onSelect={() => setAsking({ ms: null, words: `until someone unblocks ${person ? "them" : "it"}` })}
+      >
+        Until I unblock it
+      </DropdownMenuItem>
+    </>
+  );
+  const dialogs = (
+    <>
       <ConfirmDialog
         danger
         open={asking !== null}
@@ -212,6 +199,48 @@ export function AgentBlockButton({
           </form>
         </DialogContent>
       </Dialog>
+    </>
+  );
+  return { items, dialogs, action };
+}
+
+/**
+ * Block one agent. Blocked, its live sessions end and the gateway refuses its every call within 10 seconds; it stays
+ * connected and signed in, and works again on its own when the block ends. One click for the usual lengths, a date
+ * and time of your own, or until someone unblocks it; then a confirmation. Nothing while the agent is blocked: the
+ * BlockedNotice beside it carries the way out.
+ */
+export function AgentBlockButton({
+  name,
+  block,
+  onBlock,
+  size = "sm",
+  person = false,
+}: {
+  name: string;
+  block: Block;
+  onBlock: (e: BlockEnd) => void;
+  size?: "sm" | "default";
+  /** Block every agent of the person `name`, and any they connect while it lasts, instead of one agent. */
+  person?: boolean;
+}) {
+  const { items, dialogs, action } = useAgentBlock({ name, onBlock, person });
+  if (block) return null;
+  return (
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size={size} type="button" className="text-(--destructive-text)">
+            <Ban />
+            {action}
+            <ChevronDown className="opacity-70" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-56">
+          {items}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {dialogs}
     </>
   );
 }

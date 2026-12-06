@@ -92,7 +92,7 @@ impl Connector {
     /// `verified` is the client configuration for `verify-full` (production: `ls_http::tls_config`).
     /// The `require` configuration encrypts without verifying, as libpq's `sslmode=require`.
     pub fn new(verified: rustls::ClientConfig) -> Result<Self, TlsSetupError> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let unverified = rustls::ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()
             .map_err(|_| TlsSetupError::Config)?

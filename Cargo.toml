@@ -15,9 +15,10 @@ publish = false
 wiremock = "0.6.5"
 testcontainers = "0.28"
 proptest = "1.12"
-# RFC 9180 HPKE for the browser-sealed DEK (t7 design decision 1). No default features: the
-# default set pulls ML-KEM and ChaCha, which the format does not use and which grow the wasm.
-hpke = { version = "=0.15.1", default-features = false, features = ["alloc", "x25519", "aes"] }
+# RFC 9180 HPKE for the browser-sealed DEK (t7 design decision 1). `mlkem` adds X-Wing
+# (ML-KEM-768 + X25519, the hybrid post-quantum KEM) for seal keys made from now on (`alg_id` 4);
+# `x25519` stays so data keys sealed to older keys (`alg_id` 3) still open. ChaCha is not used.
+hpke = { version = "=0.15.1", default-features = false, features = ["alloc", "x25519", "mlkem", "aes"] }
 
 # Shared runtime dependencies (crates inherit with `workspace = true` and add their own `features`).
 tokio = "1.54"

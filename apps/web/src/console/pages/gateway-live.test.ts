@@ -7,6 +7,7 @@ const ev = (over: Partial<AuditEvent>): AuditEvent => ({
   id: "e",
   at: "2026-12-02T00:00:00Z",
   kind: "relay.outcome",
+  category: "gateway",
   actor: "agent:a1",
   target: "secret:s1",
   outcome: "ok",

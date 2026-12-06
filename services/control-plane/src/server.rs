@@ -193,7 +193,20 @@ where
     // S5: the audit checkpoint job signs through OpenBao transit with a sign-only token.
     let checkpoints = match config.audit_checkpoint.as_ref().map(checkpoint::openbao) {
         Some(Ok(signer)) => {
-            tracing::info!("OpenBao transit configured for audit checkpoint signing");
+            if config
+                .audit_checkpoint
+                .as_ref()
+                .is_some_and(|c| c.ml_dsa_seed.is_some())
+            {
+                tracing::info!(
+                    "audit checkpoints are signed with OpenBao transit Ed25519 and ML-DSA-65 (post-quantum)"
+                );
+            } else {
+                tracing::warn!(
+                    "{} is not set: audit checkpoints are signed with Ed25519 only (not post-quantum)",
+                    config::ENV_AUDIT_CHECKPOINT_ML_DSA_SEED
+                );
+            }
             Some(
                 CheckpointJob::new(database.clone(), signer, Schedule::default())
                     .spawn(readiness.clone()),
@@ -211,6 +224,16 @@ where
             None
         }
     };
+    // Sharing a saved secret by link: the gateway seals the version's data key to the link.
+    if let (Some(url), Some(token)) = (&config.gateway_url, &config.gateway_service_token) {
+        match crate::share_rewrap::GatewayRewrap::new(url, token) {
+            Ok(g) => state = state.with_share_rewrap(Arc::new(g)),
+            Err(e) => {
+                tracing::error!(reason = e.reason(), "invalid gateway configuration");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     match config.gateway_service_token {
         Some(token) => state = state.with_service_token(ServiceToken::new(token)),
         None => tracing::warn!(

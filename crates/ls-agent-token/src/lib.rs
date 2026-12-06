@@ -1,6 +1,13 @@
-//! Agent tokens (S4 design decision 1): short-lived EdDSA JWTs (RFC 7519, RFC 8037) that the
-//! control plane mints for a registered agent and the gateway verifies through the published
-//! JWKS.
+//! Agent tokens (S4 design decision 1): short-lived JWTs (RFC 7519) that the control plane mints
+//! for a registered agent and the gateway verifies through the published JWKS.
+//!
+//! Post-quantum (owner decision 2026-12-06): tokens are signed with the composite
+//! `ML-DSA-44-Ed25519` of the IETF JOSE draft draft-ietf-jose-pq-composite-sigs ([`composite`]):
+//! ML-DSA-44 and Ed25519 over the same message, both required. The JWS is compact
+//! (`header.payload.signature`, base64url without padding) with header
+//! `{"alg":"ML-DSA-44-Ed25519","typ":"JWT","kid":...}`; a token is about 3.7 KB. Tokens signed
+//! with EdDSA alone are no longer accepted: they lived 15 minutes, so a deploy only makes agents
+//! get a new one.
 //!
 //! A token carries only the agent id (`sub`), the org id (`org`), the audience (`aud`, always
 //! [`AUDIENCE`]), its issue and expiry times and a random token id (`jti`). It never carries a
@@ -9,18 +16,19 @@
 //! ([`DEFAULT_TTL`]); grants are checked on every relay call, so revoking a grant stops it
 //! sooner.
 //!
-//! The signing key is an Ed25519 seed held only by the control plane. [`AgentTokenSigner`] has
-//! no `Debug`, `Display` or `Clone`; the key lives in a zeroize-on-drop `EncodingKey` and the
-//! seed bytes are wiped once it is built. The key id is the RFC 7638 JWK thumbprint of the
-//! public key, so rotating the key changes the `kid` without any configuration.
+//! The signing key comes from one 32-byte seed held only by the control plane (and the core): the
+//! Ed25519 key is the seed itself and the ML-DSA-44 seed is HKDF-SHA256 of it with info
+//! [`ML_DSA_SEED_INFO`], so the existing `LOCKSMITH_AGENT_SIGNING_KEY` keeps working.
+//! [`AgentTokenSigner`] has no `Debug`, `Display` or `Clone`; the keys zeroize on drop. The key id
+//! is the RFC 7638 JWK thumbprint of the public key (`alg`, `kty`, `pub`), so rotating the key
+//! changes the `kid` without any configuration.
+
+pub mod composite;
 
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ed25519_dalek::SigningKey;
-use ed25519_dalek::pkcs8::EncodePrivateKey;
-use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
@@ -28,12 +36,20 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+pub use composite::ALG;
+
 /// The only audience agent tokens are minted for.
 pub const AUDIENCE: &str = "gateway";
 /// Lifetime of a minted token (S4 design decision 1).
 pub const DEFAULT_TTL: Duration = Duration::from_secs(15 * 60);
 /// Clock skew a verifier tolerates on `exp`.
 pub const LEEWAY_SECS: u64 = 30;
+/// HKDF info that derives the ML-DSA-44 seed from the agent signing seed.
+pub const ML_DSA_SEED_INFO: &str = "locksmith.agent-token.ml-dsa-44.v1";
+/// The largest token a verifier reads.
+pub const MAX_TOKEN_BYTES: usize = 8 * 1024;
+/// The JWK key type of a composite key (draft-ietf-jose-pq-composite-sigs).
+pub const KTY: &str = "AKP";
 
 /// The claims of an agent token. Ids and times only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,16 +72,14 @@ pub struct AgentClaims {
     pub jti: Option<Uuid>,
 }
 
-/// The validation every verifier of agent tokens must use: EdDSA only (no algorithm
-/// negotiation), audience [`AUDIENCE`], `exp`, `aud` and `sub` required, `exp` enforced with
-/// [`LEEWAY_SECS`] of skew.
-pub fn validation() -> Validation {
-    let mut v = Validation::new(Algorithm::EdDSA);
-    v.set_audience(&[AUDIENCE]);
-    v.set_required_spec_claims(&["exp", "aud", "sub"]);
-    v.leeway = LEEWAY_SECS;
-    v.validate_exp = true;
-    v
+/// The JWS header. Nothing else is accepted (no `crit`, `jku` or embedded key).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenHeader {
+    pub alg: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typ: Option<String>,
+    pub kid: String,
 }
 
 /// Why a token was refused. Carries no token text.
@@ -77,44 +91,90 @@ pub enum VerifyError {
     Malformed,
 }
 
-/// Verify `token` against one public key with [`validation`]. The gateway picks the key by the
-/// header `kid` from the JWKS; this checks signature, algorithm, audience and expiry.
-pub fn verify(token: &str, key: &DecodingKey) -> Result<AgentClaims, VerifyError> {
-    use jsonwebtoken::errors::ErrorKind;
-    jsonwebtoken::decode::<AgentClaims>(token, key, &validation())
-        .map(|d| d.claims)
-        .map_err(|e| match e.kind() {
-            ErrorKind::ExpiredSignature => VerifyError::Expired,
-            ErrorKind::InvalidAudience => VerifyError::WrongAudience,
-            ErrorKind::InvalidSignature | ErrorKind::InvalidAlgorithm => VerifyError::BadSignature,
-            _ => VerifyError::Malformed,
-        })
+/// The parts of a compact token: the header, the signing input and the signature.
+fn split(token: &str) -> Result<(TokenHeader, &str, Vec<u8>), VerifyError> {
+    if token.len() > MAX_TOKEN_BYTES {
+        return Err(VerifyError::Malformed);
+    }
+    let mut parts = token.split('.');
+    let (Some(h), Some(p), Some(sig), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(VerifyError::Malformed);
+    };
+    let header: TokenHeader = URL_SAFE_NO_PAD
+        .decode(h)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .ok_or(VerifyError::Malformed)?;
+    let signature = URL_SAFE_NO_PAD
+        .decode(sig)
+        .map_err(|_| VerifyError::Malformed)?;
+    Ok((header, &token[..h.len() + 1 + p.len()], signature))
 }
 
-/// One public key in the JWKS (RFC 7517, RFC 8037 `OKP`/`Ed25519`).
+/// The header of `token` (to pick the key by `kid`), before any check of the signature.
+pub fn header(token: &str) -> Result<TokenHeader, VerifyError> {
+    split(token).map(|(h, _, _)| h)
+}
+
+/// Verify `token` against one public key: algorithm [`ALG`] only (no negotiation), both
+/// signatures, audience [`AUDIENCE`], `exp` with [`LEEWAY_SECS`] of skew. The gateway picks the
+/// key by the header `kid` from the JWKS.
+pub fn verify(token: &str, key: &composite::VerifyingKey) -> Result<AgentClaims, VerifyError> {
+    verify_at(token, key, OffsetDateTime::now_utc().unix_timestamp())
+}
+
+fn verify_at(
+    token: &str,
+    key: &composite::VerifyingKey,
+    now: i64,
+) -> Result<AgentClaims, VerifyError> {
+    let (header, input, signature) = split(token)?;
+    if header.alg != ALG || !key.verify(input.as_bytes(), &signature) {
+        return Err(VerifyError::BadSignature);
+    }
+    let payload = &input[input.find('.').ok_or(VerifyError::Malformed)? + 1..];
+    let claims: AgentClaims = URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .ok_or(VerifyError::Malformed)?;
+    if claims.aud != AUDIENCE {
+        return Err(VerifyError::WrongAudience);
+    }
+    let leeway = i64::try_from(LEEWAY_SECS).unwrap_or(0);
+    if claims.exp.saturating_add(leeway) <= now {
+        return Err(VerifyError::Expired);
+    }
+    Ok(claims)
+}
+
+/// One public key in the JWKS: a composite `AKP` key (draft-ietf-jose-pq-composite-sigs).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Jwk {
-    /// Always `OKP`.
+    /// Always `AKP`.
     pub kty: String,
-    /// Always `Ed25519`.
-    pub crv: String,
-    /// The public key, base64url without padding.
-    pub x: String,
-    /// Key id: the RFC 7638 SHA-256 thumbprint of this key.
-    pub kid: String,
-    /// Always `EdDSA`.
+    /// Always `ML-DSA-44-Ed25519`.
     pub alg: String,
+    /// The composite public key (ML-DSA-44 then Ed25519, 1344 bytes), base64url without
+    /// padding.
+    #[serde(rename = "pub")]
+    pub pub_: String,
+    /// Key id: the RFC 7638 SHA-256 thumbprint of this key (`alg`, `kty`, `pub`).
+    pub kid: String,
     /// Always `sig`.
     #[serde(rename = "use")]
     pub use_: String,
 }
 
 impl Jwk {
-    /// A verifying key for [`verify`]. Errors when `x` is not a 32-byte base64url value.
-    pub fn decoding_key(&self) -> Option<DecodingKey> {
-        let x = URL_SAFE_NO_PAD.decode(&self.x).ok()?;
-        (self.kty == "OKP" && self.crv == "Ed25519" && x.len() == 32)
-            .then(|| DecodingKey::from_ed_der(&x))
+    /// A verifying key for [`verify`]; `None` for any other key type, algorithm or size.
+    pub fn verifying_key(&self) -> Option<composite::VerifyingKey> {
+        if self.kty != KTY || self.alg != ALG {
+            return None;
+        }
+        composite::VerifyingKey::from_bytes(&URL_SAFE_NO_PAD.decode(&self.pub_).ok()?)
     }
 }
 
@@ -156,31 +216,26 @@ pub struct MintedToken {
 
 /// The control plane's agent-token signing key. No `Debug`, `Display` or `Clone`.
 pub struct AgentTokenSigner {
-    key: EncodingKey,
+    key: composite::SigningKey,
     jwk: Jwk,
     ttl: Duration,
 }
 
 impl AgentTokenSigner {
-    /// Build from a 32-byte Ed25519 seed. The seed is wiped when this returns.
+    /// Build from the 32-byte seed. The seed is wiped when this returns.
     pub fn from_seed(seed: Zeroizing<[u8; 32]>) -> Result<Self, SignerError> {
-        let signing = SigningKey::from_bytes(&seed);
-        drop(seed);
-        let der = signing.to_pkcs8_der().map_err(|_| SignerError::Key)?;
-        let key = EncodingKey::from_ed_der(der.as_bytes());
-        // `der` is a zeroizing SecretDocument; `signing` zeroizes on drop.
-        let public = signing.verifying_key().to_bytes();
-        let x = URL_SAFE_NO_PAD.encode(public);
+        let ml_seed = Zeroizing::new(*ls_crypto::kdf::hkdf(&seed[..], ML_DSA_SEED_INFO).expose());
+        let key = composite::SigningKey::from_seeds(ml_seed, seed);
+        let pub_ = URL_SAFE_NO_PAD.encode(key.public_key());
         Ok(Self {
-            key,
             jwk: Jwk {
-                kty: "OKP".to_owned(),
-                crv: "Ed25519".to_owned(),
-                kid: thumbprint(&x),
-                x,
-                alg: "EdDSA".to_owned(),
+                kty: KTY.to_owned(),
+                alg: ALG.to_owned(),
+                kid: thumbprint(&pub_),
+                pub_,
                 use_: "sig".to_owned(),
             },
+            key,
             ttl: DEFAULT_TTL,
         })
     }
@@ -224,9 +279,20 @@ impl AgentTokenSigner {
 
     /// Sign `claims` as-is (tests use this to build expired or wrong-audience tokens).
     pub fn sign(&self, claims: &AgentClaims) -> Result<String, SignerError> {
-        let mut header = Header::new(Algorithm::EdDSA);
-        header.kid = Some(self.jwk.kid.clone());
-        jsonwebtoken::encode(&header, claims, &self.key).map_err(|_| SignerError::Key)
+        let header = TokenHeader {
+            alg: ALG.to_owned(),
+            typ: Some("JWT".to_owned()),
+            kid: self.jwk.kid.clone(),
+        };
+        let header = serde_json::to_vec(&header).map_err(|_| SignerError::Key)?;
+        let claims = serde_json::to_vec(claims).map_err(|_| SignerError::Key)?;
+        let mut token = URL_SAFE_NO_PAD.encode(header);
+        token.push('.');
+        token.push_str(&URL_SAFE_NO_PAD.encode(claims));
+        let signature = self.key.sign(token.as_bytes());
+        token.push('.');
+        token.push_str(&URL_SAFE_NO_PAD.encode(signature));
+        Ok(token)
     }
 
     /// Mint a token for `agent_id` in `org_id`, valid from `now` for the configured TTL.
@@ -256,10 +322,10 @@ impl AgentTokenSigner {
     }
 }
 
-/// RFC 7638 thumbprint of an Ed25519 JWK: SHA-256 over the required members in lexicographic
-/// order, base64url without padding.
-fn thumbprint(x: &str) -> String {
-    let canonical = format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#);
+/// RFC 7638 thumbprint of an `AKP` JWK: SHA-256 over the required members (`alg`, `kty`, `pub`)
+/// in lexicographic order, base64url without padding.
+fn thumbprint(pub_: &str) -> String {
+    let canonical = format!(r#"{{"alg":"{ALG}","kty":"{KTY}","pub":"{pub_}"}}"#);
     URL_SAFE_NO_PAD.encode(Sha256::digest(canonical.as_bytes()))
 }
 
@@ -271,17 +337,41 @@ mod tests {
         AgentTokenSigner::from_seed(Zeroizing::new([9u8; 32])).unwrap()
     }
 
+    fn key(s: &AgentTokenSigner) -> composite::VerifyingKey {
+        s.jwk().verifying_key().unwrap()
+    }
+
     #[test]
-    fn rfc8037_appendix_a_key_and_thumbprint() {
-        // RFC 8037 A.1-A.3: seed, public key `x`, and the RFC 7638 thumbprint.
-        let seed = "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A";
-        let s = AgentTokenSigner::from_base64_seed(seed).unwrap();
-        assert_eq!(s.jwk().x, "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo");
-        assert_eq!(s.jwk().kid, "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k");
+    fn the_key_is_a_composite_akp_jwk_named_by_its_thumbprint() {
+        let s = signer();
+        let jwk = s.jwk();
         assert_eq!(
-            (s.jwk().kty.as_str(), s.jwk().crv.as_str()),
-            ("OKP", "Ed25519")
+            (jwk.kty.as_str(), jwk.alg.as_str(), jwk.use_.as_str()),
+            ("AKP", ALG, "sig")
         );
+        let public = URL_SAFE_NO_PAD.decode(&jwk.pub_).unwrap();
+        assert_eq!(public.len(), composite::PUBLIC_KEY_LEN);
+        // The Ed25519 half is the seed's key, as before the switch (RFC 8037 A.1-A.2).
+        let rfc = AgentTokenSigner::from_base64_seed("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
+            .unwrap();
+        let rfc_pub = URL_SAFE_NO_PAD.decode(&rfc.jwk().pub_).unwrap();
+        assert_eq!(
+            URL_SAFE_NO_PAD.encode(&rfc_pub[composite::ML_DSA_PUBLIC_KEY_LEN..]),
+            "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+        );
+        let canonical = format!(
+            r#"{{"alg":"ML-DSA-44-Ed25519","kty":"AKP","pub":"{}"}}"#,
+            jwk.pub_
+        );
+        assert_eq!(
+            jwk.kid,
+            URL_SAFE_NO_PAD.encode(Sha256::digest(canonical.as_bytes()))
+        );
+        // The JWK serializes with the draft's member names.
+        let v = serde_json::to_value(jwk).unwrap();
+        let mut names: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
+        names.sort();
+        assert_eq!(names, ["alg", "kid", "kty", "pub", "use"]);
     }
 
     #[test]
@@ -304,17 +394,19 @@ mod tests {
         let now = OffsetDateTime::now_utc();
         let minted = s.mint(agent, org, now).unwrap();
         assert_eq!(minted.ttl, DEFAULT_TTL);
-        let header = jsonwebtoken::decode_header(&minted.token).unwrap();
-        assert_eq!(header.alg, Algorithm::EdDSA);
-        assert_eq!(header.kid.as_deref(), Some(s.jwk().kid.as_str()));
-        let claims = verify(&minted.token, &s.jwk().decoding_key().unwrap()).unwrap();
+        assert!(minted.token.len() < 4000, "{}", minted.token.len());
+        let h = header(&minted.token).unwrap();
+        assert_eq!(h.alg, ALG);
+        assert_eq!(h.typ.as_deref(), Some("JWT"));
+        assert_eq!(h.kid, s.jwk().kid);
+        let claims = verify(&minted.token, &key(&s)).unwrap();
         assert_eq!(claims.sub, agent);
         assert_eq!(claims.org, org);
         assert_eq!(claims.aud, AUDIENCE);
         assert_eq!(claims.exp - claims.iat, 900);
         assert_eq!(claims.exp, minted.expires_at.unix_timestamp());
         let other = s.mint(agent, org, now).unwrap();
-        let other = verify(&other.token, &s.jwk().decoding_key().unwrap()).unwrap();
+        let other = verify(&other.token, &key(&s)).unwrap();
         assert!(claims.jti.is_some(), "every minted token has a jti");
         assert_ne!(claims.jti, other.jti, "one jti per token");
     }
@@ -322,7 +414,7 @@ mod tests {
     #[test]
     fn expired_wrong_audience_and_foreign_key_are_refused() {
         let s = signer();
-        let key = s.jwk().decoding_key().unwrap();
+        let key = key(&s);
         let now = OffsetDateTime::now_utc().unix_timestamp();
         let claims = |aud: &str, exp: i64| AgentClaims {
             sub: Uuid::now_v7(),
@@ -334,21 +426,67 @@ mod tests {
         };
         let expired = s.sign(&claims(AUDIENCE, now - 120)).unwrap();
         assert_eq!(verify(&expired, &key), Err(VerifyError::Expired));
+        // Within the leeway it still verifies.
+        let just = s.sign(&claims(AUDIENCE, now - 10)).unwrap();
+        assert!(verify(&just, &key).is_ok());
         let wrong_aud = s.sign(&claims("control-plane", now + 600)).unwrap();
         assert_eq!(verify(&wrong_aud, &key), Err(VerifyError::WrongAudience));
         let other = AgentTokenSigner::from_seed(Zeroizing::new([8u8; 32])).unwrap();
         let forged = other.sign(&claims(AUDIENCE, now + 600)).unwrap();
         assert_eq!(verify(&forged, &key), Err(VerifyError::BadSignature));
         assert_eq!(verify("a.b.c", &key), Err(VerifyError::Malformed));
+        assert_eq!(verify("a.b", &key), Err(VerifyError::Malformed));
+    }
+
+    /// Edits to any part, another `alg` (EdDSA, `none`) and extra header members are refused.
+    #[test]
+    fn tampered_and_downgraded_tokens_are_refused() {
+        let s = signer();
+        let key = key(&s);
+        let now = OffsetDateTime::now_utc();
+        let token = s.mint(Uuid::now_v7(), Uuid::now_v7(), now).unwrap().token;
+        let parts: Vec<&str> = token.split('.').collect();
+        let with = |h: &str, p: &str, sig: &str| format!("{h}.{p}.{sig}");
+        let enc = |v: serde_json::Value| URL_SAFE_NO_PAD.encode(v.to_string());
+
+        // Another payload under the original signature.
+        let mut claims: serde_json::Value =
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[1]).unwrap()).unwrap();
+        claims["org"] = serde_json::json!(Uuid::now_v7());
+        let edited = with(parts[0], &enc(claims), parts[2]);
+        assert_eq!(verify(&edited, &key), Err(VerifyError::BadSignature));
+        // A downgrade to EdDSA or `none` with the same key id.
+        for alg in ["EdDSA", "none", "ML-DSA-44"] {
+            let h = enc(serde_json::json!({"alg": alg, "typ": "JWT", "kid": s.jwk().kid}));
+            let t = with(&h, parts[1], parts[2]);
+            assert_eq!(verify(&t, &key), Err(VerifyError::BadSignature), "{alg}");
+        }
+        // Unknown header members (`crit`, an embedded key) make the token malformed.
+        let h = enc(serde_json::json!({"alg": ALG, "kid": s.jwk().kid, "crit": ["x"]}));
+        assert_eq!(
+            verify(&with(&h, parts[1], parts[2]), &key),
+            Err(VerifyError::Malformed)
+        );
+        // A truncated signature, and a token over the size limit.
+        let short = with(parts[0], parts[1], &parts[2][..parts[2].len() - 4]);
+        assert_eq!(verify(&short, &key), Err(VerifyError::BadSignature));
+        let long = format!("{token}{}", "A".repeat(MAX_TOKEN_BYTES));
+        assert_eq!(verify(&long, &key), Err(VerifyError::Malformed));
     }
 
     #[test]
-    fn decoding_key_rejects_wrong_shapes() {
+    fn verifying_key_rejects_wrong_shapes() {
         let mut jwk = signer().jwk().clone();
-        jwk.x = URL_SAFE_NO_PAD.encode([1u8; 16]);
-        assert!(jwk.decoding_key().is_none());
+        jwk.pub_ = URL_SAFE_NO_PAD.encode([1u8; 16]);
+        assert!(jwk.verifying_key().is_none());
         let mut jwk = signer().jwk().clone();
-        jwk.kty = "EC".to_owned();
-        assert!(jwk.decoding_key().is_none());
+        jwk.kty = "OKP".to_owned();
+        assert!(jwk.verifying_key().is_none());
+        let mut jwk = signer().jwk().clone();
+        jwk.alg = "EdDSA".to_owned();
+        assert!(jwk.verifying_key().is_none());
+        // An old Ed25519 JWK does not even parse as one.
+        let old = serde_json::json!({"kty": "OKP", "crv": "Ed25519", "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo", "kid": "k", "alg": "EdDSA", "use": "sig"});
+        assert!(serde_json::from_value::<Jwk>(old).is_err());
     }
 }

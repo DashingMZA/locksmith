@@ -1,7 +1,7 @@
 //! Where environment seal keys come from (t7 design decisions 2 and 5).
 //!
-//! The core makes each environment's X25519 key pair, wraps the private half with the KMS and
-//! signs the public half (`POST /v1/seal-keys/provision` in `services/core`). This API stores
+//! The core makes each environment's X-Wing key pair (ML-KEM-768 + X25519, hybrid post-quantum),
+//! wraps the private half with the KMS and signs the public half with Ed25519 and ML-DSA-65 (`POST /v1/seal-keys/provision` in `services/core`). This API stores
 //! the answer and hands the public half to clients; it never holds a seal private key and
 //! cannot sign a key of its own, so a key it made up would fail every client's signature check.
 //!
@@ -29,17 +29,23 @@ pub struct CoreConfig {
     pub service_token: SecretString,
 }
 
+/// Length of an X-Wing public key, the kind of every seal key the core makes.
+pub const SEAL_PUBLIC_KEY_LEN: usize = 1216;
+/// Length of the core's hybrid signature: Ed25519 (64) then ML-DSA-65 (3309).
+pub const SEAL_SIGNATURE_LEN: usize = 64 + 3309;
+
 /// A seal key the core made. Public data and the KMS-wrapped private half only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProvisionedSealKey {
     pub key_id: Uuid,
-    /// X25519 public key.
-    pub public_key: [u8; 32],
+    /// X-Wing public key ([`SEAL_PUBLIC_KEY_LEN`] bytes).
+    pub public_key: Vec<u8>,
     /// The private half as the KMS wrapped it (an A0-7 `dek-wrap` blob), never the key.
     pub wrapped_private_key: Vec<u8>,
     pub wrap_key_id: String,
-    /// Ed25519 over `(org, environment, key id, public key)`.
-    pub signature: [u8; 64],
+    /// Ed25519 then ML-DSA-65 over `(org, environment, key id, public key)`
+    /// ([`SEAL_SIGNATURE_LEN`] bytes).
+    pub signature: Vec<u8>,
     pub signing_key_id: String,
 }
 
@@ -84,16 +90,13 @@ struct Wire {
     signing_key_id: String,
 }
 
-/// Strict standard base64 of exactly `N` bytes.
-fn fixed<const N: usize>(s: &str) -> Option<[u8; N]> {
-    B64.decode(s.as_bytes()).ok()?.try_into().ok()
-}
-
 impl ProvisionedSealKey {
     /// The checks the table's constraints would otherwise fail on, made before any write.
     /// Every source passes its answer through here, whatever way it reached the core.
     pub fn checked(self) -> Result<Self, SealKeyError> {
-        if !(21..=1044).contains(&self.wrapped_private_key.len())
+        if self.public_key.len() != SEAL_PUBLIC_KEY_LEN
+            || self.signature.len() != SEAL_SIGNATURE_LEN
+            || !(21..=1044).contains(&self.wrapped_private_key.len())
             || self.wrap_key_id.trim().is_empty()
             || self.signing_key_id.trim().is_empty()
         {
@@ -107,10 +110,10 @@ impl Wire {
     fn checked(self) -> Option<ProvisionedSealKey> {
         ProvisionedSealKey {
             key_id: self.key_id,
-            public_key: fixed(&self.public_key)?,
+            public_key: B64.decode(self.public_key.as_bytes()).ok()?,
             wrapped_private_key: B64.decode(self.wrapped_private_key.as_bytes()).ok()?,
             wrap_key_id: self.wrap_key_id,
-            signature: fixed(&self.signature)?,
+            signature: B64.decode(self.signature.as_bytes()).ok()?,
             signing_key_id: self.signing_key_id,
         }
         .checked()
@@ -198,20 +201,23 @@ mod tests {
 
     #[test]
     fn parses_a_core_answer() {
-        let key = parse(&wire(32, 80, 64)).unwrap();
-        assert_eq!(key.public_key, [1u8; 32]);
+        let key = parse(&wire(SEAL_PUBLIC_KEY_LEN, 80, SEAL_SIGNATURE_LEN)).unwrap();
+        assert_eq!(key.public_key, vec![1u8; SEAL_PUBLIC_KEY_LEN]);
         assert_eq!(key.wrapped_private_key.len(), 80);
-        assert_eq!(key.signature, [3u8; 64]);
+        assert_eq!(key.signature, vec![3u8; SEAL_SIGNATURE_LEN]);
         assert_eq!(key.wrap_key_id, "gateway:v1");
     }
 
     #[test]
     fn refuses_wrong_sizes_and_other_bodies() {
         for body in [
-            wire(31, 80, 64),
-            wire(32, 80, 63),
-            wire(32, 20, 64),
-            wire(32, 1045, 64),
+            // An X25519-sized key or an Ed25519-only signature (the retired format).
+            wire(32, 80, SEAL_SIGNATURE_LEN),
+            wire(SEAL_PUBLIC_KEY_LEN, 80, 64),
+            wire(SEAL_PUBLIC_KEY_LEN - 1, 80, SEAL_SIGNATURE_LEN),
+            wire(SEAL_PUBLIC_KEY_LEN, 80, SEAL_SIGNATURE_LEN + 1),
+            wire(SEAL_PUBLIC_KEY_LEN, 20, SEAL_SIGNATURE_LEN),
+            wire(SEAL_PUBLIC_KEY_LEN, 1045, SEAL_SIGNATURE_LEN),
             b"{}".to_vec(),
             b"not json".to_vec(),
         ] {

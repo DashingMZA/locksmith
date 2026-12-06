@@ -36,6 +36,9 @@ pub struct AuditEvent {
     pub at: OffsetDateTime,
     /// Static event code, e.g. `relay.attempt` or `agent.created`.
     pub kind: String,
+    /// The area of the console the event belongs to: `secrets`, `gateway` or `workspace` (the
+    /// `category` filter's values).
+    pub category: &'static str,
     /// `agent:<id>`, `user:<id>` or `service:<code>`.
     pub actor: String,
     /// `secret:<id>`, `agent:<id>`, `grant:<id>`, ...; absent when the event has no target.
@@ -85,6 +88,11 @@ pub struct AuditEventParams {
     /// Agent session ids, comma-separated: only the gateway events tagged with one of them (what
     /// the agent did in that session).
     session: Option<String>,
+    /// Areas of the console, comma-separated: `secrets` (secret values and versions, and who may
+    /// read them), `gateway` (agents, sessions, grants, bindings and every call the gateway made)
+    /// or `workspace` (sign-ins, users, groups, roles and workspace settings). Every code is in
+    /// exactly one area; a code no area names is in `workspace`.
+    category: Option<String>,
     /// RFC 3339; events at or after it.
     from: Option<String>,
     /// RFC 3339; events before it.
@@ -111,9 +119,51 @@ struct Filters {
     projects: Vec<Uuid>,
     environments: Vec<Uuid>,
     sessions: Vec<String>,
+    categories: Vec<String>,
     from: Option<OffsetDateTime>,
     to: Option<OffsetDateTime>,
     q: Option<String>,
+}
+
+/// The codes of the `secrets` area. An entry ending in `.` is a prefix, any other a whole code.
+const SECRETS_CODES: &[&str] = &["secret.", "access_grant.", "restriction."];
+
+/// The codes of the `gateway` area, the same way. `member.agents_blocked` is a block on one user's
+/// agents, so it is here while the rest of `member.` is in `workspace`.
+const GATEWAY_CODES: &[&str] = &[
+    "relay.",
+    "credential.",
+    "git.",
+    "aws.",
+    "db.",
+    "mcp.",
+    "agent.",
+    "agents.",
+    "session.",
+    "grant.",
+    "binding.",
+    "policy.",
+    "production_access.",
+    "workload_identity.",
+    "workload.",
+    "member.agents_blocked",
+    "member.agents_unblocked",
+];
+
+/// The area a code belongs to, the same rule the list query applies in SQL.
+fn category_of(kind: &str) -> &'static str {
+    let is_in = |codes: &[&str]| {
+        codes
+            .iter()
+            .any(|c| kind == *c || (c.ends_with('.') && kind.starts_with(c)))
+    };
+    if is_in(SECRETS_CODES) {
+        "secrets"
+    } else if is_in(GATEWAY_CODES) {
+        "gateway"
+    } else {
+        "workspace"
+    }
 }
 
 /// A ledger code: `relay.attempt`, `ok`, `agent` (the shape the ledger's CHECK allows).
@@ -206,6 +256,9 @@ impl AuditEventParams {
                 .into_iter()
                 .map(|u| u.hyphenated().to_string())
                 .collect(),
+            categories: list("category", self.category.as_deref(), |v| {
+                matches!(v, "secrets" | "gateway" | "workspace")
+            })?,
             from: instant("from", self.from.as_deref())?,
             to: instant("to", self.to.as_deref())?,
             q,
@@ -251,6 +304,12 @@ const LIST_SQL: &str = "\
            OR EXISTS (SELECT 1 FROM environments v WHERE ($16::uuid[] IS NULL OR v.project_id = ANY($16)) \
                 AND strpos(e.attrs::text, v.id::text) > 0)) \
       AND (cardinality($18::text[]) = 0 OR (attrs ? 'session_id' AND attrs -> 'session_id' ->> 'id' = ANY($18))) \
+      AND (cardinality($19::text[]) = 0 OR (CASE \
+           WHEN EXISTS (SELECT 1 FROM unnest($20::text[]) c WHERE kind = c OR (right(c, 1) = '.' AND starts_with(kind, c))) \
+             THEN 'secrets' \
+           WHEN EXISTS (SELECT 1 FROM unnest($21::text[]) c WHERE kind = c OR (right(c, 1) = '.' AND starts_with(kind, c))) \
+             THEN 'gateway' \
+           ELSE 'workspace' END) = ANY($19)) \
     ORDER BY seq DESC LIMIT $2";
 
 /// The cursor is the last `seq` returned, so paging stays stable while new events are appended.
@@ -265,11 +324,13 @@ fn decode_cursor(cursor: &str) -> Option<i64> {
 
 fn event_from_row(r: &sql::PgRow) -> sql::Result<AuditEvent> {
     let hex_of = |c: &str| r.try_get::<Vec<u8>, _>(c).map(hex::encode);
+    let kind: String = r.try_get("kind")?;
     Ok(AuditEvent {
         seq: r.try_get("seq")?,
         id: r.try_get("id")?,
         at: utc(r, "at")?,
-        kind: r.try_get("kind")?,
+        category: category_of(&kind),
+        kind,
         actor: r.try_get("actor")?,
         target: r.try_get("target")?,
         outcome: r.try_get("outcome")?,
@@ -345,6 +406,9 @@ pub async fn list_events(
                     .bind(visible)
                     .bind(own_agents)
                     .bind(f.sessions)
+                    .bind(f.categories)
+                    .bind(SECRETS_CODES)
+                    .bind(GATEWAY_CODES)
                     .fetch_all(c)
                     .await?;
                 all(&rows, event_from_row)
@@ -523,6 +587,7 @@ mod tests {
             params(|p| p.actor = Some("agent:x y".into())),
             params(|p| p.target = Some("secret:".into())),
             params(|p| p.actor_type = Some("robot".into())),
+            params(|p| p.category = Some("agents".into())),
             params(|p| p.result = Some("denied".into())),
             params(|p| p.from = Some("yesterday".into())),
             params(|p| p.project = Some("not-a-uuid".into())),
@@ -531,6 +596,33 @@ mod tests {
         ] {
             assert!(bad.filters().is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn every_code_is_in_one_area() {
+        for (kind, area) in [
+            ("secret.version_created", "secrets"),
+            ("access_grant.given", "secrets"),
+            ("restriction.changed", "secrets"),
+            ("relay.attempt", "gateway"),
+            ("aws.credentials.issued", "gateway"),
+            ("binding.pinned", "gateway"),
+            ("grant.created", "gateway"),
+            ("agents.paused", "gateway"),
+            ("member.agents_blocked", "gateway"),
+            ("session.revoked", "gateway"),
+            ("member.invited", "workspace"),
+            ("auth.sign_in", "workspace"),
+            ("project_role.set", "workspace"),
+            ("org.renamed", "workspace"),
+            ("something.new", "workspace"),
+        ] {
+            assert_eq!(category_of(kind), area, "{kind}");
+        }
+        let f = params(|p| p.category = Some("secrets,workspace".into()))
+            .filters()
+            .unwrap();
+        assert_eq!(f.categories, ["secrets", "workspace"]);
     }
 
     #[test]

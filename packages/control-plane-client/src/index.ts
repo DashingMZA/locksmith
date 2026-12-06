@@ -15,6 +15,8 @@ export type AuditStatus = components["schemas"]["AuditStatus"];
  * Filters of `GET /v1/audit/events`; they combine with AND. List values are joined with commas on the wire. A `kind`
  * ending in `.*` matches every code under it; `result` `failed` is any outcome other than `ok` and `pending`.
  */
+/** The area of the console an audit event belongs to; every event is in exactly one. */
+export type AuditCategory = "secrets" | "gateway" | "workspace";
 export interface AuditFilter {
   kind?: string[];
   actor?: string[];
@@ -27,6 +29,11 @@ export interface AuditFilter {
   environment?: string[];
   /** Agent session ids: the gateway events of those sessions (what the agent did in them). */
   session?: string[];
+  /**
+   * Areas of the console: `secrets` (secret values and who may read them), `gateway` (agents, sessions, grants,
+   * bindings and the gateway's calls) or `workspace` (sign-ins, users, groups, roles, settings).
+   */
+  category?: AuditCategory[];
   /** RFC 3339: events at or after it. */
   from?: string;
   /** RFC 3339: events before it. */
@@ -45,6 +52,7 @@ export type OrgMembership = Items<"/v1/orgs">;
 export type OrgRole = OrgMembership["role"];
 /** One member of the bound org. */
 export type Member = Items<"/v1/orgs/current/members">;
+export type MemberDetail = components["schemas"]["MemberDetail"];
 /** An invite as listed: never its token. */
 export type Invite = Items<"/v1/orgs/current/invites">;
 type Json<R> = R extends { content: { "application/json": infer T } } ? T : never;
@@ -53,6 +61,8 @@ export type InviteCreated = Json<paths["/v1/orgs/current/invites"]["post"]["resp
 export type AcceptedInvite = Json<paths["/v1/invites/accept"]["post"]["responses"][200]>;
 export type Project = components["schemas"]["Project"];
 export type NewProject = components["schemas"]["NewProject"];
+/** The signed-in user's own profile, and how they signed in. */
+export type Me = components["schemas"]["Me"];
 export type Environment = components["schemas"]["Environment"];
 export type NewEnvironment = components["schemas"]["NewEnvironment"];
 export type EnvironmentPatch = components["schemas"]["EnvironmentPatch"];
@@ -69,6 +79,11 @@ export type NewProductionAccess = components["schemas"]["NewProductionAccess"];
 export type AccessGrant = components["schemas"]["AccessGrant"];
 export type NewAccessGrant = components["schemas"]["NewAccessGrant"];
 export type AccessGrantPatch = components["schemas"]["AccessGrantPatch"];
+/** A share link as listed: never the link, its key or the value. */
+export type Share = components["schemas"]["Share"];
+export type NewShare = components["schemas"]["NewShare"];
+/** What the link's page opens with the link key: ciphertext and a sealed data key. */
+export type OpenedShare = components["schemas"]["OpenedShare"];
 /** The bound workspace's plan, its paid features, its limits (null is unlimited) and what it uses (T12). */
 export type Entitlements = Json<paths["/v1/entitlements"]["get"]["responses"][200]>;
 export type DefaultEnvironment = Json<
@@ -256,6 +271,8 @@ export interface Client {
   ): Promise<T>;
   /** Members of the bound org. */
   listMembers(): Promise<Member[]>;
+  /** One member, their groups and the projects they can open. A member reads only their own (403 otherwise). */
+  getMember(userId: string): Promise<MemberDetail>;
   /** Owners and admins only; the last owner cannot be demoted (409). */
   setMemberRole(userId: string, role: OrgRole): Promise<Member>;
   /** Removes a member of the bound org; with the caller's own id it is "leave". The last owner stays (409). */
@@ -306,6 +323,16 @@ export interface Client {
   /** Renew a grant (`expires_at`, `null` for until removed) or change whether it writes. */
   changeAccessGrant(grantId: string, body: AccessGrantPatch): Promise<AccessGrant>;
   removeAccessGrant(grantId: string): Promise<void>;
+  /**
+   * Share links: every one for workspace owners and admins, a project's for its admins, the caller's own for anyone
+   * else. With `projectId`, only that project's links.
+   */
+  listShares(projectId?: string): Promise<Share[]>;
+  /** Make a share link. The body carries only sealed blobs, the link's public key and a lookup, never the link. */
+  createShare(body: NewShare): Promise<Share>;
+  revokeShare(shareId: string): Promise<void>;
+  /** The link's page: counts a view (no sign-in needed). */
+  openShare(lookup: string): Promise<OpenedShare>;
   /** Restrict a secret, or open it to its project again (workspace owners and admins, project admins). */
   setSecretRestricted(projectId: string, envId: string, secretId: string, restricted: boolean): Promise<void>;
   /** Restrict every secret of an environment, or open them again. */
@@ -384,6 +411,14 @@ export interface Client {
   getOrgIcon(): Promise<string | null>;
   /** Set the icon (owners and admins), or clear it with null. */
   setOrgIcon(icon: string | null): Promise<string | null>;
+  /** The signed-in user's profile: email (read-only), display name, picture and how they signed in. */
+  getMe(): Promise<Me>;
+  /** Change the display name, or go back to the sign-in provider's with null. The email cannot be changed. */
+  setDisplayName(name: string | null): Promise<Me>;
+  /** Set the signed-in user's picture (an image data URL), or remove it with null. */
+  setMyAvatar(avatar: string | null): Promise<Me>;
+  /** Set a project's picture (project admins), or remove it with null. */
+  setProjectAvatar(projectId: string, avatar: string | null): Promise<Project>;
 }
 
 /**
@@ -478,6 +513,7 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
       return run<T>(call(path, body === undefined ? {} : { body }));
     },
     listMembers: () => all((cursor) => run(c.GET("/v1/orgs/current/members", { params: { query: q(cursor) } }))),
+    getMember: (user_id) => run(c.GET("/v1/orgs/current/members/{user_id}", { params: { path: { user_id } } })),
     setMemberRole: (user_id, role) =>
       run(c.PATCH("/v1/orgs/current/members/{user_id}", { params: { path: { user_id } }, body: { role } })),
     removeMember: (user_id) => run(c.DELETE("/v1/orgs/current/members/{user_id}", { params: { path: { user_id } } })),
@@ -535,6 +571,13 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     changeAccessGrant: (grant_id, body) =>
       run(c.PATCH("/v1/access-grants/{grant_id}", { params: { path: { grant_id } }, body })),
     removeAccessGrant: (grant_id) => run(c.DELETE("/v1/access-grants/{grant_id}", { params: { path: { grant_id } } })),
+    listShares: async (project_id) =>
+      (await run(c.GET("/v1/shares", { params: { query: project_id ? { project_id } : {} } }))).items,
+    createShare: (body) => run(c.POST("/v1/shares", { body })),
+    revokeShare: async (share_id) => {
+      await run(c.DELETE("/v1/shares/{share_id}", { params: { path: { share_id } } }));
+    },
+    openShare: (lookup) => run(c.POST("/v1/shares/open", { body: { lookup } })),
     setSecretRestricted: async (project_id, environment_id, secret_id, restricted) => {
       await run(
         c.PUT("/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/restricted", {
@@ -645,5 +688,11 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     sendTestEmail: async () => (await run(c.POST("/v1/notification-channels/test"))).state,
     getOrgIcon: async () => (await run(c.GET("/v1/orgs/current/icon"))).icon,
     setOrgIcon: async (icon) => (await run(c.PUT("/v1/orgs/current/icon", { body: { icon } }))).icon,
+    getMe: () => run(c.GET("/v1/me")),
+    setDisplayName: (display_name) => run(c.PATCH("/v1/me", { body: { display_name } })),
+    setMyAvatar: (avatar) =>
+      avatar === null ? run(c.DELETE("/v1/me/avatar")) : run(c.PUT("/v1/me/avatar", { body: { avatar } })),
+    setProjectAvatar: (project_id, avatar) =>
+      run(c.PUT("/v1/projects/{project_id}/avatar", { params: { path: { project_id } }, body: { avatar } })),
   };
 }

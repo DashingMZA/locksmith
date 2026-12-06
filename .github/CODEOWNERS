@@ -1,9 +1,5 @@
-# Code-owner review is required on main (ruleset main-threads). Paths listed here wait for the owner's approval
-# (a review, or an `approved` comment by the owner); everything else merges through auto-merge once the required
-# checks pass (.github/workflows/claude-review.yml). Owner decisions are features, look and budget only.
-# Security-critical paths (crates/ls-crypto, ls-ipc, ls-broker, ls-update, the other workflows, .claude/, AGENTS.md,
-# CLAUDE.md) are not listed: they get the strongest merge-review tier plus a passing adversarial check instead
-# (crew.json merge.security_paths in the plan repo).
+# Code-owner review is required on main (ruleset main-threads). Paths listed here wait for the owner's approval;
+# everything else merges once the required checks pass.
 
 # This file stays owned by the owner so the gate cannot be removed by a PR.
 /.github/CODEOWNERS @tomer555

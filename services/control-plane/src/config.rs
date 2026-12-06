@@ -46,6 +46,9 @@ pub const DEFAULT_AWS_KMS_KEY_NAME: &str = "aws";
 pub const ENV_AUDIT_CHECKPOINT_TOKEN: &str = "OPENBAO_AUDIT_CHECKPOINT_TOKEN";
 /// S5: the transit key audit checkpoints are signed with (default `audit-checkpoint`).
 pub const ENV_AUDIT_CHECKPOINT_KEY: &str = "OPENBAO_AUDIT_CHECKPOINT_KEY";
+/// Post-quantum: the ML-DSA-65 seed (32 bytes, base64) that signs each audit checkpoint together
+/// with the transit Ed25519 key (`ls_audit::hybrid`). Unset: checkpoints are Ed25519 only.
+pub const ENV_AUDIT_CHECKPOINT_ML_DSA_SEED: &str = "LOCKSMITH_AUDIT_CHECKPOINT_ML_DSA_SEED";
 pub const ENV_GATEWAY_SERVICE_TOKEN: &str = "LOCKSMITH_GATEWAY_SERVICE_TOKEN";
 /// S4: the Ed25519 seed (32 bytes, base64) that signs agent tokens.
 pub const ENV_AGENT_SIGNING_KEY: &str = "LOCKSMITH_AGENT_SIGNING_KEY";
@@ -84,6 +87,9 @@ pub const ENV_CONSOLE_URL: &str = "LOCKSMITH_CONSOLE_URL";
 pub const ENV_OAUTH_ISSUER: &str = "LOCKSMITH_OAUTH_ISSUER";
 /// The core's base URL (seal keys, t7). Unset: an environment without a seal key cannot get one.
 pub const ENV_CORE_URL: &str = "LOCKSMITH_CORE_URL";
+/// The gateway's base URL, for sharing a saved secret by link: the gateway seals the version's data key to the
+/// link (`/internal/v1/shares/{id}/rewrap`, with [`ENV_GATEWAY_SERVICE_TOKEN`]). Optional.
+pub const ENV_GATEWAY_URL: &str = "LOCKSMITH_GATEWAY_URL";
 /// The service token this API presents to the core. Required with [`ENV_CORE_URL`].
 pub const ENV_CORE_SERVICE_TOKEN: &str = "LOCKSMITH_CORE_SERVICE_TOKEN";
 /// The SMTP relay for notification email (N1): Mailpit locally, any relay in a self-hosted
@@ -180,6 +186,9 @@ pub struct Config {
     /// The bearer token the gateway presents on `/internal/v1` (S3 design decision 2). `None`
     /// when unset: every internal request is then refused (`401`, fail closed).
     pub gateway_service_token: Option<SecretString>,
+    /// The gateway's base URL (`LOCKSMITH_GATEWAY_URL`), which seals a saved secret's data key to a share link.
+    /// `None` when unset: sharing a saved secret then answers `503`. Needs the gateway service token.
+    pub gateway_url: Option<String>,
     /// The agent-token signing seed (S4 design decision 1), validated. `None` when unset: with
     /// dev auth an ephemeral key is generated at startup, otherwise token requests answer `503`.
     pub agent_signing_key: Option<SecretString>,
@@ -232,6 +241,8 @@ pub struct CheckpointKmsConfig {
     pub addr: String,
     pub token: SecretString,
     pub key: String,
+    /// [`ENV_AUDIT_CHECKPOINT_ML_DSA_SEED`]: when set, checkpoints are hybrid Ed25519 + ML-DSA-65.
+    pub ml_dsa_seed: Option<SecretString>,
 }
 
 impl Config {
@@ -291,6 +302,9 @@ impl Config {
                 key: get(ENV_AUDIT_CHECKPOINT_KEY)
                     .filter(|v| !v.trim().is_empty())
                     .unwrap_or_else(|| DEFAULT_CHECKPOINT_KEY.to_owned()),
+                ml_dsa_seed: get(ENV_AUDIT_CHECKPOINT_ML_DSA_SEED)
+                    .filter(|v| !v.trim().is_empty())
+                    .map(SecretString::from),
             }),
         };
 
@@ -374,6 +388,15 @@ impl Config {
 
         let issuer_admin = issuer_admin_from(&get, human_auth.is_some())?;
         let core = core_from(&get)?;
+        let gateway_url = match get(ENV_GATEWAY_URL).map(|v| v.trim().to_owned()) {
+            None => None,
+            Some(v) if v.is_empty() => None,
+            Some(v) if !is_http_url(&v) => return Err(ConfigError::Invalid(ENV_GATEWAY_URL)),
+            Some(_) if gateway_service_token.is_none() => {
+                return Err(ConfigError::Missing(ENV_GATEWAY_SERVICE_TOKEN));
+            }
+            Some(v) => Some(v),
+        };
         let agent_oauth = agent_oauth_from(&get)?;
         let mail = mail_from(&get)?;
 
@@ -433,6 +456,7 @@ impl Config {
             aws_kms,
             audit_checkpoint,
             gateway_service_token,
+            gateway_url,
             agent_signing_key,
             human_auth,
             workload_issuers,
@@ -1123,6 +1147,27 @@ mod tests {
         .ok()
         .unwrap();
         assert_eq!(c.audit_checkpoint.unwrap().key, "other-key");
+    }
+
+    #[test]
+    fn gateway_url_is_optional_must_be_http_and_needs_the_service_token() {
+        let c = Config::from_lookup(lookup(&with(&[]))).ok().unwrap();
+        assert!(c.gateway_url.is_none());
+        let token = (
+            ENV_GATEWAY_SERVICE_TOKEN,
+            "0123456789abcdef0123456789abcdef",
+        );
+        let url = (ENV_GATEWAY_URL, "http://127.0.0.1:8080");
+        let c = Config::from_lookup(lookup(&with(&[token, url])))
+            .ok()
+            .unwrap();
+        assert_eq!(c.gateway_url.as_deref(), Some("http://127.0.0.1:8080"));
+        let err = Config::from_lookup(lookup(&with(&[url]))).err().unwrap();
+        assert_eq!(err, ConfigError::Missing(ENV_GATEWAY_SERVICE_TOKEN));
+        let err = Config::from_lookup(lookup(&with(&[token, (ENV_GATEWAY_URL, "gw")])))
+            .err()
+            .unwrap();
+        assert_eq!(err, ConfigError::Invalid(ENV_GATEWAY_URL));
     }
 
     #[test]

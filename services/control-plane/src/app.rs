@@ -33,6 +33,7 @@ use crate::problem::ApiError;
 use crate::project_access::{Access, OpenAccess, ProjectAccessSource};
 use crate::readiness::Readiness;
 use crate::seal_keys::SealKeySource;
+use crate::share_rewrap::ShareRewrap;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest request body. 100 KB, as the NestJS API had: a workspace icon is up to 64 KB of
@@ -54,6 +55,7 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
     tags(
         (name = "health", description = "Liveness and readiness"),
         (name = "auth", description = "Sign-in and sign-out markers for the audit ledger; human bearer token only"),
+        (name = "me", description = "The signed-in user's own profile: display name, picture and how they signed in; email is read-only; human bearer token only"),
         (name = "orgs"), (name = "plans", description = "What the bound workspace's plan includes. A plan never gates reading, writing, unlocking or exporting a secret"), (name = "policies", description = "Built-in policies the workspace enforces (on by default) and production access on projects"), (name = "grants", description = "Keys and environments given to people and groups, and restricted secrets (PK-1 to PK-7)"), (name = "projects"), (name = "environments"), (name = "secrets"),
         (name = "notifications", description = "The caller's inbox, and the org's notification rules and channels (owners and admins)"),
         (name = "agents", description = "Agent identities, their relay grants, agent tokens and the token-signing JWKS"),
@@ -133,6 +135,7 @@ pub struct AppState {
     web_origins: Vec<HeaderValue>,
     project_access: Arc<dyn ProjectAccessSource>,
     seal_keys: Option<Arc<dyn SealKeySource>>,
+    share_rewrap: Option<Arc<dyn ShareRewrap>>,
     agent_oauth: Option<Arc<AgentOAuth>>,
     mailer: Option<Arc<dyn Mailer>>,
 }
@@ -155,6 +158,7 @@ impl AppState {
             web_origins: Vec::new(),
             project_access: Arc::new(OpenAccess),
             seal_keys: None,
+            share_rewrap: None,
             agent_oauth: None,
             mailer: None,
         }
@@ -290,6 +294,17 @@ impl AppState {
     }
 
     /// The seal key source, if configured.
+    /// Where a saved secret's data key is sealed to a share link (the gateway). Without one, sharing a saved
+    /// secret answers `503`; sharing a pasted value needs none.
+    pub fn with_share_rewrap(mut self, source: Arc<dyn ShareRewrap>) -> Self {
+        self.share_rewrap = Some(source);
+        self
+    }
+
+    pub fn share_rewrap(&self) -> Option<&Arc<dyn ShareRewrap>> {
+        self.share_rewrap.as_ref()
+    }
+
     pub fn seal_keys(&self) -> Option<&Arc<dyn SealKeySource>> {
         self.seal_keys.as_ref()
     }

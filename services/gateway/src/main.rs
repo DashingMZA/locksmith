@@ -169,6 +169,12 @@ async fn main() -> ExitCode {
         first_use_pins: config.bindings.is_none(),
     };
 
+    // Share links for saved secrets: the control plane asks this gateway to seal a version's data key to a link.
+    let rewrap = ls_gateway::share_rewrap::router(ls_gateway::share_rewrap::RewrapState {
+        control_plane: control_plane.clone(),
+        unwrapper: shared.unwrapper.clone(),
+        fixed_org: config.bindings.as_ref().map(|b| b.org_id),
+    });
     let mut pg_task = None;
     let mut _fixed_app = None;
     let (router, binding_count) = match config.bindings {
@@ -210,7 +216,9 @@ async fn main() -> ExitCode {
 
     // Every request notes its caller's address and User-Agent for the Agents page (shown to
     // admins only); the socket address is what tells a proxied request from a direct one.
-    let router = router.layer(axum::middleware::from_fn(ls_gateway::client_meta::capture));
+    let router = router
+        .merge(rewrap)
+        .layer(axum::middleware::from_fn(ls_gateway::client_meta::capture));
     let served = axum::serve(
         listener,
         router.into_make_service_with_connect_info::<std::net::SocketAddr>(),

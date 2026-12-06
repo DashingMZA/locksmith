@@ -2,7 +2,7 @@
 //!
 //! The protocol and the Streamable HTTP transport are `rmcp`, mounted with `nest_service` as on
 //! the hub (the control plane's `mcp_endpoint`). What is Locksmith's here is the auth in front of
-//! it: the bearer token is an agent token (EdDSA, audience `gateway`, 15 minutes), verified by
+//! it: the bearer token is an agent token (ML-DSA-44 + Ed25519, audience `gateway`, 15 minutes), verified by
 //! the same [`AgentAuth`] that guards `/v1`, so an expired, forged, wrong-audience or
 //! wrong-org token gets the one `401` with a `WWW-Authenticate: Bearer` challenge and nothing
 //! runs. A missing or unconfigured endpoint also answers `401` (fail closed).

@@ -510,3 +510,66 @@ async fn live_openbao_checkpoint_verifies_under_the_just_up_public_key() {
             .is_err()
     );
 }
+
+/// Post-quantum: with an ML-DSA-65 seed the job stores a hybrid checkpoint (Ed25519 from the KMS,
+/// then ML-DSA-65) under the combined key id, and the ledger verifier trusts it only under the
+/// hybrid key; an Ed25519 checkpoint stored before the switch still verifies.
+#[tokio::test]
+async fn hybrid_checkpoints_verify_under_the_ed25519_and_ml_dsa_keys() {
+    use ls_audit::SignedCheckpoint;
+    use ls_audit::hybrid::{HYBRID_SIGNATURE_LEN, MlDsaCheckpointKey, hybrid_key_id};
+    use ls_audit::verifier::{KeyRing, verify_org};
+    use ls_control_plane::checkpoint::HybridSigner;
+
+    let f = Fixture::start().await;
+    let org = f.org().await;
+    f.append(org, 3).await;
+    // Ed25519 only first, then hybrid.
+    f.job(schedule(3, Duration::from_secs(3600)))
+        .run_pass()
+        .await
+        .unwrap();
+    let ml = MlDsaCheckpointKey::from_seed(zeroize::Zeroizing::new([0x42; 32]));
+    let ml_public = ml.verifying_key().to_vec();
+    let hybrid: Arc<dyn CheckpointSigner> =
+        Arc::new(HybridSigner::new(signer(&f.openbao, SIGN_TOKEN), ml));
+    let job = CheckpointJob::new(f.db.clone(), hybrid, schedule(3, Duration::from_secs(3600)));
+    f.append(org, 3).await;
+    assert_eq!(job.run_pass().await.unwrap(), report(1, 1, 0));
+
+    let mut c = PgConnection::connect_with(&f.pg.app()).await.unwrap();
+    let mut tx = c.begin().await.unwrap();
+    ls_audit::pg::bind_org(&mut tx, org).await.unwrap();
+    let records = ls_audit::pg::records_in_tx(&mut tx, org).await.unwrap();
+    let cps: Vec<SignedCheckpoint> = ls_audit::pg::signed_checkpoints_in_tx(&mut tx, org)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(cps.len(), 2);
+    assert_eq!(cps[0].key_id, "audit-checkpoint:1");
+    assert_eq!(cps[0].signature.len(), 64);
+    let id = hybrid_key_id("audit-checkpoint:1", &ml_public);
+    assert_eq!(cps[1].key_id, id);
+    assert_eq!(cps[1].signature.len(), HYBRID_SIGNATURE_LEN);
+
+    let mut ring = KeyRing::new();
+    ring.insert("audit-checkpoint:1", &published_key().to_bytes())
+        .unwrap();
+    let mut both = published_key().to_bytes().to_vec();
+    both.extend_from_slice(&ml_public);
+    ring.insert(id.clone(), &both).unwrap();
+    let r = verify_org(org, &records, &cps, &ring);
+    assert!(r.ok(), "{r:?}");
+    assert_eq!(r.latest_checkpoint_seq, Some(6));
+
+    // Another ML-DSA key under the same id: the hybrid checkpoint is refused.
+    let mut wrong = KeyRing::new();
+    wrong
+        .insert("audit-checkpoint:1", &published_key().to_bytes())
+        .unwrap();
+    let other = MlDsaCheckpointKey::from_seed(zeroize::Zeroizing::new([0x43; 32]));
+    let mut bad = published_key().to_bytes().to_vec();
+    bad.extend_from_slice(other.verifying_key());
+    wrong.insert(id, &bad).unwrap();
+    assert!(!verify_org(org, &records, &cps, &wrong).ok());
+}

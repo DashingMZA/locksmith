@@ -65,7 +65,8 @@ pub fn sign(seed: &[u8; 32], org: Uuid, seq: u64, hash: [u8; 32]) -> SignedCheck
         key_id: KEY_ID.into(),
         signature: SigningKey::from_bytes(seed)
             .sign(&body.message())
-            .to_bytes(),
+            .to_bytes()
+            .to_vec(),
     }
 }
 

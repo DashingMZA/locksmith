@@ -6,6 +6,8 @@
 // Email clients take inline styles, which are the light theme. Dark mode is a <style> block for the clients that
 // honour prefers-color-scheme (Apple Mail, iOS, Outlook for Mac); the others show light, or invert it themselves.
 // The logo is sent inline with the email (cid: images), so it shows with no hosting and no remote-image prompt.
+// The light logo carries a plate in the page colour, so it still reads where a client inverts the HTML but not
+// the image (the Gmail apps); clients that say they are dark (the block below, Outlook.com) get the light-on-dark logo.
 import { Body, Button, Container, Head, Html, Img, Preview, Section, Text } from "@react-email/components";
 import { createElement as h, type CSSProperties, type ReactNode } from "react";
 import { LOGO } from "./logo.js";
@@ -95,7 +97,8 @@ const WEAK: Record<Tone, Key> = {
 };
 const TONES = Object.keys(TONE) as Tone[];
 
-// Light is inline; this block repaints for dark. `!important` beats the inline styles.
+// Light is inline; this block repaints for dark. `!important` beats the inline styles. Outlook.com and the Outlook
+// apps darken the email themselves and mark it with [data-ogsc]: there only the logo is swapped.
 const DARK_CSS = `
 :root { color-scheme: light dark; supported-color-schemes: light dark; }
 @media (prefers-color-scheme: dark) {
@@ -112,7 +115,9 @@ const DARK_CSS = `
   .ls-link { color: ${d.brandText} !important; }
   .ls-logo-light { display: none !important; }
   .ls-logo-dark { display: block !important; max-height: none !important; overflow: visible !important; }
-}`;
+}
+[data-ogsc] .ls-logo-light { display: none !important; }
+[data-ogsc] .ls-logo-dark { display: block !important; max-height: none !important; overflow: visible !important; }`;
 
 /** The logo images, sent inline with every email that uses the layout. Give these to the mailer as attachments. */
 export interface InlineImage {
@@ -174,7 +179,8 @@ export function Layout({ preview, tag, footer, children }: LayoutProps) {
         { style: { maxWidth: 560, margin: "0 auto", padding: "0 16px" } },
         h(
           Section,
-          { style: { padding: "0 2px 16px" } },
+          // The plate around the light logo lines up with the card's edge.
+          { style: { padding: "0 0 12px" } },
           logo("light", {}),
           // Hidden unless the dark block shows it; mso-hide keeps Outlook for Windows from drawing both.
           h(
