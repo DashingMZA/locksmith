@@ -900,13 +900,14 @@ export function Console() {
           ))}
           {(
             [
+              // Administration is live, so it sits with the products under its own heading; Coming holds only what is not built yet.
               ["Products", nav.products],
+              ["Workspace", [nav.workspace]],
               ["Coming", nav.planned],
-              ["", [nav.workspace]],
             ] as const
           ).map(([group, list]) => (
-            <Fragment key={group || "workspace"}>
-              {group && list.length > 0 && (
+            <Fragment key={group}>
+              {list.length > 0 && (
                 <SidebarGroupLabel asChild>
                   <li className="nav-h">{group}</li>
                 </SidebarGroupLabel>
