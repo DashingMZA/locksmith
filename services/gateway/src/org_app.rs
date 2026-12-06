@@ -25,6 +25,7 @@ use crate::mcp_clients::ClientsCache;
 use crate::mcp_endpoint::McpEndpoint;
 use crate::mcp_settings::SettingsCache;
 use crate::relay::{Relay, RelayOptions};
+use crate::reseal::{self, ResealStore};
 use crate::ttl::MAX_CACHE_TTL;
 use crate::upkeep::{self, Upkeep};
 
@@ -55,7 +56,8 @@ pub struct OrgApp {
     pub router: Router,
     /// The relay, for the Postgres listener of a fixed-org gateway.
     pub relay: Arc<Relay>,
-    /// Timers ([`UpkeepMode::Timer`]); aborted when the app is dropped from the shared gateway.
+    /// Timers ([`UpkeepMode::Timer`]) and the one-off re-seal sweep; aborted when the app is dropped
+    /// from the shared gateway.
     pub timers: Vec<JoinHandle<()>>,
 }
 
@@ -83,7 +85,7 @@ pub async fn build(bindings: Bindings, shared: &Shared) -> OrgApp {
     let cache = Arc::new(DekCache::new(CacheSettings::default()));
     // Session heartbeat and DEK purge: on timers, or from the request path on a host that freezes
     // the process between requests.
-    let (timers, upkeep) = match shared.upkeep {
+    let (mut timers, upkeep) = match shared.upkeep {
         UpkeepMode::Timer => (
             vec![
                 auth.sessions().spawn(control_plane.clone()),
@@ -101,6 +103,15 @@ pub async fn build(bindings: Bindings, shared: &Shared) -> OrgApp {
         ),
     };
     let decryptor = Decryptor::new(org, control_plane.clone(), shared.unwrapper.clone(), cache);
+    // Data keys the browser sealed with X25519 move to the environment's X-Wing key, once per
+    // app build (post-quantum; see `reseal`). In the background: no request waits for it.
+    timers.push(tokio::spawn({
+        let store: Arc<dyn ResealStore> = control_plane.clone();
+        let unwrapper = shared.unwrapper.clone();
+        async move {
+            reseal::sweep(org, store, unwrapper).await;
+        }
+    }));
     // Grants, MCP tool switches and MCP clients: cached for at most 10 s.
     let grants = Arc::new(GrantCache::new(
         control_plane.clone(),

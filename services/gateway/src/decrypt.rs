@@ -297,7 +297,7 @@ impl ControlPlane {
 
 /// How an internal control-plane call failed. Status classes only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Internal {
+pub enum Internal {
     NotFound,
     Denied,
     Unavailable,

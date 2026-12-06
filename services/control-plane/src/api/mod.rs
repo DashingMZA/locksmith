@@ -29,6 +29,7 @@ mod oauth;
 mod orgs;
 pub(crate) mod policies;
 pub(crate) mod projects;
+mod reseal;
 mod responses;
 mod sealed;
 pub(crate) mod secrets;
@@ -167,6 +168,9 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(shares::open))
         .routes(routes!(shares::rewrap_target))
         .routes(routes!(internal::material))
+        .routes(routes!(reseal::pending))
+        .routes(routes!(reseal::key))
+        .routes(routes!(reseal::store))
         .routes(routes!(internal::agent_grants))
         .routes(routes!(internal::agent_tool_settings))
         .routes(routes!(internal::append_agent_mcp_call))
