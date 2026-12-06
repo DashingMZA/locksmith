@@ -4981,6 +4981,73 @@
         ],
         "type": "object"
       },
+      "ResealKey": {
+        "description": "An environment's active X-Wing seal key, with its private half still KMS-wrapped. Never the\nkey itself.",
+        "properties": {
+          "environment_id": {
+            "description": "The KMS binding of the private half is (org, environment, version 0).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "key_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "wrap_key_id": {
+            "description": "The KMS key the private half is wrapped under, e.g. `gateway:v1`.",
+            "type": "string"
+          },
+          "wrapped_key": {
+            "contentEncoding": "base64",
+            "description": "A0-7 `dek-wrap` blob of the private half (KMS-wrapped), standard base64 with padding.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "environment_id",
+          "wrap_key_id",
+          "wrapped_key"
+        ],
+        "type": "object"
+      },
+      "ResealPending": {
+        "description": "The org's versions whose data key is still sealed with X25519, oldest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VersionRef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ResealedDek": {
+        "additionalProperties": false,
+        "description": "A data key re-sealed by the gateway to the environment's X-Wing key.",
+        "properties": {
+          "key_id": {
+            "description": "The X-Wing seal key it was sealed to (`ResealKey.key_id`).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "wrapped_dek": {
+            "contentEncoding": "base64",
+            "description": "A0-7 `dek-wrap` blob with `alg_id` 4 (HPKE with X-Wing), 1188 bytes, base64.",
+            "maxLength": 1600,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "wrapped_dek"
+        ],
+        "type": "object"
+      },
       "Restriction": {
         "additionalProperties": false,
         "properties": {
@@ -5360,6 +5427,24 @@
           "projects",
           "agents",
           "workload_identities"
+        ],
+        "type": "object"
+      },
+      "VersionRef": {
+        "description": "One secret version, by id.",
+        "properties": {
+          "secret_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "secret_id",
+          "version"
         ],
         "type": "object"
       },
@@ -6207,6 +6292,95 @@
         ]
       }
     },
+    "/internal/v1/environments/{environment_id}/reseal-key": {
+      "get": {
+        "description": "Made by the core first when the environment has no X-Wing key; an X25519 key is retired then, so versions sealed to it still open.",
+        "operationId": "get_reseal_key",
+        "parameters": [
+          {
+            "description": "Environment id",
+            "in": "path",
+            "name": "environment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The org the gateway acts for",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResealKey"
+                }
+              }
+            },
+            "description": "The key, private half KMS-wrapped"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid service token or org header"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (including another org's secret)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "The environment's X-Wing seal key, private half KMS-wrapped (gateway only)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
     "/internal/v1/gateway/bindings": {
       "put": {
         "description": "The gateway publishes its non-secret binding inventory at startup. The body replaces the org's latest snapshot, which `GET /v1/bindings` serves. Fields are names, hosts, ports, users, databases, header names and similar; a password, header template, a `secret_id` on any kind but `aws`, or any unknown field is a `400`; the `aws` secret id is stored as the join key to `delegate` grants and never served.",
@@ -7010,6 +7184,84 @@
         ]
       }
     },
+    "/internal/v1/reseal/pending": {
+      "get": {
+        "operationId": "list_reseal_pending",
+        "parameters": [
+          {
+            "description": "The org the gateway acts for",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResealPending"
+                }
+              }
+            },
+            "description": "Up to 100 versions, oldest first"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid service token or org header"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found (including another org's secret)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "List versions whose data key is still sealed with X25519 (gateway only)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
     "/internal/v1/secrets/{secret_id}/versions/{version}/material": {
       "get": {
         "operationId": "get_secret_version_material",
@@ -7104,6 +7356,149 @@
           }
         ],
         "summary": "Fetch the encrypted material of a secret version (gateway only; no plaintext)",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/secrets/{secret_id}/versions/{version}/wrapped-dek": {
+      "put": {
+        "description": "Only a data key sealed with X25519 may be replaced, and only by one sealed to the environment's active X-Wing key. `409` when the version is already re-sealed or the active key changed.",
+        "operationId": "put_resealed_dek",
+        "parameters": [
+          {
+            "description": "Secret id",
+            "in": "path",
+            "name": "secret_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Version number, starting at 1",
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The org the gateway acts for",
+            "in": "header",
+            "name": "X-Locksmith-Org",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResealedDek"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid service token or org header"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such version in the org"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Already re-sealed, or the key is not the environment's active X-Wing key"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request body too large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported media type"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "service_token": []
+          }
+        ],
+        "summary": "Store a data key re-sealed to the environment's X-Wing key (gateway only)",
         "tags": [
           "internal"
         ]
