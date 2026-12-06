@@ -6,10 +6,8 @@ test("a team organization: create, invite and accept, rename, remove a member, d
   const renamed = `Team ${stamp} renamed`;
   await signIn(page);
 
-  // shortcut: the number of workspaces is a console rule the API does not enforce (Free shows one). The open build
-  // has no billing, so its Upgrade button changes the plan only in the page, which is enough to add a workspace.
-  await open(page, "#/upgrade");
-  await page.getByRole("button", { name: "Upgrade to Team" }).click();
+  // The number of workspaces is a console rule the API does not enforce, and the open build has no plan catalog, so a
+  // real workspace there is not limited to one: a second workspace needs no upgrade.
   await open(page, "#/welcome");
   await page.getByRole("radio", { name: "Organization" }).click();
   await page.getByLabel("Organization name").fill(name);

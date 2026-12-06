@@ -78,6 +78,11 @@ export type NewProductionAccess = components["schemas"]["NewProductionAccess"];
 export type AccessGrant = components["schemas"]["AccessGrant"];
 export type NewAccessGrant = components["schemas"]["NewAccessGrant"];
 export type AccessGrantPatch = components["schemas"]["AccessGrantPatch"];
+/** A share link as listed: never the link, its key or the value. */
+export type Share = components["schemas"]["Share"];
+export type NewShare = components["schemas"]["NewShare"];
+/** What the link's page opens with the link key: ciphertext and a sealed data key. */
+export type OpenedShare = components["schemas"]["OpenedShare"];
 /** The bound workspace's plan, its paid features, its limits (null is unlimited) and what it uses (T12). */
 export type Entitlements = Json<paths["/v1/entitlements"]["get"]["responses"][200]>;
 export type DefaultEnvironment = Json<
@@ -315,6 +320,13 @@ export interface Client {
   /** Renew a grant (`expires_at`, `null` for until removed) or change whether it writes. */
   changeAccessGrant(grantId: string, body: AccessGrantPatch): Promise<AccessGrant>;
   removeAccessGrant(grantId: string): Promise<void>;
+  /** Share links: every one for workspace owners and admins, the caller's own for anyone else. */
+  listShares(): Promise<Share[]>;
+  /** Make a share link. The body carries only sealed blobs, the link's public key and a lookup, never the link. */
+  createShare(body: NewShare): Promise<Share>;
+  revokeShare(shareId: string): Promise<void>;
+  /** The link's page: counts a view (no sign-in needed). */
+  openShare(lookup: string): Promise<OpenedShare>;
   /** Restrict a secret, or open it to its project again (workspace owners and admins, project admins). */
   setSecretRestricted(projectId: string, envId: string, secretId: string, restricted: boolean): Promise<void>;
   /** Restrict every secret of an environment, or open them again. */
@@ -552,6 +564,12 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     changeAccessGrant: (grant_id, body) =>
       run(c.PATCH("/v1/access-grants/{grant_id}", { params: { path: { grant_id } }, body })),
     removeAccessGrant: (grant_id) => run(c.DELETE("/v1/access-grants/{grant_id}", { params: { path: { grant_id } } })),
+    listShares: async () => (await run(c.GET("/v1/shares"))).items,
+    createShare: (body) => run(c.POST("/v1/shares", { body })),
+    revokeShare: async (share_id) => {
+      await run(c.DELETE("/v1/shares/{share_id}", { params: { path: { share_id } } }));
+    },
+    openShare: (lookup) => run(c.POST("/v1/shares/open", { body: { lookup } })),
     setSecretRestricted: async (project_id, environment_id, secret_id, restricted) => {
       await run(
         c.PUT("/v1/projects/{project_id}/environments/{environment_id}/secrets/{secret_id}/restricted", {

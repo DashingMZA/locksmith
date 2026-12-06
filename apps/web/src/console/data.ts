@@ -672,7 +672,7 @@ export const spaces: Record<string, [tab: string, label: string, icon: IconName,
   ],
 };
 
-// One-time links that hand a secret to a person outside the workspace.
+// Links that hand one secret to someone outside the workspace: a pasted value, or a saved secret's current version.
 export interface Share {
   id: string;
   label: string;
@@ -681,6 +681,11 @@ export interface Share {
   expires: number;
   views: number;
   maxViews: number;
+  /** Worked out from the times and views when left out (sample rows). */
+  state?: "active" | "expired" | "used" | "revoked";
+  /** A saved secret, when one was shared. */
+  secret?: { project: string; env: string; name: string };
+  version?: number;
 }
 export const shares: Share[] = [
   {
@@ -696,6 +701,8 @@ export const shares: Share[] = [
     id: "shr_9aa",
     label: "Stripe test key for the design agency",
     by: "Dana Okafor",
+    secret: { project: "billing", env: "staging", name: "STRIPE_SECRET_KEY" },
+    version: 3,
     created: NOW - 2 * d,
     expires: NOW + 5 * d,
     views: 2,

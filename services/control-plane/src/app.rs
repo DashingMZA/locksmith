@@ -33,6 +33,7 @@ use crate::problem::ApiError;
 use crate::project_access::{Access, OpenAccess, ProjectAccessSource};
 use crate::readiness::Readiness;
 use crate::seal_keys::SealKeySource;
+use crate::share_rewrap::ShareRewrap;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest request body. 100 KB, as the NestJS API had: a workspace icon is up to 64 KB of
@@ -134,6 +135,7 @@ pub struct AppState {
     web_origins: Vec<HeaderValue>,
     project_access: Arc<dyn ProjectAccessSource>,
     seal_keys: Option<Arc<dyn SealKeySource>>,
+    share_rewrap: Option<Arc<dyn ShareRewrap>>,
     agent_oauth: Option<Arc<AgentOAuth>>,
     mailer: Option<Arc<dyn Mailer>>,
 }
@@ -156,6 +158,7 @@ impl AppState {
             web_origins: Vec::new(),
             project_access: Arc::new(OpenAccess),
             seal_keys: None,
+            share_rewrap: None,
             agent_oauth: None,
             mailer: None,
         }
@@ -291,6 +294,17 @@ impl AppState {
     }
 
     /// The seal key source, if configured.
+    /// Where a saved secret's data key is sealed to a share link (the gateway). Without one, sharing a saved
+    /// secret answers `503`; sharing a pasted value needs none.
+    pub fn with_share_rewrap(mut self, source: Arc<dyn ShareRewrap>) -> Self {
+        self.share_rewrap = Some(source);
+        self
+    }
+
+    pub fn share_rewrap(&self) -> Option<&Arc<dyn ShareRewrap>> {
+        self.share_rewrap.as_ref()
+    }
+
     pub fn seal_keys(&self) -> Option<&Arc<dyn SealKeySource>> {
         self.seal_keys.as_ref()
     }

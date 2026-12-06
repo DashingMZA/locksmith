@@ -25,6 +25,7 @@ import {
   KeyRound,
   KeySquare,
   LayoutGrid,
+  Link2,
   Lock,
   LockOpen,
   Monitor,
@@ -96,6 +97,7 @@ const ICONS = {
   s_claude: Bot,
   s_unknown: CircleHelp,
   monitor: Monitor,
+  share: Link2,
 } satisfies Record<string, LucideIcon>;
 export type IconName = keyof typeof ICONS;
 export function Icon({ name, className }: { name: IconName; className?: string }) {
