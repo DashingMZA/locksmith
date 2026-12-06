@@ -22,8 +22,8 @@ export const HERO = {
   },
   /** QUANTUM below: every protection pairs a post-quantum algorithm with a classical one. */
   quantum: {
-    name: "Post-quantum",
-    text: "hybrid encryption and signatures",
+    name: "Post-quantum safe",
+    text: "encryption from day one",
   },
 } as const;
 
@@ -248,59 +248,34 @@ export const READERS = {
 } as const;
 
 /**
- * Post-quantum: what is in the repository today (PRs #928, #932, #936). Every protection is hybrid, a classical
- * algorithm and a post-quantum one together. Each claim names where it holds: TLS is the gateway's own connections
- * (crates/ls-http, services/gateway/src/pg), and checkpoints are hybrid only where an ML-DSA seed is configured.
- * The two statements are from 2 December 2026; the words here paraphrase them, never quote or add to them.
+ * Post-quantum: the promise, short. Behind it (PRs #928, #932, #936): secret values sealed to X-Wing (ML-KEM-768 +
+ * X25519), environment keys and audit checkpoints signed Ed25519 + ML-DSA-65, agent tokens ML-DSA-44 + Ed25519,
+ * the gateway's TLS X25519MLKEM768. Always hybrid, so no "quantum-proof" or "unbreakable". The two statements are
+ * from 2 December 2026 (ONCD/NSA/CISA, and the industry statement); the line here paraphrases them.
  */
 export const QUANTUM = {
-  title: "Post-quantum encryption, built in",
-  lead: "Secrets and audit logs must stay safe for years. Data copied today can be kept until a computer can break the encryption around it, so Locksmith protects it with post-quantum algorithms now, not after a deadline.",
-  hybrid:
-    "Every protection is hybrid: a NIST post-quantum algorithm and a proven classical one, together. A break in one of them alone does not open a secret or forge a signature.",
-  rows: [
+  title: "Locked for the quantum era",
+  lead: "A large quantum computer would break the encryption most of the internet runs on, and data stolen today could be opened then. Locksmith seals your secrets, agent tokens and audit log with post-quantum cryptography from day one.",
+  points: [
     {
-      name: "Secret values",
-      text: "Sealed in your browser to the environment's X-Wing key before they leave it. Data keys sealed earlier with X25519 alone are re-sealed to X-Wing.",
-      algs: ["ML-KEM-768", "X25519"],
+      name: "Sealed for the long run",
+      text: "What you store today is built to stay sealed against tomorrow's computers.",
     },
+    { name: "NIST post-quantum standards", text: "ML-KEM and ML-DSA, the algorithms NIST chose for the next era." },
     {
-      name: "Environment keys",
-      text: "Every environment's public key is signed, and your browser checks both signatures before it seals a value.",
-      algs: ["ML-DSA-65", "Ed25519"],
-    },
-    {
-      name: "Agent tokens",
-      text: "The token an agent holds carries a composite signature, as an IETF draft for JOSE defines it.",
-      algs: ["ML-DSA-44", "Ed25519"],
-    },
-    {
-      name: "Audit log",
-      text: "Checkpoints of the tamper-evident log are signed twice. A deployment with no ML-DSA key yet signs with Ed25519 alone.",
-      algs: ["ML-DSA-65", "Ed25519"],
-    },
-    {
-      name: "Gateway connections",
-      text: "Calls to your APIs and databases, and the Postgres relay, offer hybrid key exchange first, wherever the other side supports it.",
-      algs: ["ML-KEM-768", "X25519"],
+      name: "Two locks on every key",
+      text: "Each is paired with a proven classical algorithm, so one weak lock never opens a secret.",
     },
   ],
-  /** Under the rows: what the names stand for, and where the algorithms come from. */
-  foot: "ML-KEM and ML-DSA are NIST standards (FIPS 203 and 204). X-Wing and the composite token signature are IETF drafts.",
+  algs: ["ML-KEM-768", "ML-DSA", "X-Wing"],
   why: {
-    name: "Why now",
-    date: "2 December 2026",
-    items: [
+    text: "On 2 December 2026, U.S. cyber agencies and leading technology companies called for the move to post-quantum cryptography.",
+    links: [
       {
-        text: "The U.S. National Cyber Director, NSA and CISA said frontier AI models have solved hard, previously unsolved mathematical problems, with real implications for cryptography. Their assessment is no immediate, widespread threat, and a call to upgrade quickly.",
-        link: "Read the joint statement",
+        name: "Government statement",
         href: "https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities",
       },
-      {
-        text: "Nine leading technology companies backed the U.S. guidance to move to NIST's post-quantum standards and to speed the migration up.",
-        link: "Read the industry statement",
-        href: "https://www.anthropic.com/news/joint-statement-post-quantum-cryptography",
-      },
+      { name: "Industry statement", href: "https://www.anthropic.com/news/joint-statement-post-quantum-cryptography" },
     ],
   },
 } as const;

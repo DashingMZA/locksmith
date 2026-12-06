@@ -574,40 +574,59 @@
     .labels { margin-top: 56px; }
   }
 
-  /* Post-quantum: the words and why now on five columns, every protection with its pair of algorithms on seven. */
-  .pq-why { display: grid; gap: 16px; padding-top: 20px; border-top: 1px solid var(--border); }
-  .pq-why-name { display: flex; align-items: baseline; gap: 10px; font-size: 14px; line-height: 20px; }
-  .pq-why-name strong { font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand-text); }
-  .pq-why-name span { color: var(--ink-soft); font-family: var(--font-mono); font-size: 13px; }
-  .pq-why ul { display: grid; gap: 18px; }
-  .pq-why li { display: grid; gap: 6px; }
-  .pq-why li p { color: var(--ink-soft); text-wrap: pretty; }
-  .pq-why a { display: inline-flex; align-items: center; gap: 4px; justify-self: start; font-weight: 600; color: var(--brand-text); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--brand-text) 35%, transparent); text-underline-offset: 4px; }
-  .pq-why a:hover { text-decoration-color: currentColor; }
-  .pq-why a svg { width: 16px; height: 16px; transition: transform var(--duration-fast) var(--ease-out); }
-  .pq-why a:hover svg { transform: translate(2px, -2px); }
-  .pq-board { overflow: hidden; }
-  .pq-hybrid { padding: 18px 24px; border-bottom: 1px solid var(--border); font-size: 15px; line-height: 22px; color: var(--foreground); text-wrap: pretty; }
-  .pq-rows li { display: grid; gap: 10px; padding: 18px 24px; }
-  .pq-rows li + li { border-top: 1px solid var(--border); }
-  .pq-rows h3 { font-size: 18px; line-height: 24px; font-weight: 500; }
-  .pq-rows li p { color: var(--ink-soft); font-size: 15px; line-height: 22px; text-wrap: pretty; }
-  .pq-rows .pq-algs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink-soft); font-size: 14px; }
-  .pq-algs code { padding: 3px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font-size: 12.5px; line-height: 18px; white-space: nowrap; }
-  .pq-algs code[data-pq] { border-color: color-mix(in oklab, var(--brand) 55%, var(--border)); background: color-mix(in oklab, var(--brand) 12%, var(--background)); color: var(--brand-text); }
-  .ground-surface .pq-board .pq-algs code:not([data-pq]) { background: var(--card); }
+  /* Post-quantum: the promise and three reasons on five columns, the lock in its orbits on seven. */
+  .pq { overflow: hidden; }
+  .pq-cols { align-items: center; }
+  .pq-words { display: grid; gap: 20px; position: relative; z-index: 1; }
+  .pq-kicker { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pq-kicker code { padding: 3px 10px; border: 1px solid color-mix(in oklab, var(--brand) 50%, var(--border)); border-radius: var(--radius-full); background: color-mix(in oklab, var(--brand) 10%, transparent); color: var(--brand-text); font-size: 12px; line-height: 18px; letter-spacing: 0.04em; }
+  .pq h2 { font-size: 40px; line-height: 1.02; letter-spacing: -0.03em; }
+  .pq h2 { background: linear-gradient(100deg, var(--foreground) 30%, var(--brand-text) 60%, var(--agent-text) 85%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .pq-lead { max-width: 56ch; font-size: 18px; line-height: 28px; color: var(--ink-soft); text-wrap: pretty; }
+  .pq-points { display: grid; gap: 14px; margin-top: 4px; }
+  .pq-points > div { padding-left: 16px; border-left: 2px solid color-mix(in oklab, var(--brand) 60%, transparent); }
+  .pq-points dt { font-size: 18px; line-height: 24px; font-weight: 500; }
+  .pq-points dd { margin-top: 2px; color: var(--ink-soft); font-size: 15px; line-height: 22px; text-wrap: pretty; }
+  .pq-why { font-size: 14px; line-height: 22px; color: var(--ink-soft); text-wrap: pretty; }
+  .pq-why a { display: inline-flex; align-items: center; gap: 2px; margin-right: 14px; font-weight: 600; color: var(--brand-text); white-space: nowrap; }
+  .pq-why a:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .pq-why a svg { width: 15px; height: 15px; }
+  .pq-stage { display: grid; place-items: center; }
+  .pq-field { width: min(100%, 640px); height: auto; aspect-ratio: 1; overflow: visible; }
+  .pq-dots circle { fill: var(--brand-text); opacity: 0.35; }
+  .pq-orbit { fill: none; stroke: color-mix(in oklab, var(--brand) 40%, var(--border)); stroke-width: 1.2; stroke-dasharray: 2 7; stroke-linecap: round; }
+  /* Each particle rides its orbit (the ORBIT path in Quantum.tsx); at rest it stands at the orbit's start. */
+  .pq-electron { offset-path: path("M 80 300 A 220 84 0 1 1 520 300 A 220 84 0 1 1 80 300"); offset-rotate: 0deg; offset-distance: 25%; }
+  .pq-classical { offset-distance: 75%; }
+  .pq-quantum { fill: var(--brand); }
+  .pq-classical { fill: var(--agent); }
+  .pq-rings circle { fill: none; stroke: var(--brand); stroke-width: 1.5; opacity: 0; transform-origin: 300px 300px; }
+  .pq-lock > circle { fill: var(--background); stroke: var(--brand); stroke-width: 2; }
+  .pq-lock rect:first-of-type { fill: var(--brand); }
+  .pq-shackle { fill: none; stroke: var(--foreground); stroke-width: 6; stroke-linecap: round; }
+  .pq-hole { fill: var(--background); }
+  @media (prefers-reduced-motion: no-preference) {
+    .pq-electron { animation: pq-orbit var(--t) linear var(--at) infinite; }
+    @keyframes pq-orbit { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+    .pq-dots circle { animation: pq-flicker 4.5s ease-in-out var(--d) infinite; }
+    .pq-rings circle { animation: pq-ring 4.5s var(--ease-out) infinite; }
+    .pq-rings circle:nth-child(2) { animation-delay: 1.5s; }
+    .pq-rings circle:nth-child(3) { animation-delay: 3s; }
+    .pq h2 { background-size: 200% 100%; animation: pq-sheen 8s ease-in-out infinite alternate; }
+    @keyframes pq-flicker { 0%, 100% { opacity: 0.08; } 50% { opacity: 0.6; } }
+    @keyframes pq-ring { 0% { opacity: 0.6; scale: 1; } 100% { opacity: 0; scale: 3.4; } }
+    @keyframes pq-sheen { from { background-position: 0% 0; } to { background-position: 100% 0; } }
+  }
   .pq-badge { justify-self: start; border-radius: var(--radius-md); }
   .pq-badge:hover strong { color: var(--brand-text); }
   .pq-mark { display: inline-grid; place-items: center; flex: none; width: 42px; height: 28px; border: 1px solid color-mix(in oklab, var(--brand) 55%, var(--border)); border-radius: var(--radius-md); background: color-mix(in oklab, var(--brand) 12%, transparent); color: var(--brand-text); }
-  .pq-mark svg { width: 16px; height: 16px; }
-  @media (max-width: 639px) { .pq-hybrid, .pq-rows li { padding-inline: 16px; } }
-  @media (min-width: 768px) {
-    .pq-rows li { grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: start; }
-    .pq-rows .pq-algs { justify-content: flex-end; padding-top: 2px; }
-  }
+  .pq-mark svg { width: 18px; height: 18px; }
+  @media (prefers-reduced-motion: no-preference) { .pq-mark svg { animation: pq-spin 12s linear infinite; } @keyframes pq-spin { to { rotate: 360deg; } } }
+  @media (max-width: 1023px) { .pq-stage { order: -1; margin-block: -24px -8px; } .pq-field { width: min(100%, 420px); } }
   @media (min-width: 1024px) {
-    .pq-side { display: grid; align-content: start; gap: 8px; }
-    .pq-board { margin-top: 8px; }
+    .pq h2 { font-size: 64px; }
+    .pq-lead { font-size: 20px; line-height: 30px; }
+    .pq-field { margin-right: -40px; }
   }
 
   /* Open source: the build as one track across the page */
