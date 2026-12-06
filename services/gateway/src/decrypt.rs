@@ -146,6 +146,16 @@ impl ControlPlane {
         }
     }
 
+    /// Whether `presented` is this gateway's service token: the control plane calls the gateway's own internal
+    /// routes with it ([`crate::share_rewrap`]). Compares SHA-256 digests, so the time taken says nothing about
+    /// the token.
+    pub fn is_service_token(&self, presented: &str) -> bool {
+        use sha2::{Digest, Sha256};
+        let want = Sha256::digest(self.token.expose_secret().as_bytes());
+        let got = Sha256::digest(presented.as_bytes());
+        !self.token.expose_secret().is_empty() && want == got
+    }
+
     /// The org this client acts for.
     pub fn org_id(&self) -> Uuid {
         self.org_id
@@ -588,28 +598,14 @@ impl Decryptor {
         let dek = match self.cache.get(secret_id, version) {
             Some(dek) => dek,
             None => {
-                let dek_binding = self.binding(secret_id, version, Purpose::DekWrap);
-                let key = match &material.sealed {
-                    None => self
-                        .unwrapper
-                        .unwrap_dek(&material.wrapped_dek, &dek_binding)
-                        .await
-                        .map_err(DecryptError::Unwrap)?,
-                    Some(sealed) => {
-                        // The seal key's private half is wrapped for (org, environment, version 0).
-                        let private = self
-                            .unwrapper
-                            .unwrap_dek(
-                                &material.wrapped_dek,
-                                &self.binding(sealed.environment_id, 0, Purpose::DekWrap),
-                            )
-                            .await
-                            .map_err(DecryptError::Unwrap)?;
-                        let private = SealPrivateKey::from_secret(private);
-                        open_dek_hpke(&private, &dek_binding, &sealed.blob)
-                            .map_err(|_| DecryptError::Open)?
-                    }
-                };
+                let key = open_data_key(
+                    self.unwrapper.as_ref(),
+                    self.org_id,
+                    &material,
+                    secret_id,
+                    version,
+                )
+                .await?;
                 let header = Header::parse(&material.ciphertext).map_err(|_| DecryptError::Open)?;
                 self.cache
                     .insert(secret_id, version, DataKey::from_parts(header.key_id, key))
@@ -621,6 +617,39 @@ impl Decryptor {
             &material.ciphertext,
         )
         .map_err(|_| DecryptError::Open)
+    }
+}
+
+/// Unwrap one version's data key with the KMS: directly, or for a browser-sealed version through its environment's
+/// seal key (whose private half is wrapped for `(org, environment, version 0)`). Used by the decrypt path and by
+/// share links ([`crate::share_rewrap`]), which seal the key to a link instead of opening the value.
+pub async fn open_data_key(
+    unwrapper: &dyn Unwrapper,
+    org_id: Uuid,
+    material: &Material,
+    secret_id: Uuid,
+    version: u32,
+) -> Result<SecretKey32, DecryptError> {
+    let binding = |id: Uuid, version: u32| Binding {
+        org_id: *org_id.as_bytes(),
+        secret_id: *id.as_bytes(),
+        version,
+        purpose: Purpose::DekWrap,
+    };
+    match &material.sealed {
+        None => unwrapper
+            .unwrap_dek(&material.wrapped_dek, &binding(secret_id, version))
+            .await
+            .map_err(DecryptError::Unwrap),
+        Some(sealed) => {
+            let private = unwrapper
+                .unwrap_dek(&material.wrapped_dek, &binding(sealed.environment_id, 0))
+                .await
+                .map_err(DecryptError::Unwrap)?;
+            let private = SealPrivateKey::from_secret(private);
+            open_dek_hpke(&private, &binding(secret_id, version), &sealed.blob)
+                .map_err(|_| DecryptError::Open)
+        }
     }
 }
 

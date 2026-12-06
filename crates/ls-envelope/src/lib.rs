@@ -13,6 +13,8 @@
 //!   plane never sees. The private half is a [`SealPrivateKey`].
 //! - [`verify_seal_key`]: checks the gateway's signature over an environment seal key before a
 //!   client seals to it (t7 design decision 2).
+//! - [`seal_share`] / [`rewrap_for_link`] / [`open_share`]: share links, whose key travels only
+//!   in the link.
 //!
 //! The DEK and plaintext live only in `ls-crypto`'s [`SecretKey32`] / [`SecretBytes`]
 //! (zeroized on drop) or in [`DataKey`] / [`SealedVersion`], which wrap them. None of these
@@ -30,6 +32,7 @@ mod hpke_wrap;
 mod openbao;
 mod seal_key_sig;
 mod sealed_write;
+mod share;
 mod version;
 mod wrap;
 
@@ -47,6 +50,9 @@ pub use seal_key_sig::{
     verify_seal_key,
 };
 pub use sealed_write::{SealKey, SealTarget, SealedWrite, seal_for_environment};
+pub use share::{
+    SealedShare, ShareBinding, link_public_key, open_share, rewrap_for_link, seal_share,
+};
 pub use version::{DataKey, SealedVersion, open_version, seal_version};
 pub use wrap::{KeyWrapper, TransportKind, WRAPPED_DEK_LEN, WrapError, WrapKeyId, WrappedDek};
 

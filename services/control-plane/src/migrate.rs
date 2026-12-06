@@ -236,6 +236,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "member agent blocks",
         include_str!("../migrations/0047_member_agent_blocks.sql"),
     ),
+    (
+        48,
+        "secret shares",
+        include_str!("../migrations/0048_secret_shares.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.
@@ -315,8 +320,8 @@ mod tests {
         }
     }
 
-    /// No plaintext column anywhere. Only `secret_versions` (S2, decision 6) may hold
-    /// ciphertext, and only as `ciphertext` / `wrapped_dek` bytea.
+    /// No plaintext column anywhere. Only `secret_versions` (S2, decision 6) and the sealed tables named below may
+    /// hold ciphertext, and only as `ciphertext` / `wrapped_dek` bytea.
     #[test]
     fn no_value_column_anywhere() {
         for &(version, _, sql) in MIGRATIONS {
@@ -330,7 +335,8 @@ mod tests {
                 assert!(!code.contains(banned), "migration defines `{banned}`");
             }
             // 19: C1 `oauth_token_material`, sealed OAuth token sets (gateway role only).
-            if version != 3 && version != 19 {
+            // 48: `secret_shares`, values sealed to a link key only the link holds.
+            if !matches!(version, 3 | 19 | 48) {
                 assert!(!code.contains("ciphertext"), "migration {version}");
             }
         }
