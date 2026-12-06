@@ -4,18 +4,18 @@ import type { IconName } from "./kit";
 
 type Spaces = Record<string, [tab: string, label: string, icon: IconName, group?: string][]>;
 
-export interface Section {
+interface Section {
   id: string;
   label: string;
   href: string;
 }
-export interface Page {
+interface Page {
   id: string;
   label: string;
   icon: IconName;
   sections: Section[];
 }
-export interface NavProduct {
+interface NavProduct {
   id: string;
   name: string;
   icon: IconName;
