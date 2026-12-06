@@ -27,7 +27,7 @@ export interface Nav {
   products: NavProduct[];
   planned: NavProduct[];
   workspace: NavProduct;
-  /** A project's own settings, for its admins: a page of no product, opened from the project switcher. */
+  /** A project's own settings, for its admins: under Administration (unlisted), opened from Projects or the project switcher. */
   projectSettings?: Page;
 }
 export interface Here {
@@ -154,7 +154,7 @@ export function navModel({ spaces, products, project, projectAdmin, isAdmin }: N
             icon: "s_window",
             sections: (spaces.secrets ?? [])
               .filter(([t]) => t === "environments" || t === "settings")
-              .map(([t, label]) => ({ id: t, label, href: `#/secrets/${project}/${t}` })),
+              .map(([t, label]) => ({ id: t, label, href: `#/projects/${project}/${t}` })),
           }
         : undefined,
   };
@@ -177,7 +177,8 @@ export function current(nav: Nav, route: string[]): Here | undefined {
       }
   for (const section of nav.projectSettings?.sections ?? []) {
     const len = parts(section.href).length;
-    if (leads(section.href) && (!best || len > best.len)) best = { page: nav.projectSettings!, section, len };
+    if (leads(section.href) && (!best || len > best.len))
+      best = { product: nav.workspace, page: nav.projectSettings!, section, len };
   }
   if (best) return { product: best.product, page: best.page, section: best.section };
   // A product's bare address (#/access, #/secrets/<p>, #/app/<id>) is its first page.

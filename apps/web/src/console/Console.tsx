@@ -697,7 +697,12 @@ export function Console() {
       return "all";
     }
   });
-  const scope = only ?? proj?.id ?? (visible.some((p) => p.id === saved) ? saved : "all");
+  // A project's own settings live under Administration: #/projects/<project>/<environments|settings>, for its admins.
+  const settingsOf =
+    page === "projects" && route[1] && route[1] !== "new"
+      ? seed.projects.find((p) => p.id === route[1] && acl.roleIn(p.id) === "Admin")
+      : undefined;
+  const scope = only ?? proj?.id ?? settingsOf?.id ?? (visible.some((p) => p.id === saved) ? saved : "all");
   const pickScope = (s: string) => {
     try {
       localStorage.setItem(scopeKey, s);
@@ -707,7 +712,8 @@ export function Console() {
     setSaved(s);
     // Secret sharing exists for all projects and for each one: switching keeps you on it.
     const sharing = (proj && tab === "sharing") || (lobby && lobbyTab === "sharing");
-    if (page === "secrets" || lobby)
+    if (settingsOf) location.hash = s === "all" ? "#/projects" : `#/projects/${s}/${route[2] ?? "settings"}`;
+    else if (page === "secrets" || lobby)
       location.hash =
         s === "all"
           ? sharing
@@ -719,6 +725,11 @@ export function Console() {
   useEffect(() => {
     if (page === "secrets" && !route[1] && scope !== "all") location.replace(`#/secrets/${scope}`);
   }, [page, route[1], scope]);
+  // Old addresses of a project's settings (#/secrets/<project>/environments|settings) move to Administration.
+  useEffect(() => {
+    if (page === "secrets" && route[1] && (route[2] === "environments" || route[2] === "settings"))
+      location.replace(`#/projects/${route[1]}/${route[2]}`);
+  }, [page, route[1], route[2]]);
   // Members and Settings of a project are for its admins only.
   const items = (product ? seed.spaces[product]! : []).filter(
     ([t]) =>
@@ -910,7 +921,11 @@ export function Console() {
                                   <a
                                     href={pg.sections[0]!.href}
                                     title={pg.label}
-                                    aria-current={here.page === pg ? "page" : undefined}
+                                    aria-current={
+                                      here.page === pg || (pg.id === "projects" && here.page === nav.projectSettings)
+                                        ? "page"
+                                        : undefined
+                                    }
                                   >
                                     {pg.label}
                                     {count(countOf(p.id, pg.id))}
@@ -1121,6 +1136,22 @@ export function Console() {
                     say(`${ws.name} is now on ${p}`);
                   }}
                 />
+              ) : page === "projects" && route[1] && route[1] !== "new" ? (
+                !settingsOf ? (
+                  <EmptyState
+                    kind="no-access"
+                    title={`There is no project named ${route[1]}, or you do not manage it`}
+                    action={
+                      <Button asChild variant="outline">
+                        <a href="#/projects">Back to projects</a>
+                      </Button>
+                    }
+                  />
+                ) : route[2] === "environments" ? (
+                  <ProjectEnvironments p={settingsOf} />
+                ) : (
+                  <ProjectSettings p={settingsOf} db={db} />
+                )
               ) : page === "projects" ? (
                 <Projects db={db} acl={acl} all startNaming={route[1] === "new"} />
               ) : page === "environments" ? (
@@ -2063,7 +2094,7 @@ function ScopeSwitch({
             {found.length === 0 && q && <p className="text-muted-foreground small">No project matches “{q}”.</p>}
             {projects.length === 0 && <p className="text-muted-foreground small">No projects yet.</p>}
             {scope !== "all" && canEdit && (
-              <a href={`#/secrets/${scope}/settings`} onClick={shut}>
+              <a href={`#/projects/${scope}/settings`} onClick={shut}>
                 <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
                   <Icon name="s_window" />
                 </span>
@@ -2600,7 +2631,7 @@ function Projects({
                 key={p.id}
                 className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
                 // Administration's Projects list opens a project's settings; Secret Management opens its secrets.
-                href={all ? `#/secrets/${p.id}/settings` : `#/secrets/${p.id}`}
+                href={all ? `#/projects/${p.id}/settings` : `#/secrets/${p.id}`}
               >
                 <PictureAvatar name={p.id} src={p.avatar} shape="square" />
                 <span>

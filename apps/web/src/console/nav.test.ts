@@ -37,9 +37,13 @@ test("a project in scope: its pages and their tabs keep today's addresses", () =
   expect(tabs("secrets", "Lifecycle")).toEqual([p("rotation"), p("syncs"), p("dynamic")]);
   expect(tabs("secrets", "Secret sharing")).toEqual([p("sharing")]);
   expect(tabs("secrets", "Access")).toEqual([p("access"), p("members"), p("machines"), p("approvals")]);
-  expect(navModel(input()).projectSettings?.sections.map((s) => s.href)).toEqual([p("environments"), p("settings")]);
+  expect(navModel(input()).projectSettings?.sections.map((s) => s.href)).toEqual([
+    "#/projects/acme-api/environments",
+    "#/projects/acme-api/settings",
+  ]);
   expect(where("secrets/acme-api/rotation")).toEqual(["Secret Management", "Lifecycle", "Rotation"]);
-  expect(where("secrets/acme-api/settings")).toEqual([undefined, "Project settings", "Settings"]);
+  expect(where("projects/acme-api/settings")).toEqual(["Administration", "Project settings", "Settings"]);
+  expect(where("projects")).toEqual(["Administration", "Projects", "Projects"]);
   expect(where("secrets/acme-api/syncs")).toEqual(["Secret Management", "Lifecycle", "Syncs"]);
   expect(where("secrets/acme-api")).toEqual(["Secret Management", "Secrets", "Secrets"]);
   expect(where("secrets/acme-api/secrets/prod")).toEqual(["Secret Management", "Secrets", "Secrets"]);
