@@ -35,7 +35,7 @@ import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
 import { isLive, pollingAllowed, send, startWorkspace, switchOrg, warmSeal, write } from "./live";
-import { paid } from "./paid";
+import { paid, type AccessPick } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
@@ -63,7 +63,27 @@ import { AGENT_TYPE, AgentName, agentTitle } from "./agentName";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
-import { AgentBlockButton, BlockedNotice, blockOf, blockedUntil, endOf, type Block, type BlockEnd } from "./AgentBlock";
+import {
+  AgentBlockButton,
+  BlockedNotice,
+  blockOf,
+  blockedUntil,
+  endOf,
+  useAgentBlock,
+  type Block,
+  type BlockEnd,
+} from "./AgentBlock";
+import { KebabButton } from "@locksmith-hq/ui/kebab-button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@locksmith-hq/ui/dropdown-menu";
 import type { AgentProfile } from "@locksmith/control-plane-client";
 import { liveReady, pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
@@ -1812,78 +1832,51 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       )}
                     </TableCell>
                     <TableCell className="num nowrap">
-                      {u.i > 0 && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          title="See the console as this user sees it"
-                          onClick={() => {
-                            acl.preview(u.i);
-                            location.hash = "#/secrets";
-                          }}
-                        >
-                          Preview as
-                        </Button>
-                      )}
-                      {u.i !== 0 &&
-                        !u.invited &&
-                        (u.agentsBlock ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            aria-label={`Unblock ${u.name}'s agents`}
-                            onClick={() =>
-                              write(
-                                (r) => r.unblockMemberAgents(u.email),
-                                () => {
-                                  setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: null } : x)));
-                                  toast.success(`Unblocked ${u.name}'s agents`);
-                                },
-                                warn,
-                              )
-                            }
-                          >
-                            Unblock agents
-                          </Button>
-                        ) : (
-                          <AgentBlockButton
-                            person
-                            name={u.name}
-                            block={null}
-                            onBlock={(d) =>
-                              write(
-                                (r) => r.blockMemberAgents(u.email, d),
-                                (answer) => {
-                                  const b = { until: answer ? answer.until : endOf(d) };
-                                  setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: b } : x)));
-                                  toast.success(
-                                    `Blocked ${u.name}'s agents ${blockedUntil(b)}. The gateway refuses them within 10 seconds.`,
-                                  );
-                                },
-                                warn,
-                              )
-                            }
-                          />
-                        ))}
                       {u.i !== 0 && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-(--destructive-text)"
-                          type="button"
-                          aria-label={`${u.invited ? "Cancel invite for" : "Remove"} ${u.name}`}
-                          onClick={() =>
+                        <MemberActions
+                          u={u}
+                          preview={
+                            u.i > 0
+                              ? () => {
+                                  acl.preview(u.i);
+                                  location.hash = "#/secrets";
+                                }
+                              : undefined
+                          }
+                          onUnblock={() =>
                             write(
-                              (r) => (u.invited ? r.cancelInvite(u.email) : r.removeMember(u.email)),
-                              () => setUsers((us) => us.filter((x) => x !== u)),
+                              (r) => r.unblockMemberAgents(u.email),
+                              () => {
+                                setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: null } : x)));
+                                toast.success(`Unblocked ${u.name}'s agents`);
+                              },
                               warn,
                             )
                           }
-                        >
-                          {u.invited ? "Cancel invite" : "Remove"}
-                        </Button>
+                          onBlock={(d) =>
+                            write(
+                              (r) => r.blockMemberAgents(u.email, d),
+                              (answer) => {
+                                const b = { until: answer ? answer.until : endOf(d) };
+                                setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: b } : x)));
+                                toast.success(
+                                  `Blocked ${u.name}'s agents ${blockedUntil(b)}. The gateway refuses them within 10 seconds.`,
+                                );
+                              },
+                              warn,
+                            )
+                          }
+                          onRemove={() =>
+                            write(
+                              (r) => (u.invited ? r.cancelInvite(u.email) : r.removeMember(u.email)),
+                              () => {
+                                setUsers((us) => us.filter((x) => x !== u));
+                                toast.success(u.invited ? `Cancelled the invite for ${u.email}` : `Removed ${u.name}`);
+                              },
+                              warn,
+                            )
+                          }
+                        />
                       )}
                     </TableCell>
                   </TableRow>
@@ -1913,6 +1906,65 @@ function ProjectMembers({ acl, id }: { acl: Acl; id: string }) {
       <Head title="Members" sub={`Users who can open ${id}, and their role in it.`} />
       <Locked feature="groups" />
     </section>
+  );
+}
+
+/**
+ * Everything that can be done to one user, behind the row's vertical kebab: preview the console as them, block or
+ * unblock their agents, and remove them (or cancel their invite) after a confirmation.
+ */
+function MemberActions({
+  u,
+  preview,
+  onBlock,
+  onUnblock,
+  onRemove,
+}: {
+  u: seed.Member;
+  preview?: () => void;
+  onBlock: (d: BlockEnd) => void;
+  onUnblock: () => void;
+  onRemove: () => void;
+}) {
+  const block = useAgentBlock({ name: u.name, onBlock, person: true });
+  const [removing, setRemoving] = useState(false);
+  return (
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <KebabButton type="button" label={`Actions for ${u.name}`} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-56">
+          {preview && <DropdownMenuItem onSelect={preview}>Preview as {u.name.split(" ")[0]}</DropdownMenuItem>}
+          {!u.invited &&
+            (u.agentsBlock ? (
+              <DropdownMenuItem onSelect={onUnblock}>Unblock agents</DropdownMenuItem>
+            ) : (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Block agents</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-56">{block.items}</DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ))}
+          {(preview || !u.invited) && <DropdownMenuSeparator />}
+          <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
+            {u.invited ? "Cancel invite" : "Remove from workspace"}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {block.dialogs}
+      <ConfirmDialog
+        danger
+        open={removing}
+        onClose={() => setRemoving(false)}
+        onConfirm={onRemove}
+        title={u.invited ? `Cancel the invite for ${u.email}?` : `Remove ${u.name} from this workspace?`}
+        confirmLabel={u.invited ? "Cancel invite" : "Remove"}
+      >
+        {u.invited
+          ? "Their invite link stops working. You can invite them again later."
+          : "They lose access to every project here at once, and their agents with them. You can invite them again later."}
+      </ConfirmDialog>
+    </>
   );
 }
 
@@ -2368,14 +2420,18 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [avatar, setAvatar] = useState<string>();
+  const [picks, setPicks] = useState<AccessPick[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const groupsLocked = useLocked("groups");
+  const access = groupsLocked ? undefined : paid.projectAccess;
   const id = projectSlug(name);
   const taken = !!id && seed.projects.some((p) => p.id === id);
   const reset = () => {
     setName("");
     setDescription("");
     setAvatar(undefined);
+    setPicks([]);
     setProblem(undefined);
     setBusy(false);
   };
@@ -2396,6 +2452,13 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
           () => (made.avatar = avatar),
           (err: unknown) => warn(`Created ${id}, but its picture was not saved: ${(err as Error).message}`),
         );
+      // Then who can open it; a refusal leaves the project made, and its Members page can finish the job.
+      if (access && picks.length)
+        await access
+          .apply(id, picks)
+          .catch((err: unknown) =>
+            warn(`Created ${id}, but not everyone was added to it: ${(err as Error).message}. See its Members page.`),
+          );
       toast.success(`Created ${id}`, { description: "It starts with the workspace's default environments." });
       onOpenChange(false);
       reset();
@@ -2469,6 +2532,19 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
                 onChange={(e) => setDescription(e.target.value)}
               />
             </Label>
+            <div className="flex flex-col gap-1.5 text-[13px] leading-5">
+              <span className="flex items-center gap-2 font-semibold text-foreground">
+                Who can open it <GateBadge feature="groups" />
+              </span>
+              {access ? (
+                <access.Picker value={picks} onChange={setPicks} disabled={busy} />
+              ) : (
+                <span className="text-muted-foreground">
+                  Everyone in the workspace.
+                  {groupsLocked && " With groups and project roles, choose users and groups and the role each gets."}
+                </span>
+              )}
+            </div>
             {problem && (
               <Alert variant="destructive">
                 <AlertDescription>{problem}</AlertDescription>
