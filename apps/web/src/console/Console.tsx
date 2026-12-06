@@ -40,7 +40,7 @@ import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
 import { Settings } from "./Settings";
-import { Activity, ActivityLog } from "./Activity";
+import { Activity, ActivityLog, WorkspaceActivity } from "./Activity";
 import { Grants } from "./Grants";
 import { GatewaySettings } from "./GatewaySettings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -766,6 +766,7 @@ export function Console() {
                         {link("billing", "Plan and billing", "clock")}
                         {link("projects", "Projects", "s_folder")}
                         {link("environments", "Environments", "s_layers")}
+                        {link("activity", "Activity", "doc")}
                         {link("settings", "Settings", "s_window")}
                       </>
                     )}
@@ -962,11 +963,16 @@ export function Console() {
                 <Sharing say={say} />
               ) : page === "sm" && route[1] === "activity" ? (
                 <section>
-                  <Head title="Activity" sub="What agents and users did across the projects you can open." />
-                  <ActivityLog scope={visible.map((p) => p.id)} />
+                  <Head
+                    title="Activity"
+                    sub="Changes to secrets and who may read them, across the projects you can open. Agent activity is in the Agent Gateway."
+                  />
+                  <ActivityLog area="secrets" scope={visible.map((p) => p.id)} />
                 </section>
               ) : page === "sm" ? (
                 <Soon id="secrets" tab={route[1]} space="secrets-lobby" sub={route[2]} say={say} />
+              ) : page === "activity" && isAdmin ? (
+                <WorkspaceActivity />
               ) : page === "members" ? (
                 <Members acl={acl} tab={route[1]} />
               ) : page === "account" ? (
@@ -2376,8 +2382,8 @@ function Project({ db, acl, id, tab, env: envParam }: { db: Db; acl: Acl; id: st
   if (tab === "activity")
     return (
       <section>
-        <Head title="Activity" sub={`What agents and users did in ${id}.`} />
-        <ActivityLog scope={[id]} />
+        <Head title="Activity" sub={`Changes to the secrets in ${id} and who may read them.`} />
+        <ActivityLog area="secrets" scope={[id]} />
       </section>
     );
   if (tab === "settings") return <ProjectSettings p={p} db={db} />;

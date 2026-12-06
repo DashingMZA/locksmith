@@ -4,7 +4,7 @@
 import { AGENT_TYPE } from "./agentName";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
-import type { AuditFilter } from "@locksmith/control-plane-client";
+import type { AuditCategory, AuditFilter } from "@locksmith/control-plane-client";
 import { Button } from "@locksmith-hq/ui/button";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
 import { FilterBar, type Filter, type FilterValue } from "@locksmith-hq/ui/filter-bar";
@@ -56,22 +56,47 @@ const KIND_LABEL: Record<string, string> = {
   "binding.deleted": "Binding removed",
   "binding.pinned": "Binding set on first use",
   "workload.login": "Machine signed in",
+  "access_grant.given": "Secret access given",
+  "access_grant.changed": "Secret access changed",
+  "access_grant.removed": "Secret access removed",
+  "restriction.changed": "Secret restriction changed",
+  "policy.changed": "Gateway policy changed",
+  "production_access.given": "Production access given",
+  "production_access.removed": "Production access removed",
+  "group.created": "Group created",
+  "group.changed": "Group changed",
+  "group.deleted": "Group deleted",
+  "group.member_added": "User added to group",
+  "group.member_removed": "User removed from group",
+  "project_role.set": "Project role set",
+  "project_role.removed": "Project role removed",
+  "notification.rules_changed": "Notification rules changed",
+  "notification.delivery_failed": "Notification not delivered",
 };
 
-/** The Event filter: a group of codes each. `relay.*` is every code under `relay.`. */
-const EVENT_GROUPS: [label: string, kinds: string[]][] = [
-  ["Secret use (gateway)", ["relay.*", "credential.*", "git.*", "aws.*", "db.*"]],
-  ["MCP tool calls", ["mcp.*"]],
-  ["Secret changes", ["secret.*"]],
-  ["Grants", ["grant.*"]],
-  ["Agents", ["agent.*", "agents.*"]],
-  ["Sessions", ["session.*"]],
-  ["Sign-ins", ["auth.*"]],
-  ["Members and invites", ["member.*", "invite.*"]],
-  ["Groups and roles", ["group.*", "project_role.*"]],
-  ["Bindings", ["binding.*"]],
-  ["Machines", ["workload.*"]],
-  ["Workspace", ["org.*", "notification.*"]],
+/**
+ * The Event filter: a group of codes each, in the area of the console it belongs to. `relay.*` is every code under
+ * `relay.`. Which area a code is in is the server's call (`category`); these groups only narrow inside one.
+ */
+const EVENT_GROUPS: [label: string, kinds: string[], area: AuditCategory][] = [
+  ["Secret changes", ["secret.*"], "secrets"],
+  ["Access to secrets", ["access_grant.*", "restriction.*"], "secrets"],
+  ["Secret use (gateway)", ["relay.*", "credential.*", "git.*", "aws.*", "db.*"], "gateway"],
+  ["MCP tool calls", ["mcp.*"], "gateway"],
+  ["Grants", ["grant.*"], "gateway"],
+  ["Agents", ["agent.*", "agents.*", "member.agents_blocked", "member.agents_unblocked"], "gateway"],
+  ["Sessions", ["session.*"], "gateway"],
+  ["Bindings", ["binding.*"], "gateway"],
+  ["Policies", ["policy.*", "production_access.*"], "gateway"],
+  ["Machines", ["workload.*", "workload_identity.*"], "gateway"],
+  ["Sign-ins", ["auth.*"], "workspace"],
+  [
+    "Users and invites",
+    ["member.invited", "member.role_changed", "member.removed", "member.left", "invite.*"],
+    "workspace",
+  ],
+  ["Groups and roles", ["group.*", "project_role.*"], "workspace"],
+  ["Workspace", ["org.*", "notification.*"], "workspace"],
 ];
 
 const OUTCOMES: [label: string, result: "ok" | "failed" | "pending"][] = [
@@ -108,8 +133,10 @@ export interface Lookup {
 export interface Picks {
   f: FilterValue;
   q: string;
-  /** The projects in scope: one inside a project, the ones a person can open in Secret Management. Empty: all. */
+  /** The projects in scope: one inside a project, the ones a user can open in Secret Management. Empty: all. */
   scope?: string[];
+  /** The area of the console the page shows; the server returns only its events. Absent: every area. */
+  area?: AuditCategory;
 }
 
 const typeOf = (a: Agent) => a.profile?.type ?? (a.icon === "s_claude" ? "person" : "service");
@@ -164,6 +191,7 @@ export function auditFilterOf(p: Picks, l: Lookup, now = Date.now() / 1000): Aud
   const win = WINDOWS.find(([w]) => w === pick(f, "when")[0])?.[1];
 
   const out: AuditFilter = {};
+  if (p.area) out.category = [p.area];
   if (actors) out.actor = [...actors].sort();
   const kinds = EVENT_GROUPS.filter(([g]) => pick(f, "event").includes(g)).flatMap(([, k]) => k);
   if (kinds.length) out.kind = kinds;
@@ -188,7 +216,10 @@ const SAMPLE_GROUP: Record<string, string> = {
   "Session started": "Sessions",
   "Session revoked": "Sessions",
   "Access granted": "Grants",
+  "Agent enrolled": "Agents",
+  "Version added": "Secret changes",
 };
+const areaOfGroup = (g: string | undefined) => EVENT_GROUPS.find(([x]) => x === g)?.[2] ?? "workspace";
 
 /** The same picks on a sample event (sample events carry names, not ids). */
 export function matchesSample(e: Event, p: Picks, l: Pick<Lookup, "agents" | "members">, now = NOW): boolean {
@@ -197,6 +228,7 @@ export function matchesSample(e: Event, p: Picks, l: Pick<Lookup, "agents" | "me
   const agent = l.agents.find((a) => a.name === e.actor);
   const person = l.members.find((m) => m.email.split("@")[0] === e.actor);
   const has = (k: string, v: string | undefined) => !pick(f, k).length || (v !== undefined && pick(f, k).includes(v));
+  if (p.area && areaOfGroup(SAMPLE_GROUP[e.label]) !== p.area) return false;
   const scope = p.scope ?? [];
   if (scope.length && !scope.includes(proj!)) return false;
   if (!has("project", proj) || !has("env", env)) return false;
@@ -305,10 +337,21 @@ const lookup = (): Lookup => ({
 });
 
 /**
- * The ledger with a search, filter chips and a time window. `scope` limits it to some projects (one inside a project);
- * the Project filter is then offered only when there is more than one to choose from.
+ * The ledger with a search, filter chips and a time window. `area` is the part of the console the page belongs to:
+ * the server returns only its events, and only the filters that make sense there are offered. `scope` limits it to
+ * some projects (one inside a project); the Project filter is then offered only when there is more than one.
  */
-export function ActivityLog({ scope, session, start }: { scope?: string[]; session?: string; start?: FilterValue }) {
+export function ActivityLog({
+  area,
+  scope,
+  session,
+  start,
+}: {
+  area?: AuditCategory;
+  scope?: string[];
+  session?: string;
+  start?: FilterValue;
+}) {
   const [f, setF] = useState<FilterValue>(start ?? {});
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -319,7 +362,7 @@ export function ActivityLog({ scope, session, start }: { scope?: string[]; sessi
   }, [text]);
 
   const l = useMemo(lookup, []);
-  const picks: Picks = { f, q, ...(scope ? { scope } : {}) };
+  const picks: Picks = { f, q, ...(scope ? { scope } : {}), ...(area ? { area } : {}) };
   const live = isLive();
   const picked = live ? auditFilterOf(picks, l) : null;
   // From a session page: only that session's gateway events.
@@ -366,17 +409,32 @@ export function ActivityLog({ scope, session, start }: { scope?: string[]; sessi
 
   const projects = uniq(seed.projects.map((p) => p.id)).filter((p) => !scope?.length || scope.includes(p));
   const inScope = (s: Secret) => !scope?.length || scope.includes(s.project);
+  // Agents act only through the gateway, and only secrets have a project, environment or name.
+  const agents = !area || area === "gateway";
+  const places = area !== "workspace";
   const filters: Filter[] = [
-    { key: "event", label: "Event", options: EVENT_GROUPS.map(([g]) => g) },
+    { key: "event", label: "Event", options: EVENT_GROUPS.filter(([, , a]) => !area || a === area).map(([g]) => g) },
     { key: "outcome", label: "Outcome", options: OUTCOMES.map(([o]) => o) },
-    { key: "by", label: "Actor", options: ACTOR_TYPES.map(([t]) => t) },
+    {
+      key: "by",
+      label: "Actor",
+      options: ACTOR_TYPES.filter(([, t]) => agents || t !== "agent").map(([t]) => t),
+    },
     { key: "person", label: "User", options: uniq(l.members.map((m) => m.email)) },
-    { key: "agent", label: "Agent", options: uniq(l.agents.map((a) => a.name)) },
-    { key: "agentType", label: "Agent type", options: [AGENT_TYPES.person, AGENT_TYPES.service] },
-    { key: "client", label: "Client", options: uniq(l.agents.map(clientOf)) },
-    ...(projects.length > 1 ? [{ key: "project", label: "Project", options: projects }] : []),
-    { key: "env", label: "Environment", options: uniq(l.secrets.filter(inScope).map((s) => s.env)) },
-    { key: "secret", label: "Secret", options: uniq(l.secrets.filter(inScope).map((s) => s.name)) },
+    ...(agents
+      ? [
+          { key: "agent", label: "Agent", options: uniq(l.agents.map((a) => a.name)) },
+          { key: "agentType", label: "Agent type", options: [AGENT_TYPES.person, AGENT_TYPES.service] },
+          { key: "client", label: "Client", options: uniq(l.agents.map(clientOf)) },
+        ]
+      : []),
+    ...(places && projects.length > 1 ? [{ key: "project", label: "Project", options: projects }] : []),
+    ...(places
+      ? [
+          { key: "env", label: "Environment", options: uniq(l.secrets.filter(inScope).map((s) => s.env)) },
+          { key: "secret", label: "Secret", options: uniq(l.secrets.filter(inScope).map((s) => s.name)) },
+        ]
+      : []),
     { key: "when", label: "When", options: WINDOWS.map(([w]) => w), single: true },
   ].filter((x) => x.options.length > 0);
 
@@ -407,7 +465,13 @@ export function ActivityLog({ scope, session, start }: { scope?: string[]; sessi
           <InputGroupInput
             type="search"
             aria-label="Search activity"
-            placeholder="Agent, secret, user or host"
+            placeholder={
+              area === "secrets"
+                ? "Secret or user"
+                : area === "workspace"
+                  ? "User or group"
+                  : "Agent, secret, user or host"
+            }
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
@@ -436,19 +500,36 @@ export function ActivityLog({ scope, session, start }: { scope?: string[]; sessi
 /** The picks behind `#/access/activity/blocked`: every secret use the gateway refused (it was Allowed hosts' list). */
 const BLOCKED: FilterValue = { event: ["Secret use (gateway)"], outcome: ["Refused or failed"] };
 
-/** The workspace's Activity page in the Agent Gateway space. `blocked` opens it on the gateway's refused calls. */
+/**
+ * The Agent Gateway's Activity page: what agents did through the gateway and the changes to agents, sessions, grants
+ * and bindings. `blocked` opens it on the gateway's refused calls.
+ */
 export function Activity({ session, blocked }: { session?: string; blocked?: boolean }) {
   return (
     <section>
       <Head
         title="Activity"
-        sub="What agents and users did in this workspace: gateway requests, sign-ins and changes. Filters search the whole ledger."
+        sub="What agents did through the gateway, and changes to agents, sessions, grants and bindings. Filters search the whole ledger."
       />
       <ActivityLog
         key={`${session ?? ""}${blocked ? ":blocked" : ""}`}
+        area="gateway"
         {...(session ? { session } : {})}
         {...(blocked ? { start: BLOCKED } : {})}
       />
+    </section>
+  );
+}
+
+/** Administration's Activity page: sign-ins, users, invites, groups, roles and workspace settings. */
+export function WorkspaceActivity() {
+  return (
+    <section>
+      <Head
+        title="Activity"
+        sub="Sign-ins, users and invites, groups and roles, and workspace settings. Secrets and the agent gateway each have their own Activity."
+      />
+      <ActivityLog area="workspace" />
     </section>
   );
 }
