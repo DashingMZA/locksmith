@@ -12,7 +12,15 @@ import { Badge } from "@locksmith-hq/ui/badge";
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
 import { Label } from "@locksmith-hq/ui/label";
 import { Card } from "@locksmith-hq/ui/card";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@locksmith-hq/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Button } from "@locksmith-hq/ui/button";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
@@ -2936,7 +2944,10 @@ function AgentSessions({ db, agent }: { db: Db; agent: string }) {
         </p>
       </header>
       {ss.length > 0 && (
-        <ul className="m-0 grid max-h-[240px] list-none gap-1 overflow-y-auto p-0" aria-label={`Sessions of ${agent}`}>
+        <ul
+          className="m-0 grid max-h-[240px] list-none grid-cols-[minmax(0,1fr)] gap-1 overflow-y-auto p-0"
+          aria-label={`Sessions of ${agent}`}
+        >
           {ss.map((s) => (
             <li key={s.id}>
               <a
@@ -3382,19 +3393,19 @@ function Agents({ db }: { db: Db }) {
         </ul>
       )}
       <Sheet open={chosen !== undefined} onOpenChange={(o) => !o && setOpen(null)}>
-        <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
+        <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[560px]">
           {chosen && a !== undefined && (
             <>
               <SheetHeader className="border-b border-border">
-                <div className="flex items-center gap-3 pr-8">
+                <div className="flex min-w-0 items-center gap-3">
                   <AgentLogo
                     logo={a.profile?.logo ?? a.profile?.product ?? (a.icon === "s_claude" ? "claude" : null)}
                     name={a.name}
                     type={a.profile?.type ?? "service"}
                     size={40}
                   />
-                  <div className="grid min-w-0 gap-0.5">
-                    <SheetTitle className="flex items-center gap-2">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <SheetTitle className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                       <AgentName name={a.name} agent={a} />
                       {isLiveAgent(a.name) && <LiveDot label="Has a live session" className="shrink-0" />}
                       {a.profile && (
@@ -3406,29 +3417,31 @@ function Agents({ db }: { db: Db }) {
                   </div>
                 </div>
               </SheetHeader>
-              {(() => {
-                const b = blockOf(a);
-                return b ? (
-                  <div className="px-4 pt-4">
-                    <BlockedNotice block={b} onUnblock={() => db.unblock(a.name)} />
-                  </div>
-                ) : null;
-              })()}
-              <dl className="m-0 grid grid-cols-[104px_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 p-4 sm:grid-cols-[130px_minmax(0,1fr)] text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
-                {a.profile ? (
-                  <AgentProfileFacts p={a.profile} />
-                ) : (
-                  <>
-                    <dt>Enrolled</dt>
-                    <dd>
-                      {ago(a.enrolled)}
-                      {a.machine ? ` on ${a.machine}` : ""}
-                    </dd>
-                  </>
-                )}
-              </dl>
-              <AgentGrants db={db} agent={a.name} />
-              <AgentSessions db={db} agent={a.name} />
+              <SheetBody className="px-0 pb-0">
+                {(() => {
+                  const b = blockOf(a);
+                  return b ? (
+                    <div className="px-4 pt-4">
+                      <BlockedNotice block={b} onUnblock={() => db.unblock(a.name)} />
+                    </div>
+                  ) : null;
+                })()}
+                <dl className="m-0 grid grid-cols-[104px_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 p-4 sm:grid-cols-[130px_minmax(0,1fr)] text-[13px] [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
+                  {a.profile ? (
+                    <AgentProfileFacts p={a.profile} />
+                  ) : (
+                    <>
+                      <dt>Enrolled</dt>
+                      <dd>
+                        {ago(a.enrolled)}
+                        {a.machine ? ` on ${a.machine}` : ""}
+                      </dd>
+                    </>
+                  )}
+                </dl>
+                <AgentGrants db={db} agent={a.name} />
+                <AgentSessions db={db} agent={a.name} />
+              </SheetBody>
               <SheetFooter className="mt-auto flex-row flex-wrap items-center gap-2 border-t border-border">
                 <AgentBlockButton
                   name={agentTitle(a.name, a)}

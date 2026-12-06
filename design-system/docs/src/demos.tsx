@@ -154,7 +154,17 @@ import {
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { StepList, StepListItem } from "@locksmith-hq/ui/step-list";
 
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@locksmith-hq/ui/sheet";
+import {
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@locksmith-hq/ui/sheet";
 import {
   Sidebar,
   SidebarContent,
@@ -1460,14 +1470,20 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
           <SheetTitle>deploy-bot</SheetTitle>
           <SheetDescription>Signed in 2 minutes ago from production.</SheetDescription>
         </SheetHeader>
-        <div className="px-4">
+        <SheetBody>
           <Facts
             items={[
               { label: "Grants", value: "3" },
               { label: "Calls today", value: "1,204" },
+              { label: "Last address", value: "https://deploy.acme.example/hooks/production/very-long-path" },
             ]}
           />
-        </div>
+        </SheetBody>
+        <SheetFooter>
+          <SheetClose asChild>
+            <Button variant="outline">Close</Button>
+          </SheetClose>
+        </SheetFooter>
       </SheetContent>
     </Sheet>,
   ],

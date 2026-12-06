@@ -38,7 +38,15 @@ import { Item, ItemActions } from "@locksmith-hq/ui/item";
 import { Label } from "@locksmith-hq/ui/label";
 import { RadioGroup, RadioGroupItem } from "@locksmith-hq/ui/radio-group";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@locksmith-hq/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@locksmith-hq/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { Dropdown, Option } from "../Dropdown";
@@ -1015,7 +1023,7 @@ function GiveAccess({
   };
   return (
     <Sheet open={open} onOpenChange={(o) => !o && close()}>
-      <SheetContent className="data-[side=right]:sm:max-w-md">
+      <SheetContent className="data-[side=right]:w-full data-[side=right]:sm:max-w-md">
         <form className="flex h-full min-h-0 flex-col" onSubmit={give}>
           <SheetHeader>
             <SheetTitle>Give access</SheetTitle>
@@ -1024,7 +1032,7 @@ function GiveAccess({
               the gateway.
             </SheetDescription>
           </SheetHeader>
-          <div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto px-4 pb-2">
+          <SheetBody className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 pb-2">
             <Field>
               <div className="flex items-center justify-between gap-3">
                 <FieldLabel id="give-who">Who</FieldLabel>
@@ -1209,7 +1217,7 @@ function GiveAccess({
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
-          </div>
+          </SheetBody>
           <SheetFooter>
             <Button type="submit" disabled={busy || !where || !name}>
               Give access
