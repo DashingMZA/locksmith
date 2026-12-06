@@ -1,17 +1,16 @@
 // Browser end-to-end tests of the console against the local stack: Keycloak sign-in and the Rust API, through the dev
 // server's proxy. `just e2e-web` starts what they need; see e2e/README.md.
-import { createPrivateKey, createPublicKey } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
  * The public half of the compose core's dev-only seal-signing seed (bytes 0x20..0x3f, the default of
- * LOCKSMITH_CORE_SEAL_SIGNING_KEY in infra/compose/compose.yaml), which the console pins.
+ * LOCKSMITH_CORE_SEAL_SIGNING_KEY in infra/compose/compose.yaml), which the console pins. It is hybrid (Ed25519 then
+ * ML-DSA-65, 1984 bytes), and Node has no ML-DSA, so it is a file: the core's test
+ * `dev_seal_verifying_key_matches_the_compose_seed` checks it against the seed.
  */
 function devSealVerifyingKey(): string {
-  const seed = Buffer.from(Array.from({ length: 32 }, (_, i) => 0x20 + i));
-  const pkcs8 = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
-  const jwk = createPublicKey(createPrivateKey({ key: pkcs8, format: "der", type: "pkcs8" })).export({ format: "jwk" });
-  return Buffer.from(jwk.x!, "base64url").toString("base64");
+  return readFileSync(new URL("e2e/dev-seal-verifying-key.b64", import.meta.url), "utf8").trim();
 }
 
 const issuer = process.env.LOCKSMITH_OIDC_ISSUER ?? "http://localhost:5173/realms/locksmith";

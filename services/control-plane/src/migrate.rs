@@ -238,8 +238,13 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
     ),
     (
         48,
+        "post-quantum seal keys",
+        include_str!("../migrations/0048_post_quantum_seal_keys.sql"),
+    ),
+    (
+        49,
         "pictures",
-        include_str!("../migrations/0048_pictures.sql"),
+        include_str!("../migrations/0049_pictures.sql"),
     ),
 ];
 

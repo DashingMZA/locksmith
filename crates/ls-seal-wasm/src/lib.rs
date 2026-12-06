@@ -1,7 +1,8 @@
 //! The browser's only sealing code: `ls-envelope` compiled to WebAssembly (t7 design decision 4).
 //!
-//! [`seal`] verifies the environment seal key against the pinned gateway verifying key, seals the value under a
-//! fresh data key and seals that key to the environment with HPKE, then returns the two blobs the API stores.
+//! [`seal`] verifies the environment seal key's hybrid (Ed25519 and ML-DSA-65) signature against the pinned verifying
+//! key, seals the value under a fresh data key and seals that key to the environment's X-Wing key with HPKE (hybrid
+//! post-quantum), then returns the two blobs the API stores.
 //! The value is copied once into `SecretBytes` (zeroized on drop when this returns). The JavaScript string it came
 //! from cannot be zeroized; the console reads it from the input, passes it here and clears the input.
 //!
@@ -35,7 +36,7 @@ fn arr<const N: usize>(b: &[u8], what: &str) -> Result<[u8; N], JsError> {
 }
 
 /// Seal `value` for one secret version. Ids are the 16 raw bytes of each UUID. Refuses (and seals nothing) when
-/// the seal key's signature does not verify under `verifying_key`.
+/// the seal key is not an X-Wing key or its signature does not verify under `verifying_key`.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn seal(
@@ -54,8 +55,8 @@ pub fn seal(
     }
     let key = SealKey {
         key_id: KeyId(arr(key_id, "key_id")?),
-        public_key: arr(public_key, "public_key")?,
-        signature: arr(signature, "signature")?,
+        public_key: public_key.to_vec(),
+        signature: signature.to_vec(),
     };
     let target = SealTarget {
         org_id: arr(org_id, "org_id")?,
@@ -64,13 +65,12 @@ pub fn seal(
         version,
     };
     let value = SecretBytes::new(value.as_bytes().to_vec());
-    let w = seal_for_environment(&arr(verifying_key, "verifying_key")?, &key, &target, &value)
-        .map_err(|e| match e {
-            ls_envelope::EnvelopeError::Integrity => {
-                JsError::new("the environment key is not signed by this workspace's gateway")
-            }
-            _ => JsError::new("sealing failed"),
-        })?;
+    let w = seal_for_environment(verifying_key, &key, &target, &value).map_err(|e| match e {
+        ls_envelope::EnvelopeError::Integrity => {
+            JsError::new("the environment key is not signed by this workspace's gateway")
+        }
+        _ => JsError::new("sealing failed"),
+    })?;
     drop(value);
     Ok(Sealed {
         ciphertext: w.ciphertext,

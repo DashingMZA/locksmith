@@ -1,4 +1,4 @@
-//! The one way the gateway builds HTTP clients: rustls with the ring provider and the OS trust
+//! The one way the gateway builds HTTP clients: rustls with the aws-lc-rs provider (post-quantum key exchange) and the OS trust
 //! store (same stack as `ls-envelope`), no redirects, no proxy from the environment.
 
 use std::net::SocketAddr;

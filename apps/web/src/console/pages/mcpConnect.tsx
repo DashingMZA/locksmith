@@ -7,7 +7,7 @@ import { Button } from "@locksmith-hq/ui/button";
 import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton } from "@locksmith-hq/ui/code-block";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@locksmith-hq/ui/collapsible";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@locksmith-hq/ui/item";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
 import { StepList, StepListItem } from "@locksmith-hq/ui/step-list";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
 import { ChevronDown, ExternalLink } from "lucide-react";
@@ -200,13 +200,15 @@ export function Gallery({ where, url }: { where: Where; url: string }) {
               <SheetHeader>
                 <div className="mc-head">
                   <Logo id={chosen.id} size={40} />
-                  <div>
+                  <div className="min-w-0">
                     <SheetTitle>Connect {chosen.name}</SheetTitle>
                     <SheetDescription>Three steps. Your secrets never reach {chosen.name}.</SheetDescription>
                   </div>
                 </div>
               </SheetHeader>
-              <Steps i={chosen} where={where} url={url} />
+              <SheetBody>
+                <Steps i={chosen} where={where} url={url} />
+              </SheetBody>
             </>
           )}
         </SheetContent>

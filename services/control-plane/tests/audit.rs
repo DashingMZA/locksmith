@@ -1426,7 +1426,29 @@ async fn audit_read_api_filters() {
         ["auth.sign_in"]
     );
 
+    // Areas: a secret's change is in `secrets`, the gateway's calls in `gateway`, a sign-in in
+    // `workspace`; they combine with the other filters.
+    assert_eq!(
+        kinds("category=gateway").await,
+        ["relay.denied", "relay.attempt"]
+    );
+    assert_eq!(
+        kinds("category=workspace&kind=auth.*").await,
+        ["auth.sign_in"]
+    );
+    assert!(
+        kinds("category=secrets")
+            .await
+            .iter()
+            .all(|k| k.starts_with("secret.")),
+    );
+    assert_eq!(
+        kinds("category=secrets&kind=relay.*").await,
+        Vec::<String>::new()
+    );
+
     for bad in [
+        "category=agents",
         "kind=Relay",
         "actor=nobody",
         "actor_type=robot",

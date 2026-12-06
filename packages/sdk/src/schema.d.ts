@@ -2013,6 +2013,11 @@ export interface components {
             at: string;
             /** @description Identifier-typed attributes (ids, hosts, codes, integers) only. */
             attrs: Record<string, never>;
+            /**
+             * @description The area of the console the event belongs to: `secrets`, `gateway` or `workspace` (the
+             *     `category` filter's values).
+             */
+            category: string;
             /** @description This event's SHA-256 chain digest, lowercase hex. */
             digest: string;
             /** Format: uuid */
@@ -2888,7 +2893,7 @@ export interface components {
              *     is fixed before sealing.
              */
             version: number;
-            /** @description A0-7 `dek-wrap` blob with alg_id 3 (HPKE), 100 bytes, base64. */
+            /** @description A0-7 `dek-wrap` blob with alg_id 4 (HPKE with X-Wing), 1188 bytes, base64. */
             wrapped_dek: string;
         };
         NewSecret: {
@@ -3621,7 +3626,7 @@ export interface components {
             revoked: number;
         };
         /**
-         * @description An environment's seal key: the public half and the core's Ed25519 signature over
+         * @description An environment's seal key: the public half and the core's hybrid signature over
          *     (org, environment, key id, public key). Public data only: the wrapped private key is never
          *     returned.
          */
@@ -3632,9 +3637,9 @@ export interface components {
             key_id: string;
             /** Format: uuid */
             org_id: string;
-            /** @description X25519 public key, 32 bytes, base64. */
+            /** @description X-Wing (ML-KEM-768 + X25519) public key, 1216 bytes, base64. */
             public_key: string;
-            /** @description Ed25519 signature, 64 bytes, base64. */
+            /** @description Ed25519 then ML-DSA-65 signature, 3373 bytes, base64. */
             signature: string;
             signing_key_id: string;
         };
@@ -6431,6 +6436,13 @@ export interface operations {
                  *     the agent did in that session).
                  */
                 session?: string;
+                /**
+                 * @description Areas of the console, comma-separated: `secrets` (secret values and versions, and who may
+                 *     read them), `gateway` (agents, sessions, grants, bindings and every call the gateway made)
+                 *     or `workspace` (sign-ins, users, groups, roles and workspace settings). Every code is in
+                 *     exactly one area; a code no area names is in `workspace`.
+                 */
+                category?: string;
                 /** @description RFC 3339; events at or after it. */
                 from?: string;
                 /** @description RFC 3339; events before it. */

@@ -341,7 +341,7 @@ fn roots(extra: &[CertificateDer<'static>]) -> rustls::RootCertStore {
 }
 
 fn client_config(s: &Settings, creds: &Creds) -> io::Result<Arc<rustls::ClientConfig>> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let b = rustls::ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(rustls::DEFAULT_VERSIONS)
         .map_err(|_| other("TLS setup failed"))?

@@ -22,7 +22,15 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@l
 import { Item, ItemActions } from "@locksmith-hq/ui/item";
 import { RadioGroup, RadioGroupItem } from "@locksmith-hq/ui/radio-group";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@locksmith-hq/ui/sheet";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@locksmith-hq/ui/sheet";
 import { Switch } from "@locksmith-hq/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
@@ -306,7 +314,7 @@ function BindingPanel({
               Tell the gateway where a secret may go and how to sign in with it. Agents never see the value.
             </SheetDescription>
           </SheetHeader>
-          <div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto px-4 pb-4">
+          <SheetBody className="grid grid-cols-[minmax(0,1fr)] content-start gap-6">
             <Field data-invalid={!!err("secret") || undefined}>
               <FieldLabel id="binding-secret">Secret</FieldLabel>
               {secret ? (
@@ -575,7 +583,7 @@ function BindingPanel({
                 <AlertDescription>Fix the fields marked above, then save again.</AlertDescription>
               </Alert>
             )}
-          </div>
+          </SheetBody>
           <SheetFooter className="flex-row border-t">
             <Button type="submit">{editing ? "Save changes" : "Add binding"}</Button>
             <Button variant="outline" type="button" onClick={onClose}>

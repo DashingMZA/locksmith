@@ -17,6 +17,12 @@ path = "src/lib.rs"
 name = "locksmith-core"
 path = "src/main.rs"
 
+# Prints the hybrid seal verifying key (Ed25519 then ML-DSA-65, base64) for a seal-signing seed on stdin, so a deploy
+# can pin it into the console build (`VITE_SEAL_VERIFYING_KEY`) without a running core. Node has no ML-DSA.
+[[bin]]
+name = "seal-verifying-key"
+path = "src/bin/seal_verifying_key.rs"
+
 [dependencies]
 axum = "0.8.9"
 tower = { version = "0.5", features = ["util"] }
@@ -49,9 +55,9 @@ jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust
 ls-audit = { path = "../../crates/ls-audit", features = ["postgres"] }
 # TLS to Postgres (ring, as elsewhere): the cloud database (Aurora) is reached with sslmode=verify-full and
 # the RDS CA bundle as sslrootcert. Locally the URL has no sslmode and nothing changes.
-sqlx-core = { version = "0.9.0", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-webpki", "uuid"] }
+sqlx-core = { version = "0.9.0", default-features = false, features = ["_rt-tokio", "_tls-rustls-aws-lc-rs", "uuid"] }
 sqlx-postgres = { version = "0.9.0", default-features = false, features = ["uuid"] }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 # Enrollment secret bytes are wiped on drop (same version the control plane uses).
 zeroize = "1.9.1"
 # Signs environment seal keys (t7 design decision 2); the same version ls-envelope verifies with.

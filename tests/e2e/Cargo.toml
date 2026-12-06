@@ -21,8 +21,8 @@ zeroize = "1"
 # d2-aws-sts smoke (tests/aws_smoke.rs): parse the credential expiry.
 time = { version = "0.3.55", features = ["parsing"] }
 # D4 workload-smoke: a TLS stub OIDC issuer and ES256-signed external tokens.
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 rustls-pki-types = "1.16"
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 p256 = "0.14"
