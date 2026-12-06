@@ -10,6 +10,7 @@ import {
   SidebarProvider,
 } from "@locksmith-hq/ui/sidebar";
 import { Popover, PopoverContent, PopoverTrigger } from "@locksmith-hq/ui/popover";
+import { Collapsible, CollapsibleContent } from "@locksmith-hq/ui/collapsible";
 import { Tabs, TabsList, TabsTrigger } from "@locksmith-hq/ui/tabs";
 import { Badge } from "@locksmith-hq/ui/badge";
 import { Alert, AlertDescription } from "@locksmith-hq/ui/alert";
@@ -894,33 +895,36 @@ export function Console() {
                       </SidebarGroupLabel>
                     )}
                     {list.map((p) => (
-                      <SidebarMenuItem key={p.id} data-open={here?.product === p || undefined}>
-                        <SidebarMenuButton asChild>
-                          <a href={p.href} title={p.name}>
-                            <Icon name={p.icon} />
-                            {p.name}
-                            <ChevronRight className="chev ml-auto" aria-hidden="true" />
-                          </a>
-                        </SidebarMenuButton>
-                        {here?.product === p && (
-                          <SidebarMenuSub>
-                            {p.pages.map((pg) => (
-                              <SidebarMenuSubItem key={pg.id}>
-                                <SidebarMenuSubButton asChild>
-                                  <a
-                                    href={pg.sections[0]!.href}
-                                    title={pg.label}
-                                    aria-current={here.page === pg ? "page" : undefined}
-                                  >
-                                    {pg.label}
-                                    {count(countOf(p.id, pg.id))}
-                                  </a>
-                                </SidebarMenuSubButton>
-                              </SidebarMenuSubItem>
-                            ))}
-                          </SidebarMenuSub>
-                        )}
-                      </SidebarMenuItem>
+                      // Only the product holding the open page is open: opening another closes it, both animated.
+                      <Collapsible key={p.id} asChild open={here?.product === p}>
+                        <SidebarMenuItem data-open={here?.product === p || undefined}>
+                          <SidebarMenuButton asChild>
+                            <a href={p.href} title={p.name}>
+                              <Icon name={p.icon} />
+                              {p.name}
+                              <ChevronRight className="chev ml-auto" aria-hidden="true" />
+                            </a>
+                          </SidebarMenuButton>
+                          <CollapsibleContent className="nav-pages">
+                            <SidebarMenuSub>
+                              {p.pages.map((pg) => (
+                                <SidebarMenuSubItem key={pg.id}>
+                                  <SidebarMenuSubButton asChild>
+                                    <a
+                                      href={pg.sections[0]!.href}
+                                      title={pg.label}
+                                      aria-current={here?.page === pg ? "page" : undefined}
+                                    >
+                                      {pg.label}
+                                      {count(countOf(p.id, pg.id))}
+                                    </a>
+                                  </SidebarMenuSubButton>
+                                </SidebarMenuSubItem>
+                              ))}
+                            </SidebarMenuSub>
+                          </CollapsibleContent>
+                        </SidebarMenuItem>
+                      </Collapsible>
                     ))}
                   </Fragment>
                 ))}
