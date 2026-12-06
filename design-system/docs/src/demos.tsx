@@ -13,6 +13,7 @@ import {
   Search,
   Settings,
   ShieldAlert,
+  TriangleAlert,
   Trash2,
   Users,
 } from "lucide-react";
@@ -1300,6 +1301,11 @@ export const DEMOS: Record<string, [string, ReactNode]> = {
         <Lock />
         <AlertTitle>Sealed with your own KMS key.</AlertTitle>
         <AlertDescription>Locksmith cannot read these values without it.</AlertDescription>
+      </Alert>
+      <Alert variant="warning">
+        <TriangleAlert />
+        <AlertTitle>3 grants expire within a day.</AlertTitle>
+        <AlertDescription>Agents that rely on them are refused once they end.</AlertDescription>
       </Alert>
       <Alert variant="destructive">
         <ShieldAlert />

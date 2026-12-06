@@ -230,6 +230,7 @@
 [data-slot="card-title"] { font-size: var(--font-size-lg); line-height: 22px; font-weight: 600; }
 [data-slot="alert"] { border: 1px solid var(--border); border-left: 3px solid var(--brand); border-radius: var(--radius-xl); background: var(--card); }
 [data-slot="alert"][data-variant="destructive"] { border-color: var(--destructive-border); border-left-color: var(--destructive); background: var(--destructive-weak); color: var(--destructive-text); }
+[data-slot="alert"][data-variant="warning"] { border-color: var(--warning-border); border-left-color: var(--warning); background: var(--warning-weak); color: var(--warning-text); }
 [data-slot="alert-title"] { font-weight: 600; }
 
 /* Kbd: a keycap, the smallest raised thing. */

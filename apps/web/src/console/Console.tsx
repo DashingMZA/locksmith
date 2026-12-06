@@ -43,8 +43,9 @@ import { Toaster } from "@locksmith-hq/ui/sonner";
 import { Spinner } from "@locksmith-hq/ui/spinner";
 import { RowActions } from "@locksmith-hq/ui/row-actions";
 import { pageKey } from "./page-key";
+import { Dashboard } from "./Dashboard";
 import { current, navModel } from "./nav";
-import { Icon, Logo, SectionHead, TabBusy, TabLoader, warn } from "./kit";
+import { Icon, Logo, TabBusy, TabLoader, warn } from "./kit";
 import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
@@ -401,15 +402,7 @@ function Account({
           <div className="mt-4 grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
             <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
               Email
-              <InputGroup data-disabled>
-                <InputGroupInput value={me.email} readOnly aria-describedby="email-note" />
-                <InputGroupAddon align="inline-end">
-                  <Icon name="lock" />
-                </InputGroupAddon>
-              </InputGroup>
-              <span id="email-note" className="text-[13px] font-normal text-muted-foreground">
-                Comes from how you sign in, so it cannot be changed here.
-              </span>
+              <Input value={me.email} disabled />
             </Label>
             <div className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
               Signed in with
@@ -426,11 +419,11 @@ function Account({
                   <span className="text-muted-foreground">Not reported by this server</span>
                 )}
               </span>
-              <span className="text-[13px] font-normal text-muted-foreground">
-                {seed.account.issuer
-                  ? `Through ${hostOf(seed.account.issuer)}.`
-                  : "Sign out and pick another way on the sign-in page to switch."}
-              </span>
+              {seed.account.issuer && (
+                <span className="text-[13px] font-normal text-muted-foreground">
+                  Through {hostOf(seed.account.issuer)}.
+                </span>
+              )}
             </div>
           </div>
         </form>
@@ -1282,64 +1275,24 @@ const Head = ({ title, sub, children }: { title: string; sub?: React.ReactNode; 
   </div>
 );
 function Hub({ db, org, name }: { db: Db; org: boolean; name: string }) {
-  const live = db.sessions.filter((s) => s.state === "active").length;
-  const stats: Record<string, [number | string, string][]> = {
-    secrets: [
-      [db.secrets.length, "secrets"],
-      [new Set(db.secrets.map((s) => s.project + s.env)).size, "environments"],
-      [seed.projects.length, "projects"],
-    ],
-    access: [
-      [db.agents.length, "agents"],
-      [live, "live sessions"],
-      [db.secrets.reduce((n, s) => n + s.grants.length, 0), "grants"],
-    ],
-  };
-  const groups = [...new Set(seed.products.map((p) => p.group))];
   return (
     <section className="hub">
       <Head
         title={org ? `${name} home` : "Your home"}
         sub={
           org
-            ? "Every Locksmith product for your organization. Members and teams share this view."
-            : "Every Locksmith product for your own work. Only you can see this workspace."
+            ? "What your agents and secrets are doing across the organization."
+            : "What your agents and secrets are doing. Only you can see this workspace."
         }
       />
-      {groups.map((g, i) => (
-        <Fragment key={g}>
-          {groups.length > 1 && (
-            <SectionHead spaced={!!i}>
-              <h2>{g}</h2>
-            </SectionHead>
-          )}
-          <div className="hub-grid">
-            {seed.products
-              .filter((p) => p.group === g)
-              .map((p) => (
-                <a key={p.id} className="pcard" href={p.href ?? `#/app/${p.id}`} data-planned={!built(p) || undefined}>
-                  <span className="pic" data-tint={p.tint}>
-                    <Icon name={p.icon} />
-                  </span>
-                  <span className="pname">
-                    {p.name}
-                    {!built(p) && <Badge variant="secondary">Planned</Badge>}
-                  </span>
-                  <span className="pblurb">{p.blurb}</span>
-                  {stats[p.id] && (
-                    <span className="pstats">
-                      {stats[p.id]!.map(([n, l]) => (
-                        <span key={l}>
-                          <b>{n}</b> {l}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                </a>
-              ))}
-          </div>
-        </Fragment>
-      ))}
+      <Dashboard
+        sessions={db.sessions}
+        secrets={db.secrets}
+        agents={db.agents}
+        members={seed.members}
+        paused={db.paused}
+        now={NOW}
+      />
     </section>
   );
 }
