@@ -152,7 +152,12 @@ export async function sealShare(input: {
   shareId: string;
 }): Promise<SealedValue> {
   await initSeal();
-  const sealed = shareSealWasm(input.value, fromB64Url(input.link.key), uuidBytes(input.orgId), uuidBytes(input.shareId));
+  const sealed = shareSealWasm(
+    input.value,
+    fromB64Url(input.link.key),
+    uuidBytes(input.orgId),
+    uuidBytes(input.shareId),
+  );
   try {
     return { ciphertext: toB64(sealed.ciphertext), wrapped_dek: toB64(sealed.wrappedDek) };
   } finally {
