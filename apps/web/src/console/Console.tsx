@@ -2599,7 +2599,8 @@ function Projects({
               <a
                 key={p.id}
                 className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
-                href={`#/secrets/${p.id}`}
+                // Administration's Projects list opens a project's settings; Secret Management opens its secrets.
+                href={all ? `#/secrets/${p.id}/settings` : `#/secrets/${p.id}`}
               >
                 <PictureAvatar name={p.id} src={p.avatar} shape="square" />
                 <span>
