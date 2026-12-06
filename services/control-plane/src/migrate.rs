@@ -266,6 +266,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "secret shares per project",
         include_str!("../migrations/0053_secret_shares_per_project.sql"),
     ),
+    (
+        54,
+        "announcements",
+        include_str!("../migrations/0054_announcements.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.
