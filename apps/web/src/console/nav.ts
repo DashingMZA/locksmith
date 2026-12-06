@@ -27,6 +27,8 @@ export interface Nav {
   products: NavProduct[];
   planned: NavProduct[];
   workspace: NavProduct;
+  /** A project's own settings, for its admins: under Administration (unlisted), opened from Projects or the project switcher. */
+  projectSettings?: Page;
 }
 export interface Here {
   product?: NavProduct;
@@ -57,7 +59,6 @@ const groups: Record<string, [id: string, label: string, sections: string[]][]> 
     ["lifecycle", "Lifecycle", ["rotation", "syncs", "dynamic"]],
     ["sharing", "Secret sharing", ["sharing"]],
     ["access", "Access", ["access", "members", "machines", "approvals"]],
-    ["project", "Project settings", ["environments", "settings"]],
   ],
   "secrets-lobby": [
     ["secrets", "Secrets", ["secrets", "overview", "activity"]],
@@ -144,7 +145,18 @@ export function navModel({ spaces, products, project, projectAdmin, isAdmin }: N
     ],
     products: products.filter((p) => !p.planned).map(product),
     planned: products.filter((p) => p.planned).map(product),
-    workspace: { id: "workspace", name: "Workspace", icon: "s_window", href: "#/integrations", pages: wsPages },
+    workspace: { id: "workspace", name: "Administration", icon: "s_window", href: "#/integrations", pages: wsPages },
+    projectSettings:
+      project && projectAdmin
+        ? {
+            id: "project",
+            label: "Project settings",
+            icon: "s_window",
+            sections: (spaces.secrets ?? [])
+              .filter(([t]) => t === "environments" || t === "settings")
+              .map(([t, label]) => ({ id: t, label, href: `#/projects/${project}/${t}` })),
+          }
+        : undefined,
   };
 }
 
@@ -163,6 +175,11 @@ export function current(nav: Nav, route: string[]): Here | undefined {
         const len = parts(section.href).length;
         if (leads(section.href) && (!best || len > best.len)) best = { product, page, section, len };
       }
+  for (const section of nav.projectSettings?.sections ?? []) {
+    const len = parts(section.href).length;
+    if (leads(section.href) && (!best || len > best.len))
+      best = { product: nav.workspace, page: nav.projectSettings!, section, len };
+  }
   if (best) return { product: best.product, page: best.page, section: best.section };
   // A product's bare address (#/access, #/secrets/<p>, #/app/<id>) is its first page.
   for (const product of [...nav.products, ...nav.planned]) {

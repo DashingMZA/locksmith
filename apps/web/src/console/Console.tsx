@@ -33,7 +33,7 @@ import { PasswordField } from "@locksmith-hq/ui/password-field";
 import { Dropdown, Option } from "../Dropdown";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { Fragment, useContext, useEffect, useState } from "react";
-import { ArrowRight, Bell, ChevronRight, KeyRound, Search, Trash2 } from "lucide-react";
+import { ArrowRight, Bell, ChevronRight, KeyRound, Menu as MenuIcon, Search, Trash2 } from "lucide-react";
 import { KindIcon } from "@locksmith-hq/ui/kind-icon";
 import { cn } from "cn";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@locksmith-hq/ui/input-group";
@@ -594,6 +594,8 @@ export function Console() {
   const page = route[0] ?? "home";
   // Folded sidebar: an icon-only rail. Remembered per browser; the page works the same if storage is blocked.
   const [brandHover, setBrandHover] = useState(false);
+  // Phone: the sidebar is a sheet behind the menu button; opening a page closes it.
+  const [menu, setMenu] = useState(false);
   const [folded, setFolded] = useState(() => {
     try {
       return localStorage.getItem("locksmith.console.folded") === "1";
@@ -612,6 +614,7 @@ export function Console() {
     });
   // shortcut: the console has no data to wait for, so every page change waits a fixed second to show the loading state (?load=5000 tries a slow one).
   const where = route.join("/");
+  useEffect(() => setMenu(false), [where]);
   // On a page with tabs of its own, a change of tab reloads only what is under the tabs (TabLoader), not the page;
   // the toggle of environments or a filter is not a new page either (pageKey).
   const whole = pageKey(route);
@@ -697,7 +700,23 @@ export function Console() {
       return "all";
     }
   });
-  const scope = only ?? proj?.id ?? (visible.some((p) => p.id === saved) ? saved : "all");
+  // A project's own settings live under Administration: #/projects/<project>/<environments|settings>, for its admins.
+  const settingsOf =
+    page === "projects" && route[1] && route[1] !== "new"
+      ? seed.projects.find((p) => p.id === route[1] && acl.roleIn(p.id) === "Admin")
+      : undefined;
+  const scope = only ?? proj?.id ?? settingsOf?.id ?? (visible.some((p) => p.id === saved) ? saved : "all");
+  // Opening a project (a link, a bookmark) makes it the remembered scope, as picking it in the switcher does.
+  const opened = proj?.id ?? settingsOf?.id;
+  useEffect(() => {
+    if (!opened || opened === saved) return;
+    try {
+      localStorage.setItem(scopeKey, opened);
+    } catch {
+      // private window: remembered for this page only
+    }
+    setSaved(opened);
+  }, [opened]);
   const pickScope = (s: string) => {
     try {
       localStorage.setItem(scopeKey, s);
@@ -707,7 +726,8 @@ export function Console() {
     setSaved(s);
     // Secret sharing exists for all projects and for each one: switching keeps you on it.
     const sharing = (proj && tab === "sharing") || (lobby && lobbyTab === "sharing");
-    if (page === "secrets" || lobby)
+    if (settingsOf) location.hash = s === "all" ? "#/projects" : `#/projects/${s}/${route[2] ?? "settings"}`;
+    else if (page === "secrets" || lobby)
       location.hash =
         s === "all"
           ? sharing
@@ -719,6 +739,11 @@ export function Console() {
   useEffect(() => {
     if (page === "secrets" && !route[1] && scope !== "all") location.replace(`#/secrets/${scope}`);
   }, [page, route[1], scope]);
+  // Old addresses of a project's settings (#/secrets/<project>/environments|settings) move to Administration.
+  useEffect(() => {
+    if (page === "secrets" && route[1] && (route[2] === "environments" || route[2] === "settings"))
+      location.replace(`#/projects/${route[1]}/${route[2]}`);
+  }, [page, route[1], route[2]]);
   // Members and Settings of a project are for its admins only.
   const items = (product ? seed.spaces[product]! : []).filter(
     ([t]) =>
@@ -729,7 +754,8 @@ export function Console() {
   const nav = navModel({
     spaces: seed.spaces,
     products: seed.products.map((p) => ({ ...p, planned: !built(p) })),
-    project: scope === "all" ? undefined : scope,
+    // The all-projects pages (Secrets, Overview, Activity, Secret sharing) show their own menu whatever the scope.
+    project: scope === "all" || lobby ? undefined : scope,
     projectAdmin: scope !== "all" && acl.roleIn(scope) === "Admin",
     isAdmin,
   });
@@ -852,115 +878,124 @@ export function Console() {
     say,
   };
 
+  // The sidebar's content: drawn in the sidebar, and on a phone in the menu sheet the top bar's menu button opens.
+  const sideInner = (
+    <>
+      <a
+        className="brand flex h-7 items-center gap-2.5 px-1.5 text-[15px] font-bold tracking-[-0.01em]"
+        href="#/home"
+        aria-label="Locksmith home"
+        onMouseEnter={() => setBrandHover(true)}
+        onMouseLeave={() => setBrandHover(false)}
+      >
+        <Logo size={36} open={brandHover} />
+        <Word />
+      </a>
+      <nav className="nav flex flex-col gap-0.5" aria-label="Console">
+        <SidebarMenu>
+          {nav.top.map((t) => (
+            <SidebarMenuItem key={t.id}>
+              <SidebarMenuButton asChild>
+                <a href={t.href} title={t.label} aria-current={here?.section === t ? "page" : undefined}>
+                  <Icon name={t.icon} />
+                  {t.label}
+                  {count(t.id === "notifications" ? unread || undefined : undefined)}
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ))}
+          {(
+            [
+              ["Products", nav.products],
+              ["Coming", nav.planned],
+              ["", [nav.workspace]],
+            ] as const
+          ).map(([group, list]) => (
+            <Fragment key={group || "workspace"}>
+              {group && list.length > 0 && (
+                <SidebarGroupLabel asChild>
+                  <li className="nav-h">{group}</li>
+                </SidebarGroupLabel>
+              )}
+              {list.map((p) => (
+                <SidebarMenuItem key={p.id} data-open={here?.product === p || undefined}>
+                  <SidebarMenuButton asChild>
+                    <a href={p.href} title={p.name}>
+                      <Icon name={p.icon} />
+                      {p.name}
+                      <ChevronRight className="chev ml-auto" aria-hidden="true" />
+                    </a>
+                  </SidebarMenuButton>
+                  {here?.product === p && (
+                    <SidebarMenuSub>
+                      {p.pages.map((pg) => (
+                        <SidebarMenuSubItem key={pg.id}>
+                          <SidebarMenuSubButton asChild>
+                            <a
+                              href={pg.sections[0]!.href}
+                              title={pg.label}
+                              aria-current={
+                                here.page === pg || (pg.id === "projects" && here.page === nav.projectSettings)
+                                  ? "page"
+                                  : undefined
+                              }
+                            >
+                              {pg.label}
+                              {count(countOf(p.id, pg.id))}
+                            </a>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      ))}
+                    </SidebarMenuSub>
+                  )}
+                </SidebarMenuItem>
+              ))}
+            </Fragment>
+          ))}
+        </SidebarMenu>
+      </nav>
+      <div className="side-foot mt-auto flex flex-col gap-3">
+        <Selector
+          className="user"
+          title={`${viewerRow().name}, your account`}
+          summary={
+            <>
+              <PictureTile name={viewerRow().name} src={viewerRow().avatar} />
+              <span>
+                {viewerRow().name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
+                <small>{viewerRow().email}</small>
+              </span>
+              <Chevrons />
+            </>
+          }
+        >
+          {(shut) => (
+            <>
+              <a href="#/account" onClick={shut}>
+                <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                  <Icon name="sessions" />
+                </span>
+                User settings
+              </a>
+              <AppearanceToggle labels value={appearance} onValueChange={setAppearance} />
+              <Button variant="ghost" type="button" onClick={signOut}>
+                <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                  <Icon name="power" />
+                </span>
+                Sign out
+              </Button>
+            </>
+          )}
+        </Selector>
+      </div>
+    </>
+  );
+
   return (
     <PlanContext value={planOf[at]!}>
       <div className="app grid h-screen grid-cols-[220px_minmax(0,1fr)]" data-folded={folded || undefined}>
         <aside className="side flex flex-col gap-5 overflow-auto border-r border-border bg-sidebar px-3 py-3.5">
-          <SidebarProvider className="contents">
-            <a
-              className="brand flex h-7 items-center gap-2.5 px-1.5 text-[15px] font-bold tracking-[-0.01em]"
-              href="#/home"
-              aria-label="Locksmith home"
-              onMouseEnter={() => setBrandHover(true)}
-              onMouseLeave={() => setBrandHover(false)}
-            >
-              <Logo size={36} open={brandHover} />
-              <Word />
-            </a>
-            <nav className="nav flex flex-col gap-0.5" aria-label="Console">
-              <SidebarMenu>
-                {nav.top.map((t) => (
-                  <SidebarMenuItem key={t.id}>
-                    <SidebarMenuButton asChild>
-                      <a href={t.href} title={t.label} aria-current={here?.section === t ? "page" : undefined}>
-                        <Icon name={t.icon} />
-                        {t.label}
-                        {count(t.id === "notifications" ? unread || undefined : undefined)}
-                      </a>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-                {(
-                  [
-                    ["Products", nav.products],
-                    ["Coming", nav.planned],
-                    ["", [nav.workspace]],
-                  ] as const
-                ).map(([group, list]) => (
-                  <Fragment key={group || "workspace"}>
-                    {group && list.length > 0 && (
-                      <SidebarGroupLabel asChild>
-                        <li className="nav-h">{group}</li>
-                      </SidebarGroupLabel>
-                    )}
-                    {list.map((p) => (
-                      <SidebarMenuItem key={p.id} data-open={here?.product === p || undefined}>
-                        <SidebarMenuButton asChild>
-                          <a href={p.href} title={p.name}>
-                            <Icon name={p.icon} />
-                            {p.name}
-                            <ChevronRight className="chev ml-auto" aria-hidden="true" />
-                          </a>
-                        </SidebarMenuButton>
-                        {here?.product === p && (
-                          <SidebarMenuSub>
-                            {p.pages.map((pg) => (
-                              <SidebarMenuSubItem key={pg.id}>
-                                <SidebarMenuSubButton asChild>
-                                  <a
-                                    href={pg.sections[0]!.href}
-                                    title={pg.label}
-                                    aria-current={here.page === pg ? "page" : undefined}
-                                  >
-                                    {pg.label}
-                                    {count(countOf(p.id, pg.id))}
-                                  </a>
-                                </SidebarMenuSubButton>
-                              </SidebarMenuSubItem>
-                            ))}
-                          </SidebarMenuSub>
-                        )}
-                      </SidebarMenuItem>
-                    ))}
-                  </Fragment>
-                ))}
-              </SidebarMenu>
-            </nav>
-            <div className="side-foot mt-auto flex flex-col gap-3">
-              <Selector
-                className="user"
-                title={`${viewerRow().name}, your account`}
-                summary={
-                  <>
-                    <PictureTile name={viewerRow().name} src={viewerRow().avatar} />
-                    <span>
-                      {viewerRow().name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
-                      <small>{viewerRow().email}</small>
-                    </span>
-                    <Chevrons />
-                  </>
-                }
-              >
-                {(shut) => (
-                  <>
-                    <a href="#/account" onClick={shut}>
-                      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                        <Icon name="sessions" />
-                      </span>
-                      User settings
-                    </a>
-                    <AppearanceToggle labels value={appearance} onValueChange={setAppearance} />
-                    <Button variant="ghost" type="button" onClick={signOut}>
-                      <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                        <Icon name="power" />
-                      </span>
-                      Sign out
-                    </Button>
-                  </>
-                )}
-              </Selector>
-            </div>
-          </SidebarProvider>
+          <SidebarProvider className="contents">{sideInner}</SidebarProvider>
         </aside>
 
         <div className="work min-w-0 overflow-auto">
@@ -969,6 +1004,16 @@ export function Console() {
             aria-label={proj ? "Project" : "Workspace"}
             data-paused={paused}
           >
+            <Button
+              variant="ghost"
+              type="button"
+              className="fold menu-btn"
+              aria-label="Menu"
+              title="Menu"
+              onClick={() => setMenu(true)}
+            >
+              <MenuIcon className="size-[18px]" aria-hidden="true" />
+            </Button>
             <Button
               variant="ghost"
               type="button"
@@ -990,19 +1035,31 @@ export function Console() {
             <nav className="crumbbar" aria-label="Breadcrumb">
               {/* Workspace / project: the project scope comes first, then the product. */}
               {(isAdmin || visible.length > 0) && (
-                <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} canCreate={isAdmin} />
+                <ScopeSwitch
+                  // The all-projects pages are about every project, whatever project was picked last.
+                  scope={lobby && !only ? "all" : scope}
+                  projects={visible}
+                  all={!only}
+                  pick={pickScope}
+                  canCreate={isAdmin}
+                  canEdit={!lobby && scope !== "all" && acl.roleIn(scope) === "Admin"}
+                />
               )}
-              {here?.product && (
+              {here && "sections" in here.page && (
                 <>
-                  {(isAdmin || visible.length > 0) && <i aria-hidden="true">/</i>}
-                  <span>{here.product.name}</span>
+                  {here.product && (
+                    <>
+                      {(isAdmin || visible.length > 0) && <i aria-hidden="true">/</i>}
+                      <span>{here.product.name}</span>
+                    </>
+                  )}
                   <i aria-hidden="true">/</i>
                   <span>{here.page.label}</span>
                 </>
               )}
             </nav>
             <div
-              className="m-0 flex min-w-0 flex-1 flex-wrap items-baseline justify-start gap-x-3 gap-y-1 max-[860px]:basis-full min-[861px]:justify-end"
+              className="top-notes m-0 flex min-w-0 flex-1 flex-wrap items-baseline justify-start gap-x-3 gap-y-1 max-[860px]:basis-full min-[861px]:justify-end"
               aria-live="polite"
               aria-atomic="true"
             >
@@ -1026,7 +1083,7 @@ export function Console() {
                 </span>
               )}
             </div>
-            <div className="flex flex-none items-center gap-1.5">
+            <div className="top-tools flex flex-none items-center gap-1.5">
               {viewerAt !== 0 && (
                 <Button variant="outline" size="sm" type="button" onClick={() => preview(0)}>
                   Stop preview
@@ -1110,6 +1167,22 @@ export function Console() {
                     say(`${ws.name} is now on ${p}`);
                   }}
                 />
+              ) : page === "projects" && route[1] && route[1] !== "new" ? (
+                !settingsOf ? (
+                  <EmptyState
+                    kind="no-access"
+                    title={`There is no project named ${route[1]}, or you do not manage it`}
+                    action={
+                      <Button asChild variant="outline">
+                        <a href="#/projects">Back to projects</a>
+                      </Button>
+                    }
+                  />
+                ) : route[2] === "environments" ? (
+                  <ProjectEnvironments p={settingsOf} />
+                ) : (
+                  <ProjectSettings p={settingsOf} db={db} />
+                )
               ) : page === "projects" ? (
                 <Projects db={db} acl={acl} all startNaming={route[1] === "new"} />
               ) : page === "environments" ? (
@@ -1184,6 +1257,12 @@ export function Console() {
           </TabBusy>
         </div>
       </div>
+      <Sheet open={menu} onOpenChange={setMenu}>
+        <SheetContent side="left" className="side-sheet gap-5 overflow-auto bg-sidebar px-3 py-3.5">
+          <SheetTitle className="sr-only">Menu</SheetTitle>
+          <SidebarProvider className="contents">{sideInner}</SidebarProvider>
+        </SheetContent>
+      </Sheet>
       <Toaster theme={appearance} position="bottom-right" />
     </PlanContext>
   );
@@ -1960,6 +2039,7 @@ function ScopeSwitch({
   all,
   pick,
   canCreate,
+  canEdit,
 }: {
   scope: string;
   projects: seed.Project[];
@@ -1967,6 +2047,8 @@ function ScopeSwitch({
   pick: (scope: string) => void;
   /** Workspace admins create projects; the switcher offers it like the workspace menu offers a new workspace. */
   canCreate: boolean;
+  /** The project in scope is one the viewer administers: the menu links to its settings. */
+  canEdit: boolean;
 }) {
   const [q, setQ] = useState("");
   const found = projects.filter((x) => x.id.includes(q.trim().toLowerCase()));
@@ -1986,7 +2068,7 @@ function ScopeSwitch({
       </span>
     </>
   );
-  if (!all && projects.length <= 1 && !canCreate)
+  if (!all && projects.length <= 1 && !canCreate && !canEdit)
     return (
       <span className="scope inline-flex items-center gap-2" title="Your project">
         {face}
@@ -2048,6 +2130,14 @@ function ScopeSwitch({
             ))}
             {found.length === 0 && q && <p className="text-muted-foreground small">No project matches “{q}”.</p>}
             {projects.length === 0 && <p className="text-muted-foreground small">No projects yet.</p>}
+            {scope !== "all" && canEdit && (
+              <a href={`#/projects/${scope}/settings`} onClick={shut}>
+                <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                  <Icon name="s_window" />
+                </span>
+                {scope} settings
+              </a>
+            )}
             {canCreate && (
               <a href="#/projects/new" onClick={shut}>
                 <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
@@ -2577,7 +2667,8 @@ function Projects({
               <a
                 key={p.id}
                 className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
-                href={`#/secrets/${p.id}`}
+                // Administration's Projects list opens a project's settings; Secret Management opens its secrets.
+                href={all ? `#/projects/${p.id}/settings` : `#/secrets/${p.id}`}
               >
                 <PictureAvatar name={p.id} src={p.avatar} shape="square" />
                 <span>

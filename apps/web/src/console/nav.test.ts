@@ -37,8 +37,13 @@ test("a project in scope: its pages and their tabs keep today's addresses", () =
   expect(tabs("secrets", "Lifecycle")).toEqual([p("rotation"), p("syncs"), p("dynamic")]);
   expect(tabs("secrets", "Secret sharing")).toEqual([p("sharing")]);
   expect(tabs("secrets", "Access")).toEqual([p("access"), p("members"), p("machines"), p("approvals")]);
-  expect(tabs("secrets", "Project settings")).toEqual([p("environments"), p("settings")]);
+  expect(navModel(input()).projectSettings?.sections.map((s) => s.href)).toEqual([
+    "#/projects/acme-api/environments",
+    "#/projects/acme-api/settings",
+  ]);
   expect(where("secrets/acme-api/rotation")).toEqual(["Secret Management", "Lifecycle", "Rotation"]);
+  expect(where("projects/acme-api/settings")).toEqual(["Administration", "Project settings", "Settings"]);
+  expect(where("projects")).toEqual(["Administration", "Projects", "Projects"]);
   expect(where("secrets/acme-api/syncs")).toEqual(["Secret Management", "Lifecycle", "Syncs"]);
   expect(where("secrets/acme-api")).toEqual(["Secret Management", "Secrets", "Secrets"]);
   expect(where("secrets/acme-api/secrets/prod")).toEqual(["Secret Management", "Secrets", "Secrets"]);
@@ -50,6 +55,7 @@ test("not a project admin: no Project settings, and Access lists only what they 
     .products.find((x) => x.id === "secrets")!
     .pages.map((p) => p.label);
   expect(pages).toEqual(["Secrets", "Lifecycle", "Secret sharing", "Access"]);
+  expect(navModel(input(dev)).projectSettings).toBeUndefined();
   expect(tabs("secrets", "Access", dev)).toEqual(["#/secrets/acme-api/access", "#/secrets/acme-api/approvals"]);
 });
 
@@ -73,7 +79,7 @@ test("planned products: one page per section, under their own list", () => {
   expect(where("app/keys/clients")).toEqual(["KMS", "Clients", "Clients"]);
 });
 
-test("Workspace: admin pages only for admins", () => {
+test("Administration: admin pages only for admins", () => {
   const labels = (isAdmin: boolean) => navModel(input({ isAdmin })).workspace.pages.map((p) => p.label);
   expect(labels(false)).toEqual(["Integrations", "MCP"]);
   expect(labels(true)).toEqual([
@@ -86,8 +92,8 @@ test("Workspace: admin pages only for admins", () => {
     "Activity",
     "Settings",
   ]);
-  expect(where("members/user/bob%40example.com")).toEqual(["Workspace", "User Management", "User Management"]);
-  expect(where("projects/new")).toEqual(["Workspace", "Projects", "Projects"]);
+  expect(where("members/user/bob%40example.com")).toEqual(["Administration", "User Management", "User Management"]);
+  expect(where("projects/new")).toEqual(["Administration", "Projects", "Projects"]);
 });
 
 test("Home and Notifications have no product; pages outside the menu have no place", () => {
@@ -104,6 +110,7 @@ test("every section belongs to exactly one page", () => {
     expect([...ids].sort()).toEqual(spaces[space]!.map(([t]) => t).sort());
   };
   const n = navModel(input());
-  for (const p of [...n.products, ...n.planned]) check(p.id, p.pages);
+  for (const p of [...n.products, ...n.planned])
+    check(p.id, p.id === "secrets" ? [...p.pages, n.projectSettings!] : p.pages);
   check("secrets-lobby", navModel(input({ project: undefined })).products.find((x) => x.id === "secrets")!.pages);
 });
