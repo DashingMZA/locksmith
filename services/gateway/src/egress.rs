@@ -267,6 +267,7 @@ mod tests {
             header: "Authorization".to_owned(),
             template: "Bearer {secret}".to_owned(),
             allow_private_hosts: allow_private,
+            ..Binding::default()
         }
     }
 

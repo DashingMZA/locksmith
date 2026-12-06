@@ -613,6 +613,7 @@ async fn handle(
         header: "Authorization".to_owned(),
         template: "{secret}".to_owned(),
         allow_private_hosts: binding.allow_private_hosts,
+        ..Binding::default()
     };
     let Ok(base) = Url::parse(&format!("{}/", binding.origin())) else {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "internal", &request_id);

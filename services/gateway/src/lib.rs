@@ -20,6 +20,7 @@ pub mod decrypt;
 pub mod egress;
 pub mod git;
 pub mod grants;
+pub mod http_auth;
 pub mod http_client;
 pub mod mcp_clients;
 pub mod mcp_endpoint;

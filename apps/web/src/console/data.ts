@@ -325,6 +325,9 @@ export const secrets: Secret[] = [
   s("billing", "production", "STRIPE_SECRET_KEY", 6, 1 * d, 6 * m, [g("codex-billing", 2 * h)]),
   s("billing", "production", "TAX_API_KEY", 2, 25 * d, 4 * d, [g("codex-billing", 2 * h)]),
   s("billing", "staging", "STRIPE_SECRET_KEY", 3, 14 * d, 6 * m, [g("codex-billing")]),
+  // A credential saved as two secrets, as people do: a Basic auth binding combines them (SB-1).
+  s("acme-api", "production", "JIRA_USER", 1, 40 * d, 2 * d, []),
+  s("acme-api", "production", "JIRA_API_TOKEN", 1, 40 * d, 2 * d, []),
 ];
 
 // Agent tokens live 15 minutes, so every bar ends within a quarter of an hour.

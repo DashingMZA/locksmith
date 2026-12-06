@@ -228,7 +228,7 @@ async fn issue_short_lived_credential(
         matching.into_iter().flatten().max()
     };
     // A credential for a secret the gateway cannot relay would be useless: refuse it.
-    if relay.bindings().for_secret(a.secret_id).is_none() {
+    if relay.bindings().relay_for(a.secret_id).is_none() {
         return Ok(tool_error("denied", 403));
     }
     let expires_at = short_lived::expiry(now, a.ttl_secs, grant_expires);

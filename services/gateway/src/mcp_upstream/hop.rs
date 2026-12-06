@@ -193,6 +193,7 @@ async fn run(
         header: upstream.header.clone(),
         template: upstream.template.clone(),
         allow_private_hosts: upstream.allow_private_hosts,
+        ..Binding::default()
     };
     let target = egress::check(&binding, &url, deps.resolver)
         .await

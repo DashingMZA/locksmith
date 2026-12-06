@@ -133,7 +133,12 @@ pub fn summaries(bindings: &Bindings) -> Vec<BindingSummary> {
     for b in &bindings.bindings {
         let mut s = BindingSummary::new(Kind::Http, b.origin.clone());
         s.origin = Some(b.origin.clone());
-        s.header = Some(b.header.clone());
+        // The header the credential goes in; a `query` binding puts it in the URL instead.
+        s.header = match b.auth {
+            crate::http_auth::AuthType::Header => Some(b.header.clone()),
+            crate::http_auth::AuthType::Query => None,
+            _ => Some("Authorization".to_owned()),
+        };
         out.push(s);
     }
     for g in &bindings.git_bindings {

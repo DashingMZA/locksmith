@@ -54,6 +54,7 @@ pub fn candidate(secret_id: Uuid, url: &Url) -> Option<Binding> {
         header: DEFAULT_HEADER.to_owned(),
         template: DEFAULT_TEMPLATE.to_owned(),
         allow_private_hosts: false,
+        ..Binding::default()
     })
 }
 
