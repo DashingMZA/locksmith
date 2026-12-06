@@ -4,7 +4,7 @@
 //!   Argon2id hash is stored. `POST /v1/agents/{id}/enrollment-secret` replaces it (the old one
 //!   stops working) and returns the new one once. No other response carries it.
 //! - `POST /v1/agents/{id}/grants` grants relay use of one secret, optionally until an expiry.
-//! - `POST /v1/agent-tokens` exchanges an enrollment secret for a 15-minute EdDSA JWT with
+//! - `POST /v1/agent-tokens` exchanges an enrollment secret for a 15-minute JWT (ML-DSA-44 + Ed25519) with
 //!   audience `gateway`. `GET /.well-known/jwks.json` publishes the public key.
 //!
 //! Registration and grants are org-scoped through [`OrgBinding`] and the tenant helper, like
@@ -201,7 +201,7 @@ pub struct AgentTokenRequest {
 /// credential for the gateway only.
 #[derive(Serialize, ToSchema)]
 pub struct AgentToken {
-    /// EdDSA JWT; claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`.
+    /// JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`); claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`.
     #[schema(read_only)]
     pub access_token: String,
     /// Always `Bearer`.
@@ -830,7 +830,7 @@ pub async fn revoke_grant_as(
     operation_id = "create_agent_token",
     tag = "agents",
     summary = "Exchange an enrollment secret for a short-lived agent token",
-    description = "Returns an EdDSA JWT valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.",
+    description = "Returns a JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`, post-quantum) valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.",
     request_body = AgentTokenRequest,
     responses(
         (status = 200, description = "A token", body = AgentToken,

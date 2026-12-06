@@ -358,36 +358,32 @@
       },
       "Jwk": {
         "additionalProperties": false,
-        "description": "One public key in the JWKS (RFC 7517, RFC 8037 `OKP`/`Ed25519`).",
+        "description": "One public key in the JWKS: a composite ML-DSA-44 + Ed25519 key (`AKP`, draft-ietf-jose-pq-composite-sigs).",
         "properties": {
           "alg": {
-            "const": "EdDSA"
-          },
-          "crv": {
-            "const": "Ed25519"
+            "const": "ML-DSA-44-Ed25519"
           },
           "kid": {
-            "description": "The RFC 7638 SHA-256 thumbprint of this key.",
+            "description": "The RFC 7638 SHA-256 thumbprint of this key (`alg`, `kty`, `pub`).",
             "type": "string"
           },
           "kty": {
-            "const": "OKP"
+            "const": "AKP"
+          },
+          "pub": {
+            "description": "The composite public key (ML-DSA-44 then Ed25519, 1344 bytes), base64url without padding.",
+            "type": "string"
           },
           "use": {
             "const": "sig"
-          },
-          "x": {
-            "description": "The public key, base64url without padding.",
-            "type": "string"
           }
         },
         "required": [
           "alg",
-          "crv",
           "kid",
           "kty",
-          "use",
-          "x"
+          "pub",
+          "use"
         ],
         "type": "object"
       },
@@ -490,7 +486,7 @@
             "type": "integer"
           },
           "token": {
-            "description": "EdDSA JWT; claims `sub`, `org`, `aud` (`gateway`), `iat`, `exp`. A bearer credential: never log it.",
+            "description": "JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`); claims `sub`, `org`, `aud` (`gateway`), `iat`, `exp`. A bearer credential: never log it.",
             "format": "password",
             "type": "string",
             "writeOnly": true
@@ -572,12 +568,12 @@
         "additionalProperties": false,
         "properties": {
           "key_id": {
-            "description": "`<transit key>:<version>` of the signing key.",
+            "description": "`<transit key>:<version>` of the signing key, or `<transit key>:<version>+ml-dsa-65:<id>` for a hybrid (post-quantum) key.",
             "type": "string"
           },
           "signature": {
-            "description": "Ed25519 signature, standard base64 (64 bytes).",
-            "pattern": "^[A-Za-z0-9+/]{86}==$",
+            "description": "Ed25519 signature (64 bytes), or Ed25519 then ML-DSA-65 (3373 bytes) for a hybrid key, standard base64.",
+            "pattern": "^([A-Za-z0-9+/]{86}==|[A-Za-z0-9+/]{4498}==)$",
             "type": "string"
           }
         },
@@ -753,7 +749,7 @@
           "public_key": {
             "type": "string",
             "format": "byte",
-            "description": "X25519 public key, 32 bytes, base64."
+            "description": "X-Wing (ML-KEM-768 + X25519) public key, 1216 bytes, base64."
           },
           "wrapped_private_key": {
             "type": "string",
@@ -767,7 +763,7 @@
           "signature": {
             "type": "string",
             "format": "byte",
-            "description": "Ed25519 over the seal-key message, 64 bytes, base64."
+            "description": "Ed25519 then ML-DSA-65 over the seal-key message, 3373 bytes, base64."
           },
           "signing_key_id": {
             "type": "string"
@@ -788,7 +784,7 @@
           "verifying_key": {
             "type": "string",
             "format": "byte",
-            "description": "Ed25519 public key, 32 bytes, base64."
+            "description": "Hybrid verifying key: Ed25519 (32 bytes) then ML-DSA-65 (1952 bytes), base64."
           }
         }
       }
@@ -813,7 +809,7 @@
   "paths": {
     "/v1/agent-tokens/jwks": {
       "get": {
-        "description": "The Ed25519 public key agent tokens are signed with. The NestJS API serves it at `/.well-known/jwks.json`. 503 when the signing key is not configured.",
+        "description": "The composite ML-DSA-44 + Ed25519 public key agent tokens are signed with. The NestJS API serves it at `/.well-known/jwks.json`. 503 when the signing key is not configured.",
         "operationId": "getAgentTokenJwks",
         "responses": {
           "200": {
@@ -860,7 +856,7 @@
     },
     "/v1/agent-tokens/mint": {
       "post": {
-        "description": "Mints the 15-minute EdDSA agent token (`agent_token.rs`). The core does not decide whether the agent may have one.",
+        "description": "Mints the 15-minute agent token (ML-DSA-44 + Ed25519) (`agent_token.rs`). The core does not decide whether the agent may have one.",
         "operationId": "mintAgentToken",
         "requestBody": {
           "content": {
@@ -1010,7 +1006,7 @@
     },
     "/v1/audit/checkpoints": {
       "post": {
-        "description": "Signs `{org, seq, head hash, time}` with the transit Ed25519 key `audit-checkpoint`. The message and signature are public.",
+        "description": "Signs `{org, seq, head hash, time}` with the transit Ed25519 key `audit-checkpoint`, and with ML-DSA-65 too when its seed is configured (post-quantum). The message and signature are public.",
         "operationId": "signAuditCheckpoint",
         "requestBody": {
           "content": {

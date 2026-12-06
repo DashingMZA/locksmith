@@ -1,9 +1,9 @@
-//! Agent authentication (S4 task 2.1): every `/v1` call carries an agent token, an EdDSA JWT the
+//! Agent authentication (S4 task 2.1): every `/v1` call carries an agent token, a post-quantum JWT (ML-DSA-44 + Ed25519) the
 //! control plane mints (S4 design decision 1), verified here through the control plane's JWKS.
 //!
 //! - The bearer credential is parsed by [`ls_service::auth::bearer`], the one bearer parser
 //!   (scheme case-insensitive).
-//! - Claims and validation come from [`ls_agent_token`]: EdDSA only, audience
+//! - Claims and validation come from [`ls_agent_token`]: `ML-DSA-44-Ed25519` only, audience
 //!   `gateway`, `exp` enforced with its leeway. The token's `org` must be the org this gateway
 //!   serves.
 //! - Keys come from `GET /.well-known/jwks.json` and are cached by `kid`. The set is refetched
@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, header};
-use jsonwebtoken::{Algorithm, DecodingKey};
+use ls_agent_token::composite::VerifyingKey as DecodingKey;
 use ls_agent_token::{self as agent_token, Jwk, VerifyError};
 use serde::Deserialize;
 use url::Url;
@@ -38,7 +38,7 @@ use crate::http_client;
 pub const JWKS_PATH: &str = ".well-known/jwks.json";
 
 /// Longest accepted token. A minted token is about 400 bytes.
-const MAX_TOKEN_BYTES: usize = 4096;
+const MAX_TOKEN_BYTES: usize = agent_token::MAX_TOKEN_BYTES;
 /// Largest JWKS response read.
 const MAX_JWKS_RESPONSE: usize = 64 * 1024;
 /// Most keys kept at once (current, plus retired keys inside their overlap window).
@@ -234,8 +234,8 @@ impl KeyState {
     fn merge(&mut self, set: Vec<Jwk>, now: Instant, retain: Duration) {
         let mut current = HashMap::new();
         for jwk in set {
-            let usable = jwk.alg == "EdDSA" && jwk.use_ == "sig" && !jwk.kid.is_empty();
-            if let (true, Some(key)) = (usable, jwk.decoding_key()) {
+            let usable = jwk.alg == agent_token::ALG && jwk.use_ == "sig" && !jwk.kid.is_empty();
+            if let (true, Some(key)) = (usable, jwk.verifying_key()) {
                 current.insert(jwk.kid, key);
             }
         }
@@ -374,7 +374,7 @@ impl AgentAuth {
         self.verify(token).await
     }
 
-    /// Verify one token: header (`EdDSA`, a `kid`), key by `kid`, signature, audience, expiry,
+    /// Verify one token: header (`ML-DSA-44-Ed25519`, a `kid`), key by `kid`, signature, audience, expiry,
     /// org.
     pub async fn verify(&self, token: &str) -> Result<AgentIdentity, AuthError> {
         self.verify_expiring(token).await.map(|(id, _)| id)
@@ -413,12 +413,11 @@ impl AgentAuth {
         if token.len() > MAX_TOKEN_BYTES {
             return Err(AuthError::Malformed);
         }
-        let header = jsonwebtoken::decode_header(token).map_err(|_| AuthError::Malformed)?;
-        if header.alg != Algorithm::EdDSA {
+        let header = agent_token::header(token).map_err(|_| AuthError::Malformed)?;
+        if header.alg != agent_token::ALG {
             return Err(AuthError::BadSignature);
         }
-        let kid = header
-            .kid
+        let kid = Some(header.kid)
             .filter(|k| !k.is_empty() && k.len() <= 128)
             .ok_or(AuthError::Malformed)?;
         let key = self.key_for(&kid).await?;
@@ -619,11 +618,12 @@ mod tests {
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims(ORG, AUDIENCE, 600)).unwrap());
         let tampered = format!("{}.{}.{}", parts[0], forged_payload, parts[2]);
         assert_eq!(a.verify(&tampered).await, Err(AuthError::BadSignature));
-        // `alg: none` and HS256 headers are refused before any key lookup: `none` is not a
-        // JOSE algorithm the header parser accepts (malformed), HS256 is not EdDSA.
+        // `alg: none`, HS256 and plain EdDSA (a downgrade) are refused before any key lookup:
+        // only `ML-DSA-44-Ed25519` is accepted.
         for (alg, want) in [
-            ("none", AuthError::Malformed),
+            ("none", AuthError::BadSignature),
             ("HS256", AuthError::BadSignature),
+            ("EdDSA", AuthError::BadSignature),
         ] {
             let h = URL_SAFE_NO_PAD.encode(format!(
                 r#"{{"alg":"{alg}","typ":"JWT","kid":"{}"}}"#,
