@@ -13,6 +13,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@locksmith-
 import { ConfirmDialog } from "@locksmith-hq/ui/confirm-dialog";
 import { EmptyState } from "@locksmith-hq/ui/empty-state";
 import { Facts } from "@locksmith-hq/ui/facts";
+import { KindIcon } from "@locksmith-hq/ui/kind-icon";
 import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { Timeline } from "@locksmith-hq/ui/timeline";
@@ -226,7 +227,15 @@ export function SessionPage({ id, db }: { id: string; db: SessionPageDb }) {
     if (value !== null && value !== undefined && value !== "") facts.push({ label, value });
   };
   add("Agent", type === "person" ? `${personOf(agent)}'s agent` : "Service agent");
-  add("Use", KIND[s.kind ?? ""] ?? s.kind);
+  add(
+    "Use",
+    s.kind ? (
+      <span className="inline-flex items-center gap-1.5">
+        <KindIcon kind={s.kind} className="size-3.5 text-muted-foreground" />
+        {KIND[s.kind] ?? s.kind}
+      </span>
+    ) : null,
+  );
   add("Secret", s.project ? uses : null);
   add("Started", `${when(s.started)}, ${ago(s.started)}`);
   add("Last call", s.lastSeen ? ago(s.lastSeen) : null);

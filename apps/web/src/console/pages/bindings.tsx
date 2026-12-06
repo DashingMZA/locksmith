@@ -34,7 +34,8 @@ import {
 import { Switch } from "@locksmith-hq/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@locksmith-hq/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@locksmith-hq/ui/toggle-group";
-import { Cloud, GitBranch, Globe, KeyRound, Server, ShieldCheck, Sparkles } from "lucide-react";
+import { KeyRound, ShieldCheck, Sparkles } from "lucide-react";
+import { KIND_ICONS, KindIcon, type KindIconComponent } from "@locksmith-hq/ui/kind-icon";
 import { useState } from "react";
 import { Dropdown, Option } from "../../Dropdown";
 import { write } from "../live";
@@ -65,7 +66,7 @@ import { type Secret, label, useReqs, useSecrets } from "./gateway-data";
 import "./gateway.css";
 
 const ORDER: BindingKind[] = ["http", "mcp", "git", "aws"];
-const KIND_ICON: Record<BindingKind, typeof Globe> = { http: Globe, mcp: Server, git: GitBranch, aws: Cloud };
+const KIND_ICON = KIND_ICONS as Record<BindingKind, KindIconComponent>;
 const KIND_ABOUT: Record<BindingKind, string> = {
   http: "Any https API, like Stripe or Jira.",
   mcp: "A remote MCP server agents use as tools.",
@@ -156,7 +157,7 @@ function Cards<T extends string>({
   name: string;
   value: T;
   onChange: (v: T) => void;
-  options: { id: T; title: string; about: string; icon?: typeof Globe; soon?: boolean }[];
+  options: { id: T; title: string; about: string; icon?: KindIconComponent; soon?: boolean }[];
 }) {
   return (
     <RadioGroup value={value} onValueChange={(v) => onChange(v as T)} aria-label={name} className="grid-cols-2">
@@ -730,7 +731,10 @@ function Bindings({ say }: PageProps) {
                   <TableRow key={b.id}>
                     <TableCell className="mono strong">{b.name}</TableCell>
                     <TableCell>
-                      <Badge variant="secondary">{kindLabel(b.kind)}</Badge>
+                      <Badge variant="secondary">
+                        <KindIcon kind={b.kind} />
+                        {kindLabel(b.kind)}
+                      </Badge>
                     </TableCell>
                     <TableCell className="mono">{targetOf(b)}</TableCell>
                     <TableCell className="mono">{secretName(b.spec["secret_id"])}</TableCell>
