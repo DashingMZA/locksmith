@@ -61,7 +61,8 @@ pub(crate) fn db_err(context: &str) -> impl Fn(sqlx_core::error::Error) -> Error
 }
 
 /// Load the checkpoint public keys from the verifier config that `just up` writes
-/// (`scripts/audit-verifier-config.sh`): `{"checkpoint_keys": {"<key_id>": "<base64>"}}`.
+/// (`scripts/audit-verifier-config.sh`): `{"checkpoint_keys": {"<key_id>": "<base64>"}}`, each an
+/// Ed25519 key (32 bytes) or a hybrid Ed25519 + ML-DSA-65 key (1984 bytes, `ls_audit::hybrid`).
 pub fn load_keys(path: &Path) -> Result<KeyRing, Error> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| Error::Config(format!("cannot read {}: {e}", path.display())))?;
@@ -80,8 +81,7 @@ pub fn parse_keys(text: &str) -> Result<KeyRing, String> {
         let public = k
             .as_str()
             .and_then(|s| B64.decode(s).ok())
-            .and_then(|b| <[u8; 32]>::try_from(b).ok())
-            .ok_or_else(|| format!("key {id} is not a base64 32-byte public key"))?;
+            .ok_or_else(|| format!("key {id} is not base64"))?;
         ring.insert(id.clone(), &public)
             .map_err(|e| format!("key {id}: {e}"))?;
     }

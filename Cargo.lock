@@ -3130,6 +3130,7 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "ls-pg-test",
+ "ml-dsa",
  "proptest",
  "serde_json",
  "sha2 0.10.9",
@@ -3137,6 +3138,7 @@ dependencies = [
  "sqlx-postgres",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

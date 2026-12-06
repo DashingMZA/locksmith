@@ -24,11 +24,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ls_audit::CheckpointBody;
+use ls_audit::hybrid::MlDsaCheckpointKey;
 use ls_envelope::{BaoToken, TransitSigner, WrapError};
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
 use time::OffsetDateTime;
 use tracing::Instrument;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::config::CheckpointKmsConfig;
 use crate::db::sql::{self, PgConnection};
@@ -62,18 +64,19 @@ impl Default for Schedule {
     }
 }
 
-/// A checkpoint signature and the key that made it (`<transit key>:<version>`, the
-/// `audit_checkpoints.key_id` column).
+/// A checkpoint signature and the key that made it (`<transit key>:<version>`, or for a hybrid
+/// key `<transit key>:<version>+ml-dsa-65:<id>`; the `audit_checkpoints.key_id` column).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Signed {
     pub key_id: String,
-    pub signature: [u8; 64],
+    /// Ed25519 (64 bytes), or Ed25519 then ML-DSA-65 (3373 bytes).
+    pub signature: Vec<u8>,
 }
 
 /// The future [`CheckpointSigner::sign`] returns.
 pub type SignFuture<'a> = Pin<Box<dyn Future<Output = Result<Signed, WrapError>> + Send + 'a>>;
 
-/// Signs checkpoint messages with Ed25519. Object-safe so the job holds `Arc<dyn ...>`.
+/// Signs checkpoint messages (Ed25519, or hybrid). Object-safe so the job holds `Arc<dyn ...>`.
 pub trait CheckpointSigner: Send + Sync {
     fn sign<'a>(&'a self, message: &'a [u8]) -> SignFuture<'a>;
 }
@@ -82,8 +85,10 @@ impl CheckpointSigner for TransitSigner {
     fn sign<'a>(&'a self, message: &'a [u8]) -> SignFuture<'a> {
         Box::pin(async move {
             let s = TransitSigner::sign(self, message).await?;
-            let signature =
-                <[u8; 64]>::try_from(s.signature.as_slice()).map_err(|_| WrapError::BadResponse)?;
+            if s.signature.len() != ls_audit::hybrid::ED25519_SIGNATURE_LEN {
+                return Err(WrapError::BadResponse);
+            }
+            let signature = s.signature;
             Ok(Signed {
                 key_id: format!("{}:{}", self.key(), s.key_version),
                 signature,
@@ -92,15 +97,54 @@ impl CheckpointSigner for TransitSigner {
     }
 }
 
-/// Build the OpenBao transit checkpoint signer from configuration. The token is copied once
-/// into [`BaoToken`] (zeroized on drop). Errors carry no address or token.
+/// Post-quantum checkpoints: the KMS signs with Ed25519, then this adds ML-DSA-65 over the same
+/// message (`ls_audit::hybrid`). The key id names both keys.
+pub struct HybridSigner {
+    ed25519: Arc<dyn CheckpointSigner>,
+    ml_dsa: MlDsaCheckpointKey,
+}
+
+impl HybridSigner {
+    pub fn new(ed25519: Arc<dyn CheckpointSigner>, ml_dsa: MlDsaCheckpointKey) -> Self {
+        Self { ed25519, ml_dsa }
+    }
+}
+
+impl CheckpointSigner for HybridSigner {
+    fn sign<'a>(&'a self, message: &'a [u8]) -> SignFuture<'a> {
+        Box::pin(async move {
+            let ed = self.ed25519.sign(message).await?;
+            let (key_id, signature) = self.ml_dsa.combine(&ed.key_id, &ed.signature, message);
+            Ok(Signed { key_id, signature })
+        })
+    }
+}
+
+/// The ML-DSA-65 seed: 32 bytes, standard base64. Errors say nothing about the value.
+pub fn ml_dsa_key(seed: &SecretString) -> Result<MlDsaCheckpointKey, WrapError> {
+    use base64::Engine as _;
+    let bytes = Zeroizing::new(
+        base64::engine::general_purpose::STANDARD
+            .decode(seed.expose_secret().trim())
+            .map_err(|_| WrapError::InvalidConfig)?,
+    );
+    let seed = Zeroizing::new(
+        <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| WrapError::InvalidConfig)?,
+    );
+    Ok(MlDsaCheckpointKey::from_seed(seed))
+}
+
+/// Build the checkpoint signer from configuration: OpenBao transit Ed25519, made hybrid with
+/// ML-DSA-65 when the seed is set. The token is copied once into [`BaoToken`] (zeroized on
+/// drop). Errors carry no address, token or seed.
 pub fn openbao(config: &CheckpointKmsConfig) -> Result<Arc<dyn CheckpointSigner>, WrapError> {
     let token = BaoToken::new(config.token.expose_secret().to_owned());
-    Ok(Arc::new(TransitSigner::new(
-        &config.addr,
-        &config.key,
-        token,
-    )?))
+    let ed25519: Arc<dyn CheckpointSigner> =
+        Arc::new(TransitSigner::new(&config.addr, &config.key, token)?);
+    Ok(match &config.ml_dsa_seed {
+        None => ed25519,
+        Some(seed) => Arc::new(HybridSigner::new(ed25519, ml_dsa_key(seed)?)),
+    })
 }
 
 /// What the job did for one org.

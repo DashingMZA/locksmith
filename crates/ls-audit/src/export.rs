@@ -131,7 +131,7 @@ pub fn checkpoint_line(c: &SignedCheckpoint) -> Value {
         "hash": hex::encode(c.body.hash),
         "at_micros": c.body.at_micros,
         "key_id": c.key_id,
-        "signature": hex::encode(c.signature),
+        "signature": hex::encode(&c.signature),
     })
 }
 
@@ -149,7 +149,7 @@ pub fn parse_checkpoint_line(v: &Value) -> Option<SignedCheckpoint> {
             at_micros: o["at_micros"].as_i64()?,
         },
         key_id: o["key_id"].as_str()?.to_owned(),
-        signature: hex_array(&o["signature"])?,
+        signature: signature_hex(&o["signature"])?,
     })
 }
 
@@ -306,6 +306,21 @@ fn uuid(v: &Value) -> Option<Uuid> {
 }
 
 /// Lower-case hex of exactly `N` bytes.
+/// A checkpoint signature: 64 bytes (Ed25519) or 3373 (hybrid), lower-case hex.
+fn signature_hex(v: &Value) -> Option<Vec<u8>> {
+    let s = v.as_str()?;
+    if s.bytes().any(|b| b.is_ascii_uppercase()) {
+        return None;
+    }
+    let b = hex::decode(s).ok()?;
+    [
+        crate::hybrid::ED25519_SIGNATURE_LEN,
+        crate::hybrid::HYBRID_SIGNATURE_LEN,
+    ]
+    .contains(&b.len())
+    .then_some(b)
+}
+
 fn hex_array<const N: usize>(v: &Value) -> Option<[u8; N]> {
     let s = v.as_str()?;
     if s.bytes().any(|b| b.is_ascii_uppercase()) {
@@ -392,7 +407,7 @@ mod tests {
                 at_micros: 42,
             },
             key_id: "audit-checkpoint:1".into(),
-            signature: [6; 64],
+            signature: vec![6; 64],
         };
         let v = checkpoint_line(&c);
         assert_eq!(parse_checkpoint_line(&v), Some(c));
@@ -428,7 +443,7 @@ mod tests {
                 at_micros: 1,
             },
             key_id: "audit-checkpoint:1".into(),
-            signature: [0; 64],
+            signature: vec![0; 64],
         }
     }
 
