@@ -706,6 +706,17 @@ export function Console() {
       ? seed.projects.find((p) => p.id === route[1] && acl.roleIn(p.id) === "Admin")
       : undefined;
   const scope = only ?? proj?.id ?? settingsOf?.id ?? (visible.some((p) => p.id === saved) ? saved : "all");
+  // Opening a project (a link, a bookmark) makes it the remembered scope, as picking it in the switcher does.
+  const opened = proj?.id ?? settingsOf?.id;
+  useEffect(() => {
+    if (!opened || opened === saved) return;
+    try {
+      localStorage.setItem(scopeKey, opened);
+    } catch {
+      // private window: remembered for this page only
+    }
+    setSaved(opened);
+  }, [opened]);
   const pickScope = (s: string) => {
     try {
       localStorage.setItem(scopeKey, s);
