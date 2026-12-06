@@ -2431,20 +2431,22 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
               onChange={setAvatar}
               onRemove={() => setAvatar(undefined)}
             />
-            <Label className="flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
-              Name
-              <Input
-                name="name"
-                required
-                autoFocus
-                autoComplete="off"
-                placeholder="my-project"
-                maxLength={200}
-                value={name}
-                aria-invalid={taken || undefined}
-                aria-describedby="new-project-name"
-                onChange={(e) => setName(e.target.value)}
-              />
+            <div className="flex flex-col gap-1.5">
+              <Label className="flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+                Name
+                <Input
+                  name="name"
+                  required
+                  autoFocus
+                  autoComplete="off"
+                  placeholder="my-project"
+                  maxLength={200}
+                  value={name}
+                  aria-invalid={taken || undefined}
+                  aria-describedby="new-project-name"
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </Label>
               <span
                 id="new-project-name"
                 className={cn("text-[13px] font-normal", taken ? "text-(--destructive-text)" : "text-muted-foreground")}
@@ -2455,7 +2457,7 @@ function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
                     ? `It will be called ${id}.`
                     : "Lower case letters, numbers and dashes."}
               </span>
-            </Label>
+            </div>
             <Label className="flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
               Description
               <Textarea
