@@ -122,7 +122,16 @@ function agentFromHash(): string | null {
   }
 }
 
-export function Grants({ db }: { db: GrantsDb }) {
+/**
+ * `project`: the project in the header's scope. Only its grants are listed, given and filtered, and rows name the
+ * environment alone; without one, every project's.
+ */
+export function Grants({ db: whole, project }: { db: GrantsDb; project?: string }) {
+  const db = useMemo(
+    () => (project ? { ...whole, secrets: whole.secrets.filter((s) => s.project === project) } : whole),
+    [whole, project],
+  );
+  const place = (p: string, env: string) => (project ? env : `${p} / ${env}`);
   const [q, setQ] = useState("");
   const [start] = useState((): FilterValue => {
     const a = agentFromHash();
@@ -258,7 +267,7 @@ export function Grants({ db }: { db: GrantsDb }) {
             {r.s.name}
           </a>
           <span className="small flex items-center gap-1.5 text-muted-foreground">
-            {r.s.project} / {r.s.env}
+            {place(r.s.project, r.s.env)}
             {projects.find((x) => x.id === r.s.project)?.prod.includes(r.s.env) && (
               <Badge className="tag-prod">Production</Badge>
             )}
@@ -321,7 +330,8 @@ export function Grants({ db }: { db: GrantsDb }) {
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="mb-4">
         <TabsList variant="line" aria-label="Grants">
           <TabsTrigger value="agents">
-            Agents <span className="n">{all.length + scopes.length}</span>
+            Agents{" "}
+            <span className="n">{all.length + scopes.filter((g) => !project || g.project === project).length}</span>
           </TabsTrigger>
           <TabsTrigger value="people">
             Users <span className="n">{people.length}</span>
@@ -329,7 +339,13 @@ export function Grants({ db }: { db: GrantsDb }) {
         </TabsList>
       </Tabs>
       {tab === "people" ? (
-        <PeopleGrants rows={people} setRows={setPeople} db={db} onGive={() => setGiving(true)} />
+        <PeopleGrants
+          rows={project ? people.filter((g) => g.project === project) : people}
+          setRows={setPeople}
+          db={db}
+          place={place}
+          onGive={() => setGiving(true)}
+        />
       ) : (
         <>
           {db.paused && (
@@ -351,7 +367,7 @@ export function Grants({ db }: { db: GrantsDb }) {
               { key: "person", label: "User", options: options((r) => r.person) },
               { key: "agent", label: "Agent", options: options((r) => r.g.agent) },
               { key: "type", label: "Agent type", options: [AGENT_TYPE.person, "Service"] },
-              { key: "project", label: "Project", options: options((r) => r.s.project) },
+              ...(project ? [] : [{ key: "project", label: "Project", options: options((r) => r.s.project) }]),
               { key: "env", label: "Environment", options: options((r) => r.s.env) },
               { key: "secret", label: "Secret", options: options((r) => r.s.name) },
               {
@@ -394,7 +410,11 @@ export function Grants({ db }: { db: GrantsDb }) {
               Revoke
             </Button>
           </ActionBar>
-          <ScopeGrants rows={scopes} setRows={setScopes} db={db} />
+          <ScopeGrants
+            rows={project ? scopes.filter((g) => g.project === project) : scopes}
+            setRows={setScopes}
+            db={db}
+          />
           {all.length === 0 && scopes.length > 0 ? null : all.length === 0 ? (
             <EmptyState
               kind="first-use"
@@ -708,11 +728,14 @@ function PeopleGrants({
   rows: all,
   setRows,
   db,
+  place,
   onGive,
 }: {
   rows: PersonGrant[];
   setRows: (f: (rows: PersonGrant[]) => PersonGrant[]) => void;
   db: GrantsDb;
+  /** Where a grant is: "project / env", or the environment alone inside one project. */
+  place: (project: string, env: string) => string;
   onGive: () => void;
 }) {
   const [q, setQ] = useState("");
@@ -762,7 +785,7 @@ function PeopleGrants({
             {g.secret ? (s?.name ?? "A removed secret") : "All secrets"}
           </a>
           <span className="small flex items-center gap-1.5 text-muted-foreground">
-            {g.env ? `${g.project} / ${g.env}` : `${g.project} · every environment`}
+            {place(g.project, g.env ?? "every environment")}
             {isProduction(g.project, g.env) && <Badge className="tag-prod">Production</Badge>}
             {s?.restricted && <Badge variant="outline">Restricted</Badge>}
           </span>

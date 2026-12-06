@@ -20,6 +20,11 @@ export const HERO = {
     name: "Built with Rust",
     text: "for performance and security",
   },
+  /** QUANTUM below: every protection pairs a post-quantum algorithm with a classical one. */
+  quantum: {
+    name: "Post-quantum safe",
+    text: "encryption from day one",
+  },
 } as const;
 
 /**
@@ -240,6 +245,39 @@ export const READERS = {
     { name: "Containment", text: "A token that leaks is scoped and short-lived." },
     { name: "Detection", text: "Redaction, honey tokens and the audit ledger show what happened." },
   ],
+} as const;
+
+/**
+ * Post-quantum: the promise, short. Behind it (PRs #928, #932, #936): secret values sealed to X-Wing (ML-KEM-768 +
+ * X25519), environment keys and audit checkpoints signed Ed25519 + ML-DSA-65, agent tokens ML-DSA-44 + Ed25519,
+ * the gateway's TLS X25519MLKEM768. Always hybrid, so no "quantum-proof" or "unbreakable". The two statements are
+ * from 2 December 2026 (ONCD/NSA/CISA, and the industry statement); the line here paraphrases them.
+ */
+export const QUANTUM = {
+  title: "Locked for the quantum era",
+  lead: "A large quantum computer would break the encryption most of the internet runs on, and data stolen today could be opened then. Locksmith seals your secrets, agent tokens and audit log with post-quantum cryptography from day one.",
+  points: [
+    {
+      name: "Sealed for the long run",
+      text: "What you store today is built to stay sealed against tomorrow's computers.",
+    },
+    { name: "NIST post-quantum standards", text: "ML-KEM and ML-DSA, the algorithms NIST chose for the next era." },
+    {
+      name: "Two locks on every key",
+      text: "Each is paired with a proven classical algorithm, so one weak lock never opens a secret.",
+    },
+  ],
+  algs: ["ML-KEM-768", "ML-DSA", "X-Wing"],
+  why: {
+    text: "On 2 December 2026, U.S. cyber agencies and leading technology companies called for the move to post-quantum cryptography.",
+    links: [
+      {
+        name: "Government statement",
+        href: "https://www.cisa.gov/news-events/news/joint-statement-recent-advances-cryptographic-and-cybersecurity-capabilities",
+      },
+      { name: "Industry statement", href: "https://www.anthropic.com/news/joint-statement-post-quantum-cryptography" },
+    ],
+  },
 } as const;
 
 /**
