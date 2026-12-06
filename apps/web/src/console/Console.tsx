@@ -1879,6 +1879,9 @@ function ScopeSwitch({
 /** Secret Management with "All projects" in scope: every secret the viewer can see, with its project. */
 function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
   const [q, setQ] = useState("");
+  const [sharing, setSharing] = useState<Secret | null>(null);
+  // Sharing a saved secret is for those who manage its project (owners, admins, the project's admins).
+  const canShare = (s: Secret) => acl.isAdmin || acl.roleIn(s.project) === "Admin";
   const mine = seed.projects.filter((p) => acl.roleIn(p.id));
   const rows = db.secrets.filter(
     (s) =>
@@ -1932,6 +1935,9 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
                   <TableHead>Name</TableHead>
                   <TableHead>Version</TableHead>
                   <TableHead>Updated</TableHead>
+                  <TableHead className="w-12">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1946,6 +1952,18 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
                     <TableCell className="font-mono">{s.name}</TableCell>
                     <TableCell>v{s.version}</TableCell>
                     <TableCell>{ago(s.updated)}</TableCell>
+                    <TableCell className="text-right">
+                      <RowActions
+                        name={s.name}
+                        actions={[
+                          {
+                            label: "Open",
+                            run: () => (location.hash = `#/secrets/${s.project}/secrets/${encodeURIComponent(s.env)}`),
+                          },
+                          ...(canShare(s) ? [{ label: "Share by link", run: () => setSharing(s) }] : []),
+                        ]}
+                      />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -1953,6 +1971,7 @@ function AllSecrets({ db, acl }: { db: Db; acl: Acl }) {
           )}
         </>
       )}
+      {sharing && <ShareSheet open onClose={() => setSharing(null)} secrets={[]} secret={sharing} />}
     </section>
   );
 }
