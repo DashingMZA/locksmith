@@ -590,7 +590,8 @@ function ScopeGrants({
 }) {
   const [revoking, setRevoking] = useState<AgentScopeGrant | null>(null);
   if (all.length === 0) return null;
-  const what = (g: AgentScopeGrant) => (g.env ? `every secret in ${g.project}/${g.env}` : `every secret in ${g.project}`);
+  const what = (g: AgentScopeGrant) =>
+    g.env ? `every secret in ${g.project}/${g.env}` : `every secret in ${g.project}`;
   const revoke = (g: AgentScopeGrant) =>
     send((w) => w.revokeScope(g.id)).then(() => {
       setRows((rows) => rows.filter((r) => r.id !== g.id));
@@ -621,18 +622,20 @@ function ScopeGrants({
           </a>
           <span className="small flex items-center gap-1.5 text-muted-foreground">
             {g.project} · new secrets included
-            {(g.env ? isProduction(g.project, g.env) : (projects.find((x) => x.id === g.project)?.prod.length ?? 0) > 0) && (
+            {(g.env
+              ? isProduction(g.project, g.env)
+              : (projects.find((x) => x.id === g.project)?.prod.length ?? 0) > 0) && (
               <Badge className="tag-prod">Production</Badge>
             )}
           </span>
         </span>
       ),
-      restricted: (
-        <span className="text-muted-foreground">{g.includesRestricted ? "Included" : "Left out"}</span>
-      ),
+      restricted: <span className="text-muted-foreground">{g.includesRestricted ? "Included" : "Left out"}</span>,
       given: <span className="text-muted-foreground">{ago(g.given)}</span>,
       expires: (
-        <span className={g.expires !== null && g.expires <= NOW + DAY ? "text-(--warning-text)" : "text-muted-foreground"}>
+        <span
+          className={g.expires !== null && g.expires <= NOW + DAY ? "text-(--warning-text)" : "text-muted-foreground"}
+        >
           {ends(g.expires)}
         </span>
       ),
@@ -811,8 +814,8 @@ function PeopleGrants({
             </Button>
           }
         >
-          A project role gives a user its secrets. Give keys, whole environments or whole projects to someone outside the
-          project, or to a restricted secret, here. Their agents follow at once.
+          A project role gives a user its secrets. Give keys, whole environments or whole projects to someone outside
+          the project, or to a restricted secret, here. Their agents follow at once.
         </EmptyState>
       ) : (
         <>
@@ -985,7 +988,7 @@ function Picked({ children, onRemove, label }: { children: React.ReactNode; onRe
 }
 
 /** What a grant can cover: one key, every secret of one environment, or every secret of a whole project. */
-export interface Target {
+interface Target {
   /** `key:<secret id>`, `env:<project>/<env>` or `project:<project>`. */
   value: string;
   project: string;
@@ -1040,13 +1043,29 @@ function TargetRow({ t }: { t: Target }) {
           {t.secret ? t.secret.name : t.env ? `All secrets in ${t.env}` : "All secrets in every environment"}
         </span>
         <span className="small truncate font-normal text-muted-foreground">
-          {t.secret ? `${t.project} / ${t.env}` : t.env ? `${t.project} · new secrets included` : `${t.project} · new environments and secrets included`}
+          {t.secret
+            ? `${t.project} / ${t.env}`
+            : t.env
+              ? `${t.project} · new secrets included`
+              : `${t.project} · new environments and secrets included`}
         </span>
       </span>
       {prod && <Badge className="tag-prod">Production</Badge>}
     </>
   );
 }
+
+/** Search that matches only when every typed word is in the row's words (the default fuzzy match is too loose here). */
+const everyWord = (value: string, search: string, keywords?: string[]) => {
+  const hay = `${value} ${(keywords ?? []).join(" ")}`.toLowerCase();
+  return search
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w))
+    ? 1
+    : 0;
+};
 
 /** How long what is given lasts. A user's access defaults to until removed, an agent's to 7 days. */
 const LASTS: [label: string, secs: number | null][] = [
@@ -1072,14 +1091,24 @@ const listed = (parts: string[]) =>
   parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 
 /** What one Give access will do, in one sentence, before anything is given. */
-export function summary(
+function summary(
   users: string[],
   agents: string[],
   targets: Target[],
   canWrite: boolean,
 ): { line: string; grants: number; later: boolean; production: boolean } {
+  // Names while they are few and of one kind; counts once users and agents are mixed.
+  const mixed = users.length > 0 && agents.length > 0;
+  const part = (names: string[], noun: string) =>
+    names.length === 0 ? "" : mixed && names.length > 1 ? plural(names.length, noun) : namesOr(names, noun);
   const who = listed(
-    [users.length ? namesOr(users.map(personName), "users") : "", agents.length ? namesOr(agents.map((a) => agentLabel(a).name), "agents") : ""].filter(Boolean),
+    [
+      part(users.map(personName), "user"),
+      part(
+        agents.map((a) => agentLabel(a).name),
+        "agent",
+      ),
+    ].filter(Boolean),
   );
   const keys = targets.filter((t) => t.secret);
   const scopes = targets.filter((t) => !t.secret);
@@ -1190,18 +1219,16 @@ function GiveAccess({
         // On sample data nothing answers: show what the API would have made.
         const given = done ?? {
           people: users.flatMap((u) =>
-            input.targets.map(
-              (t, i): PersonGrant => ({
-                id: `local-${Date.now()}-${u}-${i}`,
-                who: u,
-                group: false,
-                ...t,
-                canWrite,
-                expires,
-                given: NOW,
-                canManage: true,
-              }),
-            ),
+            input.targets.map((t, i): PersonGrant => ({
+              id: `local-${Date.now()}-${u}-${i}`,
+              who: u,
+              group: false,
+              ...t,
+              canWrite,
+              expires,
+              given: NOW,
+              canManage: true,
+            })),
           ),
           agentKeys: agents.flatMap((a) =>
             input.targets.flatMap((t) => (t.secret ? [{ secret: t.secret, agent: a, expires }] : [])),
@@ -1228,7 +1255,9 @@ function GiveAccess({
         if (given.agentKeys.length)
           db.setSecrets((ss) =>
             ss.map((s) => {
-              const add = given.agentKeys.filter((k) => k.secret === s.id && !s.grants.some((g) => g.agent === k.agent));
+              const add = given.agentKeys.filter(
+                (k) => k.secret === s.id && !s.grants.some((g) => g.agent === k.agent),
+              );
               return add.length
                 ? {
                     ...s,
@@ -1311,7 +1340,11 @@ function GiveAccess({
                   ))}
                 </div>
               )}
-              <Command label="Search users and agents" className="h-auto rounded-md border shadow-none">
+              <Command
+                label="Search users and agents"
+                filter={everyWord}
+                className="h-auto rounded-md border shadow-none"
+              >
                 <CommandInput autoFocus placeholder="Search users and agents" />
                 <CommandList className="max-h-64">
                   <CommandEmpty>No user or agent matches.</CommandEmpty>
@@ -1362,7 +1395,11 @@ function GiveAccess({
                   ))}
                 </div>
               )}
-              <Command label="Search keys, environments and projects" className="h-auto rounded-md border shadow-none">
+              <Command
+                label="Search keys, environments and projects"
+                filter={everyWord}
+                className="h-auto rounded-md border shadow-none"
+              >
                 <CommandInput placeholder="Search keys, environments and projects" />
                 <CommandList className="max-h-64">
                   <CommandEmpty>Nothing matches.</CommandEmpty>
@@ -1391,8 +1428,8 @@ function GiveAccess({
               </Command>
               {targets.some((t) => !t.secret) && (
                 <FieldDescription>
-                  Whole environments and projects stay current: secrets added later are included, and for a project,
-                  new environments too.
+                  Whole environments and projects stay current: secrets added later are included, and for a project, new
+                  environments too.
                 </FieldDescription>
               )}
             </Field>
@@ -1468,8 +1505,9 @@ function GiveAccess({
               <Alert variant="destructive">
                 <AlertDescription>
                   {listed(followers.map((r) => r.title))} {followers.length === 1 ? "follows" : "follow"} the user who
-                  connected {followers.length === 1 ? "it" : "them"}, so {followers.length === 1 ? "it takes" : "they take"}{" "}
-                  keys only. Give that user the environment or project instead.
+                  connected {followers.length === 1 ? "it" : "them"}, so{" "}
+                  {followers.length === 1 ? "it takes" : "they take"} keys only. Give that user the environment or
+                  project instead.
                 </AlertDescription>
               </Alert>
             )}
@@ -1478,10 +1516,14 @@ function GiveAccess({
                 <ShieldCheck />
                 <AlertTitle>{plural(sum.grants, "grant")} to give</AlertTitle>
                 <AlertDescription>
-                  <p>{sum.line}</p>
-                  {sum.later && <p>Secrets added later to these environments and projects are included.</p>}
-                  {sum.production && <p>This includes production.</p>}
-                  {users.length > 0 && <p>Every agent these users connect follows their access.</p>}
+                  {[
+                    sum.line,
+                    sum.later && "Secrets added later to these environments and projects are included.",
+                    sum.production && "This includes production.",
+                    users.length > 0 && "The users' agents follow their access.",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                 </AlertDescription>
               </Alert>
             )}

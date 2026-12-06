@@ -121,7 +121,9 @@ test("Give access gives several users and agents keys and whole projects in one 
   fireEvent.click(within(sheet).getByRole("radio", { name: "All" }));
   fireEvent.change(search, { target: { value: "ci-deploy" } });
   fireEvent.click(await within(sheet).findByRole("option", { name: /ci-deploy/ }));
-  expect(within(within(sheet).getByRole("list", { name: "Chosen users and agents" })).getAllByRole("listitem")).toHaveLength(2);
+  expect(
+    within(within(sheet).getByRole("list", { name: "Chosen users and agents" })).getAllByRole("listitem"),
+  ).toHaveLength(2);
 
   // A key and a whole project.
   const what = within(sheet).getByRole("combobox", { name: "Search keys, environments and projects" });
@@ -134,7 +136,10 @@ test("Give access gives several users and agents keys and whole projects in one 
   expect(within(sheet).getByText("4 grants to give")).toBeTruthy();
   expect(
     within(sheet).getByText(
-      `Tomer Levy and ci-deploy will be able to use DB_URL in shop/dev and all secrets in ${project}.`,
+      (t) =>
+        t.startsWith(
+          `Tomer Levy and ci-deploy will be able to use DB_URL in shop/dev and all secrets in ${project}.`,
+        ) && t.includes("Secrets added later"),
     ),
   ).toBeTruthy();
   fireEvent.click(within(sheet).getByRole("button", { name: "Give access" }));
