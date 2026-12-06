@@ -291,7 +291,17 @@ function Selector({
             {summary}
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="ws-menu">
+        <PopoverContent
+          align="start"
+          className="ws-menu"
+          // Focus starts on the item that is picked (its check mark), not on the first row of the menu.
+          onOpenAutoFocus={(e) => {
+            const picked = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("[aria-current]");
+            if (!picked) return;
+            e.preventDefault();
+            picked.focus();
+          }}
+        >
           {children(() => setOpen(false))}
         </PopoverContent>
       </Popover>
@@ -1048,7 +1058,6 @@ export function Console() {
                   projects={visible}
                   all={!only}
                   canCreate={isAdmin}
-                  canEdit={!lobby && scope !== "all" && acl.roleIn(scope) === "Admin"}
                 />
               )}
               {here && "sections" in here.page && (
@@ -2014,7 +2023,6 @@ function ScopeSwitch({
   projects,
   all,
   canCreate,
-  canEdit,
 }: {
   /** The scope the switcher shows: the all-projects pages show "all" whatever project is in scope. */
   shown: string;
@@ -2022,8 +2030,6 @@ function ScopeSwitch({
   all: boolean;
   /** Workspace admins create projects; the switcher offers it like the workspace menu offers a new workspace. */
   canCreate: boolean;
-  /** The project in scope is one the viewer administers: the menu links to its settings. */
-  canEdit: boolean;
 }) {
   const { pick } = useScope();
   const scope = shown;
@@ -2045,7 +2051,7 @@ function ScopeSwitch({
       </span>
     </>
   );
-  if (!all && projects.length <= 1 && !canCreate && !canEdit)
+  if (!all && projects.length <= 1 && !canCreate)
     return (
       <span className="scope inline-flex items-center gap-2" title="Your project">
         {face}
@@ -2107,14 +2113,6 @@ function ScopeSwitch({
             ))}
             {found.length === 0 && q && <p className="text-muted-foreground small">No project matches “{q}”.</p>}
             {projects.length === 0 && <p className="text-muted-foreground small">No projects yet.</p>}
-            {scope !== "all" && canEdit && (
-              <a href={`#/projects/${scope}/settings`} onClick={shut}>
-                <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                  <Icon name="s_window" />
-                </span>
-                {scope} settings
-              </a>
-            )}
             {canCreate && (
               <a href="#/projects/new" onClick={shut}>
                 <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
