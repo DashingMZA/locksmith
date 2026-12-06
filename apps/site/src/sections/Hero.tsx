@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { KeyRound } from "lucide-react";
+import { Atom } from "lucide-react";
 import type { CSSProperties } from "react";
 import { Agents } from "../Agents";
 import { Collage } from "../Collage";
@@ -45,7 +45,7 @@ export function Hero(props: Pick<WaitlistProps, "joined" | "onJoined">) {
             </p>
             <a className="rust pq-badge" href="#quantum">
               <span className="pq-mark" aria-hidden="true">
-                <KeyRound />
+                <Atom />
               </span>
               <span>
                 <strong>{HERO.quantum.name}</strong> {HERO.quantum.text}
