@@ -27,6 +27,7 @@ use crate::audit;
 use crate::auth::OrgBinding;
 use crate::db::sql::{self, PgConnection, PgRow, Row};
 use crate::problem::{ApiError, Kind, Problem};
+use crate::seal_keys::ProvisionedSealKey;
 use crate::service_catalog;
 
 /// A0-7 header: magic "LS" | format 1 | alg_id | key_id(16).
@@ -266,33 +267,7 @@ pub async fn key(
                     .bind(project_id),
                 )
                 .await?;
-                sql::query(
-                    "UPDATE environment_seal_keys SET status = 'retired' \
-                     WHERE environment_id = $1 AND status = 'active' \
-                     AND octet_length(public_key) = $2",
-                )
-                .bind(environment_id)
-                .bind(X25519_PUBLIC_KEY_LEN as i32)
-                .execute(&mut *c)
-                .await?;
-                sql::query(
-                    "INSERT INTO environment_seal_keys \
-                     (id, org_id, project_id, environment_id, public_key, wrapped_private_key, \
-                      wrap_key_id, signature, signing_key_id) \
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-                     ON CONFLICT (org_id, environment_id) WHERE status = 'active' DO NOTHING",
-                )
-                .bind(made.key_id)
-                .bind(org_id)
-                .bind(project_id)
-                .bind(environment_id)
-                .bind(made.public_key)
-                .bind(made.wrapped_private_key)
-                .bind(made.wrap_key_id)
-                .bind(made.signature)
-                .bind(made.signing_key_id)
-                .execute(&mut *c)
-                .await?;
+                store_provisioned(c, org_id, project_id, environment_id, made).await?;
                 active(c, environment_id)
                     .await?
                     .map(|a| a.key)
@@ -301,6 +276,46 @@ pub async fn key(
         })
         .await?;
     Ok(Json(key))
+}
+
+/// Store a key the core just made as the environment's active key, retiring an X25519 one in the
+/// same transaction. Two provisionings at once: the partial unique index keeps one active key, and
+/// the loser's insert does nothing (read [`active`] afterwards).
+pub(crate) async fn store_provisioned(
+    c: &mut PgConnection,
+    org_id: Uuid,
+    project_id: Uuid,
+    environment_id: Uuid,
+    made: ProvisionedSealKey,
+) -> Result<(), ApiError> {
+    sql::query(
+        "UPDATE environment_seal_keys SET status = 'retired' \
+             WHERE environment_id = $1 AND status = 'active' \
+             AND octet_length(public_key) = $2",
+    )
+    .bind(environment_id)
+    .bind(X25519_PUBLIC_KEY_LEN as i32)
+    .execute(&mut *c)
+    .await?;
+    sql::query(
+        "INSERT INTO environment_seal_keys \
+             (id, org_id, project_id, environment_id, public_key, wrapped_private_key, \
+              wrap_key_id, signature, signing_key_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+             ON CONFLICT (org_id, environment_id) WHERE status = 'active' DO NOTHING",
+    )
+    .bind(made.key_id)
+    .bind(org_id)
+    .bind(project_id)
+    .bind(environment_id)
+    .bind(made.public_key)
+    .bind(made.wrapped_private_key)
+    .bind(made.wrap_key_id)
+    .bind(made.signature)
+    .bind(made.signing_key_id)
+    .execute(&mut *c)
+    .await?;
+    Ok(())
 }
 
 /// Checks what can be checked without a key: both A0-7 headers, that the data key was sealed

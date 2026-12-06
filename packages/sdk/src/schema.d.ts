@@ -195,6 +195,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/environments/{environment_id}/reseal-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The environment's X-Wing seal key, private half KMS-wrapped (gateway only)
+         * @description Made by the core first when the environment has no X-Wing key; an X25519 key is retired then, so versions sealed to it still open.
+         */
+        get: operations["get_reseal_key"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/gateway/bindings": {
         parameters: {
             query?: never;
@@ -349,6 +369,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/v1/reseal/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List versions whose data key is still sealed with X25519 (gateway only) */
+        get: operations["list_reseal_pending"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/v1/secrets/{secret_id}/versions/{version}/material": {
         parameters: {
             query?: never;
@@ -359,6 +396,26 @@ export interface paths {
         /** Fetch the encrypted material of a secret version (gateway only; no plaintext) */
         get: operations["get_secret_version_material"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/v1/secrets/{secret_id}/versions/{version}/wrapped-dek": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store a data key re-sealed to the environment's X-Wing key (gateway only)
+         * @description Only a data key sealed with X25519 may be replaced, and only by one sealed to the environment's active X-Wing key. `409` when the version is already re-sealed or the active key changed.
+         */
+        put: operations["put_resealed_dek"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3604,6 +3661,37 @@ export interface components {
             /** @description The caller's `User-Agent`, as sent; stored without control characters, at most 512. */
             user_agent?: string | null;
         };
+        /**
+         * @description An environment's active X-Wing seal key, with its private half still KMS-wrapped. Never the
+         *     key itself.
+         */
+        ResealKey: {
+            /**
+             * Format: uuid
+             * @description The KMS binding of the private half is (org, environment, version 0).
+             */
+            environment_id: string;
+            /** Format: uuid */
+            key_id: string;
+            /** @description The KMS key the private half is wrapped under, e.g. `gateway:v1`. */
+            wrap_key_id: string;
+            /** @description A0-7 `dek-wrap` blob of the private half (KMS-wrapped), standard base64 with padding. */
+            wrapped_key: string;
+        };
+        /** @description The org's versions whose data key is still sealed with X25519, oldest first. */
+        ResealPending: {
+            items: components["schemas"]["VersionRef"][];
+        };
+        /** @description A data key re-sealed by the gateway to the environment's X-Wing key. */
+        ResealedDek: {
+            /**
+             * Format: uuid
+             * @description The X-Wing seal key it was sealed to (`ResealKey.key_id`).
+             */
+            key_id: string;
+            /** @description A0-7 `dek-wrap` blob with `alg_id` 4 (HPKE with X-Wing), 1188 bytes, base64. */
+            wrapped_dek: string;
+        };
         Restriction: {
             restricted: boolean;
         };
@@ -3822,6 +3910,13 @@ export interface components {
             users: number;
             /** Format: int64 */
             workload_identities: number;
+        };
+        /** @description One secret version, by id. */
+        VersionRef: {
+            /** Format: uuid */
+            secret_id: string;
+            /** Format: int32 */
+            version: number;
         };
         /**
          * @description A trust policy. The `handle` is the non-secret routing value a workload sends to the
@@ -4409,6 +4504,68 @@ export interface operations {
             };
             /** @description Unsupported media type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_reseal_key: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The org the gateway acts for */
+                "X-Locksmith-Org": string;
+            };
+            path: {
+                /** @description Environment id */
+                environment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key, private half KMS-wrapped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResealKey"];
+                };
+            };
+            /** @description Missing or invalid service token or org header */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found (including another org's secret) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5034,6 +5191,65 @@ export interface operations {
             };
         };
     };
+    list_reseal_pending: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The org the gateway acts for */
+                "X-Locksmith-Org": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 100 versions, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResealPending"];
+                };
+            };
+            /** @description Missing or invalid service token or org header */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found (including another org's secret) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     get_secret_version_material: {
         parameters: {
             query?: never;
@@ -5080,6 +5296,108 @@ export interface operations {
             };
             /** @description Not found (including another org's secret) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    put_resealed_dek: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The org the gateway acts for */
+                "X-Locksmith-Org": string;
+            };
+            path: {
+                /** @description Secret id */
+                secret_id: string;
+                /** @description Version number, starting at 1 */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResealedDek"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid service token or org header */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such version in the org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Already re-sealed, or the key is not the environment's active X-Wing key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported media type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

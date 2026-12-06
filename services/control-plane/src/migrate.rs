@@ -242,6 +242,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         include_str!("../migrations/0048_post_quantum_seal_keys.sql"),
     ),
     (
+        50,
+        "reseal x25519 data keys",
+        include_str!("../migrations/0050_reseal_x25519_deks.sql"),
+    ),
+    (
         51,
         "secret shares",
         include_str!("../migrations/0051_secret_shares.sql"),
