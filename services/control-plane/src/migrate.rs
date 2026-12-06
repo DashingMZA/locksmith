@@ -256,6 +256,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "secret shares",
         include_str!("../migrations/0051_secret_shares.sql"),
     ),
+    (
+        52,
+        "hybrid audit checkpoints",
+        include_str!("../migrations/0052_hybrid_audit_checkpoints.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

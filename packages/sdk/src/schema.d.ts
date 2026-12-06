@@ -598,7 +598,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange an enrollment secret for a short-lived agent token
-         * @description Returns an EdDSA JWT valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.
+         * @description Returns a JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`, post-quantum) valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.
          */
         post: operations["create_agent_token"];
         delete?: never;
@@ -2075,7 +2075,7 @@ export interface components {
          *     credential for the gateway only.
          */
         AgentToken: {
-            /** @description EdDSA JWT; claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`. */
+            /** @description JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`); claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`. */
             readonly access_token: string;
             /** Format: date-time */
             expires_at: string;
@@ -2475,20 +2475,21 @@ export interface components {
              */
             readonly token: string;
         };
-        /** @description One public key in the JWKS (RFC 7517, RFC 8037 `OKP`/`Ed25519`). */
+        /** @description One public key in the JWKS: a composite `AKP` key (draft-ietf-jose-pq-composite-sigs). */
         Jwk: {
-            /** @description Always `EdDSA`. */
+            /** @description Always `ML-DSA-44-Ed25519`. */
             alg: string;
-            /** @description Always `Ed25519`. */
-            crv: string;
-            /** @description Key id: the RFC 7638 SHA-256 thumbprint of this key. */
+            /** @description Key id: the RFC 7638 SHA-256 thumbprint of this key (`alg`, `kty`, `pub`). */
             kid: string;
-            /** @description Always `OKP`. */
+            /** @description Always `AKP`. */
             kty: string;
+            /**
+             * @description The composite public key (ML-DSA-44 then Ed25519, 1344 bytes), base64url without
+             *     padding.
+             */
+            pub: string;
             /** @description Always `sig`. */
             use: string;
-            /** @description The public key, base64url without padding. */
-            x: string;
         };
         /** @description The JWK set published at `/.well-known/jwks.json`. Public keys only. */
         JwkSet: {
@@ -3149,7 +3150,7 @@ export interface components {
             token_endpoint_auth_methods_supported: string[];
         };
         OAuthToken: {
-            /** @description A 15-minute agent token (EdDSA JWT, audience `gateway`). */
+            /** @description A 15-minute agent token (ML-DSA-44 + Ed25519 JWT, audience `gateway`). */
             access_token: string;
             /**
              * Format: int64

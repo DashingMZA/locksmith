@@ -3113,9 +3113,10 @@ version = "0.0.1-alpha.4"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
- "jsonwebtoken",
  "ls-crypto",
+ "ml-dsa",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "time",
  "utoipa",
@@ -3130,6 +3131,7 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "ls-pg-test",
+ "ml-dsa",
  "proptest",
  "serde_json",
  "sha2 0.10.9",
@@ -3137,6 +3139,7 @@ dependencies = [
  "sqlx-postgres",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -3361,7 +3364,6 @@ dependencies = [
  "bytes",
  "getrandom 0.2.17",
  "http-body-util",
- "jsonwebtoken",
  "ls-agent-token",
  "ls-audit",
  "ls-control-plane",

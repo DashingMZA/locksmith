@@ -91,7 +91,7 @@ fn metadata(state: &AppState) -> Result<Response, ApiError> {
         token_endpoint_auth_methods_supported: ["none"],
         authorization_response_iss_parameter_supported: true,
         subject_types_supported: ["public"],
-        id_token_signing_alg_values_supported: ["EdDSA"],
+        id_token_signing_alg_values_supported: [crate::agent_token::ALG],
         scopes_supported: ["agent"],
     })
     .into_response();
@@ -556,7 +556,7 @@ enum RefreshToken {
 
 #[derive(Serialize, ToSchema)]
 pub struct OAuthToken {
-    /// A 15-minute agent token (EdDSA JWT, audience `gateway`).
+    /// A 15-minute agent token (ML-DSA-44 + Ed25519 JWT, audience `gateway`).
     pub access_token: String,
     pub token_type: &'static str,
     /// Seconds until the access token expires (900).

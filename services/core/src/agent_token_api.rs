@@ -1,4 +1,4 @@
-//! `POST /v1/agent-tokens/mint` and `/verify` (task 3.2): the 15-minute EdDSA agent token.
+//! `POST /v1/agent-tokens/mint` and `/verify` (task 3.2): the 15-minute agent token (ML-DSA-44 + Ed25519).
 //!
 //! The token format, claims and verification are `ls_agent_token`, the same code the control
 //! plane and the gateway use. The core makes no decision on whether the agent may have a token
@@ -157,13 +157,13 @@ pub async fn verify(State(state): State<AppState>, body: Bytes) -> Response {
             "agent signing key not configured",
         );
     };
-    let Ok(header) = jsonwebtoken::decode_header(&req.token) else {
+    let Ok(header) = ls_agent_token::header(&req.token) else {
         return refused("malformed");
     };
-    if header.kid.as_deref() != Some(signer.jwk().kid.as_str()) {
+    if header.kid != signer.jwk().kid {
         return refused("unknown_key");
     }
-    let Some(key) = signer.jwk().decoding_key() else {
+    let Some(key) = signer.jwk().verifying_key() else {
         return problem(StatusCode::SERVICE_UNAVAILABLE, "token signing unavailable");
     };
     match ls_agent_token::verify(&req.token, &key) {

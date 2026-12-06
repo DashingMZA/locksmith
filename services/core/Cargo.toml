@@ -51,7 +51,6 @@ getrandom = "0.2"
 time = { version = "0.3.55", features = ["parsing", "formatting"] }
 ls-agent-token = { path = "../../crates/ls-agent-token" }
 ls-oidc-verify = { path = "../../crates/ls-oidc-verify" }
-jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 ls-audit = { path = "../../crates/ls-audit", features = ["postgres"] }
 # TLS to Postgres (ring, as elsewhere): the cloud database (Aurora) is reached with sslmode=verify-full and
 # the RDS CA bundle as sslrootcert. Locally the URL has no sslmode and nothing changes.
@@ -66,6 +65,8 @@ ed25519-dalek = { version = "3.0.0", features = ["zeroize"] }
 sha2 = "0.10"
 
 [dev-dependencies]
+# Signs the external OIDC test tokens of the workload tests.
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 ls-pg-test = { path = "../../crates/ls-pg-test" }
 opentelemetry_sdk = { version = "0.33.1", features = ["testing"] }
 http-body-util = "0.1"

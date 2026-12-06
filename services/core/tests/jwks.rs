@@ -61,7 +61,9 @@ async fn publishes_the_signing_key_and_nothing_private() {
     let keys = v["keys"].as_array().expect("keys");
     assert_eq!(keys.len(), 1);
     assert_eq!(keys[0]["kid"], s.jwk().kid.as_str());
-    assert_eq!(keys[0]["kty"], "OKP");
+    assert_eq!(keys[0]["kty"], "AKP");
+    assert_eq!(keys[0]["alg"], "ML-DSA-44-Ed25519");
+    assert!(keys[0].get("priv").is_none(), "no private member");
     assert!(keys[0].get("d").is_none(), "no private member");
     common::assert_get_matches_contract("/v1/agent-tokens/jwks", 200, &v);
 }

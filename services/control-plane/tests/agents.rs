@@ -364,7 +364,7 @@ async fn enrollment_secret_is_shown_once_and_stored_only_as_a_hash() {
     }
 }
 
-/// The exchange returns a 15-minute EdDSA JWT for audience `gateway` that verifies with the
+/// The exchange returns a 15-minute ML-DSA-44-Ed25519 JWT for audience `gateway` that verifies with the
 /// served JWKS and carries only agent id, org id, audience and times.
 #[tokio::test]
 async fn token_exchange_mints_a_short_lived_gateway_token() {
@@ -389,24 +389,19 @@ async fn token_exchange_mints_a_short_lived_gateway_token() {
     assert_eq!(set.keys.len(), 1);
     let jwk = &set.keys[0];
     assert_eq!(
-        (
-            jwk.kty.as_str(),
-            jwk.crv.as_str(),
-            jwk.alg.as_str(),
-            jwk.use_.as_str()
-        ),
-        ("OKP", "Ed25519", "EdDSA", "sig")
+        (jwk.kty.as_str(), jwk.alg.as_str(), jwk.use_.as_str()),
+        ("AKP", "ML-DSA-44-Ed25519", "sig")
     );
-    // Public half only: no private `d` member.
+    // Public half only: no private `priv` member.
     assert_eq!(
         keys(&jwks.body["keys"][0]),
-        ["alg", "crv", "kid", "kty", "use", "x"]
+        ["alg", "kid", "kty", "pub", "use"]
     );
 
-    let header = jsonwebtoken::decode_header(token).unwrap();
-    assert_eq!(header.alg, jsonwebtoken::Algorithm::EdDSA);
-    assert_eq!(header.kid.as_deref(), Some(jwk.kid.as_str()));
-    let claims = verify(token, &jwk.decoding_key().unwrap()).unwrap();
+    let header = ls_control_plane::agent_token::header(token).unwrap();
+    assert_eq!(header.alg, "ML-DSA-44-Ed25519");
+    assert_eq!(header.kid, jwk.kid);
+    let claims = verify(token, &jwk.verifying_key().unwrap()).unwrap();
     assert_eq!(claims.sub, agent);
     assert_eq!(claims.org, f.a.org);
     assert_eq!(claims.aud, AUDIENCE);
@@ -429,7 +424,7 @@ async fn expired_wrong_audience_and_forged_tokens_fail_verification() {
 
     let jwks = call(&f.app, "GET", "/.well-known/jwks.json", None, None).await;
     let set: JwkSet = serde_json::from_value(jwks.body).unwrap();
-    let key = set.keys[0].decoding_key().unwrap();
+    let key = set.keys[0].verifying_key().unwrap();
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let claims = |aud: &str, exp: i64| AgentClaims {
         sub: agent,
@@ -464,7 +459,7 @@ async fn expired_wrong_audience_and_forged_tokens_fail_verification() {
     let hmac = jsonwebtoken::encode(
         &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
         &claims(AUDIENCE, now + 600),
-        &jsonwebtoken::EncodingKey::from_secret(set.keys[0].x.as_bytes()).unwrap(),
+        &jsonwebtoken::EncodingKey::from_secret(set.keys[0].pub_.as_bytes()).unwrap(),
     )
     .unwrap();
     assert!(verify(&hmac, &key).is_err());

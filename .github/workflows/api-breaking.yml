@@ -2,10 +2,12 @@ name: api-breaking
 
 # Fails a PR that makes a breaking change to the control-plane OpenAPI spec (removed paths or fields,
 # narrowed types, new required parameters...) unless the PR carries the `breaking-api` label, which is
-# the reviewer-visible way to say the break is intended. oasdiff is pinned and checksum-verified.
+# the reviewer-visible way to say the break is intended. Adding or removing the label runs the check
+# again. oasdiff is pinned and checksum-verified.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
       - services/control-plane/openapi.json
       - .github/workflows/api-breaking.yml

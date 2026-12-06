@@ -26,7 +26,7 @@ impl CheckpointSigner for Fake {
             signature[..n].copy_from_slice(&message[..n]);
             Ok(Signed {
                 key_id: "audit-checkpoint:1".into(),
-                signature,
+                signature: signature.to_vec(),
             })
         })
     }

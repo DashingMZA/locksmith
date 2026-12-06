@@ -339,7 +339,7 @@ mod tests {
                 at_micros: 1,
             },
             key_id: "audit-checkpoint:1".into(),
-            signature: [0; 64],
+            signature: vec![0; 64],
         }
     }
 

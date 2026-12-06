@@ -649,7 +649,7 @@
         "description": "A minted agent token (RFC 6749 section 5.1 shape). No `Debug`: the token is a bearer\ncredential for the gateway only.",
         "properties": {
           "access_token": {
-            "description": "EdDSA JWT; claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`.",
+            "description": "JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`); claims `sub` (agent id), `org`, `aud` (`gateway`), `iat`, `exp`.",
             "readOnly": true,
             "type": "string"
           },
@@ -1746,39 +1746,34 @@
         "type": "object"
       },
       "Jwk": {
-        "description": "One public key in the JWKS (RFC 7517, RFC 8037 `OKP`/`Ed25519`).",
+        "description": "One public key in the JWKS: a composite `AKP` key (draft-ietf-jose-pq-composite-sigs).",
         "properties": {
           "alg": {
-            "description": "Always `EdDSA`.",
-            "type": "string"
-          },
-          "crv": {
-            "description": "Always `Ed25519`.",
+            "description": "Always `ML-DSA-44-Ed25519`.",
             "type": "string"
           },
           "kid": {
-            "description": "Key id: the RFC 7638 SHA-256 thumbprint of this key.",
+            "description": "Key id: the RFC 7638 SHA-256 thumbprint of this key (`alg`, `kty`, `pub`).",
             "type": "string"
           },
           "kty": {
-            "description": "Always `OKP`.",
+            "description": "Always `AKP`.",
+            "type": "string"
+          },
+          "pub": {
+            "description": "The composite public key (ML-DSA-44 then Ed25519, 1344 bytes), base64url without\npadding.",
             "type": "string"
           },
           "use": {
             "description": "Always `sig`.",
             "type": "string"
-          },
-          "x": {
-            "description": "The public key, base64url without padding.",
-            "type": "string"
           }
         },
         "required": [
           "kty",
-          "crv",
-          "x",
-          "kid",
           "alg",
+          "pub",
+          "kid",
           "use"
         ],
         "type": "object"
@@ -3379,7 +3374,7 @@
       "OAuthToken": {
         "properties": {
           "access_token": {
-            "description": "A 15-minute agent token (EdDSA JWT, audience `gateway`).",
+            "description": "A 15-minute agent token (ML-DSA-44 + Ed25519 JWT, audience `gateway`).",
             "type": "string"
           },
           "expires_in": {
@@ -8806,7 +8801,7 @@
     },
     "/v1/agent-tokens": {
       "post": {
-        "description": "Returns an EdDSA JWT valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.",
+        "description": "Returns a JWT signed with ML-DSA-44 + Ed25519 (`ML-DSA-44-Ed25519`, post-quantum) valid for 15 minutes with audience `gateway`, verifiable with the keys at `/.well-known/jwks.json`. Any invalid, unknown or replaced enrollment secret is the same `401`.",
         "operationId": "create_agent_token",
         "requestBody": {
           "content": {

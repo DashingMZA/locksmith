@@ -19,6 +19,10 @@ uuid = { workspace = true }
 serde_json = { workspace = true }
 # Checkpoint signature verification (S5 design decision 4; task 5.1 verifier). Pure: no IO.
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
+# The post-quantum half of hybrid checkpoint signatures (src/hybrid.rs). RustCrypto, unaudited:
+# only ever used together with Ed25519. Pure: no IO.
+ml-dsa = { version = "0.1.2", default-features = false, features = ["zeroize"] }
+zeroize = "1.9.1"
 # Hashes and signatures in the export's JSON Lines (task 5.1 reads them, 5.2 writes them).
 hex = "0.4"
 # Not the sqlx facade: it pulls sqlx-sqlite into resolution, which conflicts with ls-vault's

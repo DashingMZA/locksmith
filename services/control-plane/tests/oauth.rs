@@ -408,7 +408,7 @@ async fn connecting_a_client_makes_one_agent_grants_the_persons_secrets_and_give
     // The access token is an agent token for this agent and org, verifiable with the issuer's keys.
     let keys = w.anonymous().get("/v1/oauth/jwks.json").await.body;
     let set: JwkSet = serde_json::from_value(keys).unwrap();
-    let claims = verify(access, &set.keys[0].decoding_key().unwrap()).unwrap();
+    let claims = verify(access, &set.keys[0].verifying_key().unwrap()).unwrap();
     assert_eq!(claims.sub, a.agent);
     assert_eq!(claims.org, o.id);
     assert_eq!(claims.exp - claims.iat, 15 * 60);

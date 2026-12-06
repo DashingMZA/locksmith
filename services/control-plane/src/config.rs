@@ -46,6 +46,9 @@ pub const DEFAULT_AWS_KMS_KEY_NAME: &str = "aws";
 pub const ENV_AUDIT_CHECKPOINT_TOKEN: &str = "OPENBAO_AUDIT_CHECKPOINT_TOKEN";
 /// S5: the transit key audit checkpoints are signed with (default `audit-checkpoint`).
 pub const ENV_AUDIT_CHECKPOINT_KEY: &str = "OPENBAO_AUDIT_CHECKPOINT_KEY";
+/// Post-quantum: the ML-DSA-65 seed (32 bytes, base64) that signs each audit checkpoint together
+/// with the transit Ed25519 key (`ls_audit::hybrid`). Unset: checkpoints are Ed25519 only.
+pub const ENV_AUDIT_CHECKPOINT_ML_DSA_SEED: &str = "LOCKSMITH_AUDIT_CHECKPOINT_ML_DSA_SEED";
 pub const ENV_GATEWAY_SERVICE_TOKEN: &str = "LOCKSMITH_GATEWAY_SERVICE_TOKEN";
 /// S4: the Ed25519 seed (32 bytes, base64) that signs agent tokens.
 pub const ENV_AGENT_SIGNING_KEY: &str = "LOCKSMITH_AGENT_SIGNING_KEY";
@@ -238,6 +241,8 @@ pub struct CheckpointKmsConfig {
     pub addr: String,
     pub token: SecretString,
     pub key: String,
+    /// [`ENV_AUDIT_CHECKPOINT_ML_DSA_SEED`]: when set, checkpoints are hybrid Ed25519 + ML-DSA-65.
+    pub ml_dsa_seed: Option<SecretString>,
 }
 
 impl Config {
@@ -297,6 +302,9 @@ impl Config {
                 key: get(ENV_AUDIT_CHECKPOINT_KEY)
                     .filter(|v| !v.trim().is_empty())
                     .unwrap_or_else(|| DEFAULT_CHECKPOINT_KEY.to_owned()),
+                ml_dsa_seed: get(ENV_AUDIT_CHECKPOINT_ML_DSA_SEED)
+                    .filter(|v| !v.trim().is_empty())
+                    .map(SecretString::from),
             }),
         };
 
