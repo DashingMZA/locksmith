@@ -193,10 +193,16 @@ pub async fn grants_of(c: &mut PgConnection, user: Option<Uuid>) -> Result<Vec<G
     let Some(user) = user else {
         return Ok(Vec::new());
     };
+    // A project-wide grant (no environment) stands for a whole-environment grant on each environment the
+    // project has now, so environments added later are covered too.
     let rows: Vec<(Uuid, Uuid, Option<Uuid>, bool)> = crate::db::sql::query_as(
-        "SELECT project_id, environment_id, secret_id, can_write FROM access_grants \
-         WHERE (expires_at IS NULL OR expires_at > now()) \
-         AND (user_id = $1 OR group_id IN (SELECT group_id FROM group_members WHERE user_id = $1))",
+        "SELECT g.project_id, coalesce(g.environment_id, e.id), g.secret_id, g.can_write \
+         FROM access_grants g \
+         LEFT JOIN environments e ON g.environment_id IS NULL \
+           AND e.org_id = g.org_id AND e.project_id = g.project_id \
+         WHERE (g.expires_at IS NULL OR g.expires_at > now()) \
+         AND (g.environment_id IS NOT NULL OR e.id IS NOT NULL) \
+         AND (g.user_id = $1 OR g.group_id IN (SELECT group_id FROM group_members WHERE user_id = $1))",
     )
     .bind(user)
     .fetch_all(c)

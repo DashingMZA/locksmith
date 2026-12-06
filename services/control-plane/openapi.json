@@ -33,7 +33,7 @@
         "type": "object"
       },
       "AccessGrant": {
-        "description": "One key, or every secret of one environment, given to one member or one group.",
+        "description": "One key, every secret of one environment, or every secret of a project, given to one member or one group.",
         "properties": {
           "active": {
             "description": "Not expired.",
@@ -59,8 +59,12 @@
             ]
           },
           "environment_id": {
+            "description": "The environment; unset for every environment of the project (new ones included).",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "expires_at": {
             "description": "When it ends by itself; unset until removed.",
@@ -90,7 +94,7 @@
             "type": "string"
           },
           "secret_id": {
-            "description": "The one key; unset for the whole environment (new secrets included).",
+            "description": "The one key; unset for the whole environment or project (new secrets included).",
             "format": "uuid",
             "type": [
               "string",
@@ -109,7 +113,6 @@
         "required": [
           "id",
           "project_id",
-          "environment_id",
           "can_write",
           "active",
           "reason",
@@ -547,6 +550,84 @@
           "agents_paused"
         ],
         "type": "string"
+      },
+      "AgentScopeGrant": {
+        "description": "An agent's relay use of every secret of one environment, or of every environment of a project, secrets added\nlater included.",
+        "properties": {
+          "active": {
+            "description": "Not expired.",
+            "type": "boolean"
+          },
+          "agent_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "environment_id": {
+            "description": "Unset for every environment of the project.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "includes_restricted": {
+            "description": "Restricted secrets are included (the giver managed the project); otherwise they are left out.",
+            "type": "boolean"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "project_id",
+          "includes_restricted",
+          "active",
+          "reason",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "AgentScopeGrantList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentScopeGrant"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
       },
       "AgentSession": {
         "description": "One agent session as the gateway reported it: live, or ended in the last day.",
@@ -1715,6 +1796,45 @@
         ],
         "type": "object"
       },
+      "GivenGrants": {
+        "description": "What one call gave.",
+        "properties": {
+          "access_grants": {
+            "description": "Given to users (new or given again).",
+            "items": {
+              "$ref": "#/components/schemas/AccessGrant"
+            },
+            "type": "array"
+          },
+          "agent_grants": {
+            "description": "Keys given to agents.",
+            "items": {
+              "$ref": "#/components/schemas/AgentGrant"
+            },
+            "type": "array"
+          },
+          "scope_grants": {
+            "description": "Whole environments and projects given to agents (new or given again).",
+            "items": {
+              "$ref": "#/components/schemas/AgentScopeGrant"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "description": "Agent and key pairs left as they were: the agent already held relay use of the key.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "access_grants",
+          "agent_grants",
+          "scope_grants",
+          "unchanged"
+        ],
+        "type": "object"
+      },
       "GrantMode": {
         "description": "How a grant lets the agent use the secret.",
         "enum": [
@@ -1751,6 +1871,34 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "GrantTarget": {
+        "additionalProperties": false,
+        "description": "What to give: one key (`secret_id` with its `environment_id`), every secret of an environment (`environment_id`\nonly), or every secret of every environment of a project (neither).",
+        "properties": {
+          "environment_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "secret_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "project_id"
+        ],
         "type": "object"
       },
       "HumanEventKind": {
@@ -2383,8 +2531,12 @@
             "type": "boolean"
           },
           "environment_id": {
+            "description": "The environment; omit for every environment of the project, new ones included.",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "expires_at": {
             "description": "Optional end (RFC 3339, in the future). Omit to keep it until removed.",
@@ -2418,8 +2570,7 @@
         },
         "required": [
           "user_id",
-          "project_id",
-          "environment_id"
+          "project_id"
         ],
         "type": "object"
       },
@@ -2713,6 +2864,53 @@
           "kind",
           "name",
           "spec"
+        ],
+        "type": "object"
+      },
+      "NewGrants": {
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "description": "Agents to give to.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "can_write": {
+            "description": "Users also write new versions (agents only relay).",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "description": "Optional end (RFC 3339, in the future). Omit to keep it until removed; a service agent's grant then lasts\nsix months while `service_grants_expire` is on.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why, for the record (at most 256 characters).",
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/GrantTarget"
+            },
+            "type": "array"
+          },
+          "users": {
+            "description": "Members of the workspace to give to.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets"
         ],
         "type": "object"
       },
@@ -8704,6 +8902,177 @@
         ]
       }
     },
+    "/v1/agent-scope-grants": {
+      "get": {
+        "description": "Only grants in projects the caller may open.",
+        "operationId": "list_agent_scope_grants",
+        "parameters": [
+          {
+            "description": "Only this agent's.",
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentScopeGrantList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Whole environments and projects given to agents (expired ones included)",
+        "tags": [
+          "grants"
+        ]
+      }
+    },
+    "/v1/agent-scope-grants/{grant_id}": {
+      "delete": {
+        "description": "Workspace owners and admins, the project's admins, the agent's own people and its giver. The gateway caches grants for at most 10 seconds.",
+        "operationId": "revoke_agent_scope_grant",
+        "parameters": [
+          {
+            "description": "Grant id",
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Revoke an agent's grant on a whole environment or project",
+        "tags": [
+          "grants"
+        ]
+      }
+    },
     "/v1/agent-sessions": {
       "get": {
         "operationId": "list_agent_sessions",
@@ -11012,6 +11381,101 @@
         "summary": "Replace a gateway binding",
         "tags": [
           "gateway"
+        ]
+      }
+    },
+    "/v1/grants": {
+      "post": {
+        "description": "Each user and agent gets each target. A whole environment or project includes secrets added later (for a project, environments too). All or nothing: if one grant is refused, nothing is given. Each grant is its own ledger event. An agent that already holds relay use of a key is left as it is (`unchanged`); a user's grant or an agent's environment or project grant given again is replaced.",
+        "operationId": "give_grants",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGrants"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GivenGrants"
+                }
+              }
+            },
+            "description": "Given",
+            "headers": {
+              "Location": {
+                "description": "The Grants list",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid org binding"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Email verification required"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "security": [
+          {
+            "dev_org": []
+          }
+        ],
+        "summary": "Give users and agents keys, whole environments or whole projects, in one call",
+        "tags": [
+          "grants"
         ]
       }
     },

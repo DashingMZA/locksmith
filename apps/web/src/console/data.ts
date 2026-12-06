@@ -42,7 +42,8 @@ export interface PersonGrant {
   who: string;
   group: boolean;
   project: string;
-  env: string;
+  /** Null for every environment of the project, new ones included. */
+  env: string | null;
   /** The one secret's id; null for every secret of the environment, new ones included. */
   secret: string | null;
   /** Also writes new versions; otherwise they see it and their agents use it. */
@@ -592,6 +593,25 @@ export const members: Member[] = [
 
 const keyOf = (project: string, env: string, name: string) =>
   secrets.find((x) => x.project === project && x.env === env && x.name === name)?.id ?? null;
+
+/**
+ * Every secret of one environment, or of a whole project (`env` null), given to an agent. Secrets (and environments)
+ * added later are included; restricted secrets only when the giver managed the project.
+ */
+export interface AgentScopeGrant {
+  id: string;
+  /** The agent's name. */
+  agent: string;
+  project: string;
+  env: string | null;
+  /** Unix seconds, or null until removed. */
+  expires: number | null;
+  given: number;
+  includesRestricted: boolean;
+}
+
+/** Whole environments and projects given to agents. Sample rows; the API's list replaces them when connected. */
+export const agentScopeGrants: AgentScopeGrant[] = [];
 
 /** Keys and environments given to people (PK-1). Sample rows; the API's list replaces them when connected. */
 export const personGrants: PersonGrant[] = [

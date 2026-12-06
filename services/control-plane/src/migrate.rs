@@ -271,6 +271,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "announcements",
         include_str!("../migrations/0054_announcements.sql"),
     ),
+    (
+        55,
+        "scope grants",
+        include_str!("../migrations/0055_scope_grants.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

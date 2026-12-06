@@ -519,6 +519,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent-scope-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whole environments and projects given to agents (expired ones included)
+         * @description Only grants in projects the caller may open.
+         */
+        get: operations["list_agent_scope_grants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-scope-grants/{grant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an agent's grant on a whole environment or project
+         * @description Workspace owners and admins, the project's admins, the agent's own people and its giver. The gateway caches grants for at most 10 seconds.
+         */
+        delete: operations["revoke_agent_scope_grant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agent-sessions": {
         parameters: {
             query?: never;
@@ -889,6 +929,26 @@ export interface paths {
         post?: never;
         /** Delete a gateway binding */
         delete: operations["delete_gateway_binding"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give users and agents keys, whole environments or whole projects, in one call
+         * @description Each user and agent gets each target. A whole environment or project includes secrets added later (for a project, environments too). All or nothing: if one grant is refused, nothing is given. Each grant is its own ledger event. An agent that already holds relay use of a key is left as it is (`unchanged`); a user's grant or an agent's environment or project grant given again is replaced.
+         */
+        post: operations["give_grants"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1871,7 +1931,7 @@ export interface components {
             org_id: string;
             role: components["schemas"]["OrgRole"];
         };
-        /** @description One key, or every secret of one environment, given to one member or one group. */
+        /** @description One key, every secret of one environment, or every secret of a project, given to one member or one group. */
         AccessGrant: {
             /** @description Not expired. */
             active: boolean;
@@ -1883,8 +1943,11 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             created_by?: string | null;
-            /** Format: uuid */
-            environment_id: string;
+            /**
+             * Format: uuid
+             * @description The environment; unset for every environment of the project (new ones included).
+             */
+            environment_id?: string | null;
             /**
              * Format: date-time
              * @description When it ends by itself; unset until removed.
@@ -1902,7 +1965,7 @@ export interface components {
             reason: string;
             /**
              * Format: uuid
-             * @description The one key; unset for the whole environment (new secrets included).
+             * @description The one key; unset for the whole environment or project (new secrets included).
              */
             secret_id?: string | null;
             /**
@@ -2059,6 +2122,37 @@ export interface components {
          * @enum {string}
          */
         AgentRefusalReason: "agents_paused";
+        /**
+         * @description An agent's relay use of every secret of one environment, or of every environment of a project, secrets added
+         *     later included.
+         */
+        AgentScopeGrant: {
+            /** @description Not expired. */
+            active: boolean;
+            /** Format: uuid */
+            agent_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            created_by?: string | null;
+            /**
+             * Format: uuid
+             * @description Unset for every environment of the project.
+             */
+            environment_id?: string | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Restricted secrets are included (the giver managed the project); otherwise they are left out. */
+            includes_restricted: boolean;
+            /** Format: uuid */
+            project_id: string;
+            reason: string;
+        };
+        AgentScopeGrantList: {
+            items: components["schemas"]["AgentScopeGrant"][];
+        };
         /** @description One agent session as the gateway reported it: live, or ended in the last day. */
         AgentSession: {
             /** Format: uuid */
@@ -2496,6 +2590,20 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** @description What one call gave. */
+        GivenGrants: {
+            /** @description Given to users (new or given again). */
+            access_grants: components["schemas"]["AccessGrant"][];
+            /** @description Keys given to agents. */
+            agent_grants: components["schemas"]["AgentGrant"][];
+            /** @description Whole environments and projects given to agents (new or given again). */
+            scope_grants: components["schemas"]["AgentScopeGrant"][];
+            /**
+             * Format: int32
+             * @description Agent and key pairs left as they were: the agent already held relay use of the key.
+             */
+            unchanged: number;
+        };
         /**
          * @description How a grant lets the agent use the secret.
          * @enum {string}
@@ -2512,6 +2620,18 @@ export interface components {
             max_duration_secs?: number | null;
             /** @description Resource ARNs the actions apply to. */
             resources?: string[];
+        };
+        /**
+         * @description What to give: one key (`secret_id` with its `environment_id`), every secret of an environment (`environment_id`
+         *     only), or every secret of every environment of a project (neither).
+         */
+        GrantTarget: {
+            /** Format: uuid */
+            environment_id?: string | null;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            secret_id?: string | null;
         };
         /**
          * @description The kind of a human audit event NestJS appends for a sign-in flow.
@@ -2762,8 +2882,11 @@ export interface components {
         NewAccessGrant: {
             /** @description Also write new versions (default: see it and let their agents use it). */
             can_write?: boolean;
-            /** Format: uuid */
-            environment_id: string;
+            /**
+             * Format: uuid
+             * @description The environment; omit for every environment of the project, new ones included.
+             */
+            environment_id?: string | null;
             /**
              * Format: date-time
              * @description Optional end (RFC 3339, in the future). Omit to keep it until removed.
@@ -2892,6 +3015,23 @@ export interface components {
             spec: {
                 [key: string]: unknown;
             };
+        };
+        NewGrants: {
+            /** @description Agents to give to. */
+            agents?: string[];
+            /** @description Users also write new versions (agents only relay). */
+            can_write?: boolean;
+            /**
+             * Format: date-time
+             * @description Optional end (RFC 3339, in the future). Omit to keep it until removed; a service agent's grant then lasts
+             *     six months while `service_grants_expire` is on.
+             */
+            expires_at?: string | null;
+            /** @description Why, for the record (at most 256 characters). */
+            reason?: string;
+            targets: components["schemas"]["GrantTarget"][];
+            /** @description Members of the workspace to give to. */
+            users?: string[];
         };
         /**
          * @description One human audit event. A kind, the user and the issuer host only: no subject, email, token
@@ -6060,6 +6200,140 @@ export interface operations {
             };
         };
     };
+    list_agent_scope_grants: {
+        parameters: {
+            query?: {
+                /** @description Only this agent's. */
+                agent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentScopeGrantList"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revoke_agent_scope_grant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Grant id */
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_agent_sessions: {
         parameters: {
             query?: never;
@@ -7820,6 +8094,77 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    give_grants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewGrants"];
+            };
+        };
+        responses: {
+            /** @description Given */
+            201: {
+                headers: {
+                    /** @description The Grants list */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GivenGrants"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Missing or invalid org binding */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Email verification required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

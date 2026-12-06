@@ -8,6 +8,7 @@ import {
   buildWorkloadIdentity,
   type AccessGrant,
   type AgentGrant,
+  type AgentScopeGrant,
   type AnnouncementList,
   type AgentSession,
   type AuditEvent,
@@ -721,6 +722,46 @@ export const remote = {
   async removeAccess(grantId: string) {
     await api!.removeAccessGrant(grantId);
   },
+  /**
+   * Gives every user and agent every target, in one call: a key (`secret`), a whole environment (`env` only) or a
+   * whole project (neither). All or nothing. Returns what the API made, as the Grants page keeps it.
+   */
+  async giveMany(input: {
+    users: string[];
+    agents: string[];
+    targets: { project: string; env: string | null; secret: string | null }[];
+    canWrite: boolean;
+    expires: number | null;
+    reason: string;
+  }) {
+    const given = await api!.giveGrants({
+      users: input.users.map((email) => id("member", email)),
+      agents: input.agents.map((name) => id("agent", name)),
+      targets: input.targets.map((t) => ({
+        project_id: id("project", t.project),
+        ...(t.env ? { environment_id: id("env", `${t.project}/${t.env}`) } : {}),
+        ...(t.secret ? { secret_id: t.secret } : {}),
+      })),
+      can_write: input.canWrite,
+      expires_at: iso(input.expires),
+      reason: input.reason,
+    });
+    const agentKeys = given.agent_grants.map((g) => {
+      const agent = nameOf(ids.agent, g.agent_id) ?? g.agent_id;
+      ids.grant.set(`${g.secret_id}|${agent}`, g.id);
+      grantKind.set(`${g.secret_id}|${agent}`, { mode: g.mode ?? "relay", scope: g.scope ?? null });
+      return { secret: g.secret_id, agent, expires: g.expires_at ? secs(g.expires_at) : null };
+    });
+    return {
+      people: given.access_grants.map(toPersonGrant),
+      agentKeys,
+      scopes: given.scope_grants.map(toAgentScope),
+      unchanged: given.unchanged,
+    };
+  },
+  async revokeScope(grantId: string) {
+    await api!.revokeAgentScopeGrant(grantId);
+  },
   /** Restricts a secret to those who manage its project and those granted it, or opens it again (PK-3). */
   async restrict(secretId: string, project: string, env: string, restricted: boolean) {
     await api!.setSecretRestricted(id("project", project), id("env", `${project}/${env}`), secretId, restricted);
@@ -763,10 +804,28 @@ export const remote = {
 /** A project's or an environment's name from its id, as the console names them. */
 const nameOf = (map: Map<string, string>, value: string) => [...map].find(([, v]) => v === value)?.[0];
 
+/** An environment's name within its project, from its id; null for none (a whole project). */
+const envName = (project: string, envId: string | null | undefined) =>
+  envId ? (nameOf(ids.env, envId) ?? `${project}/${envId}`).split("/").slice(1).join("/") : null;
+
+/** An agent's grant on a whole environment or project as the Grants page keeps it. */
+function toAgentScope(a: AgentScopeGrant): seed.AgentScopeGrant {
+  const project = nameOf(ids.project, a.project_id) ?? a.project_id;
+  return {
+    id: a.id,
+    agent: nameOf(ids.agent, a.agent_id) ?? a.agent_id,
+    project,
+    env: envName(project, a.environment_id),
+    expires: a.expires_at ? secs(a.expires_at) : null,
+    given: secs(a.created_at),
+    includesRestricted: a.includes_restricted,
+  };
+}
+
 /** A grant to a person or a group as the Grants page keeps it. */
 function toPersonGrant(a: AccessGrant): seed.PersonGrant {
   const project = nameOf(ids.project, a.project_id) ?? a.project_id;
-  const env = (nameOf(ids.env, a.environment_id) ?? `${project}/${a.environment_id}`).split("/").slice(1).join("/");
+  const env = envName(project, a.environment_id);
   return {
     id: a.id,
     who: a.user_id ? refName(`user:${a.user_id}`) : (a.group_id ?? ""),
@@ -1067,6 +1126,14 @@ export async function load(
         .then(() => api.listAccessGrants())
         .catch(() => [])
     ).map(toPersonGrant),
+  );
+  put(
+    seed.agentScopeGrants,
+    (
+      await Promise.resolve()
+        .then(() => api.listAgentScopeGrants())
+        .catch(() => [])
+    ).map(toAgentScope),
   );
   for (const i of invites) ids.invite.set(i.email, i.id);
   const pending = invites.map((i) => ({

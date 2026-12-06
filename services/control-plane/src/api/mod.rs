@@ -21,6 +21,7 @@ mod entitlements;
 pub(crate) mod environments;
 pub mod extract;
 mod gateway_bindings;
+pub(crate) mod grant_batch;
 mod internal;
 mod mcp;
 mod me;
@@ -142,6 +143,9 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(access_grants::change, access_grants::remove))
         .routes(routes!(access_grants::restrict_secret))
         .routes(routes!(access_grants::restrict_environment))
+        .routes(routes!(grant_batch::give))
+        .routes(routes!(grant_batch::list_scopes))
+        .routes(routes!(grant_batch::revoke_scope))
         .routes(routes!(agents::delete_grant))
         .routes(routes!(agents::mint_token))
         .routes(routes!(agents::jwks))
