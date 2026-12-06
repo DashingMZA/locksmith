@@ -242,9 +242,9 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         include_str!("../migrations/0048_post_quantum_seal_keys.sql"),
     ),
     (
-        49,
+        51,
         "secret shares",
-        include_str!("../migrations/0049_secret_shares.sql"),
+        include_str!("../migrations/0051_secret_shares.sql"),
     ),
 ];
 
@@ -340,8 +340,8 @@ mod tests {
                 assert!(!code.contains(banned), "migration defines `{banned}`");
             }
             // 19: C1 `oauth_token_material`, sealed OAuth token sets (gateway role only).
-            // 49: `secret_shares`, values sealed to a link key only the link holds.
-            if !matches!(version, 3 | 19 | 49) {
+            // 51: `secret_shares`, values sealed to a link key only the link holds.
+            if !matches!(version, 3 | 19 | 51) {
                 assert!(!code.contains("ciphertext"), "migration {version}");
             }
         }
