@@ -489,9 +489,10 @@ export function Console() {
   const [planOf, setPlanOf] = useState<PlanId[]>(() =>
     seed.live.on ? seed.workspaces.map((_, i) => (i === at ? (livePlan.id ?? "Free") : "Free")) : ["Free", "Team"],
   );
-  // The account's best plan sets how many workspaces it may have (Free 1, Team 3, Enterprise by arrangement).
+  // The account's best plan sets how many workspaces it may have (Free 1, Team 3, Enterprise by arrangement). The API
+  // does not count workspaces, so on a real workspace with no plan catalog (self-hosted) nothing limits them.
   const best = bestPlan(planOf);
-  const wsCap = workspaceCap(best);
+  const wsCap = seed.live.on && !paid.plans ? null : workspaceCap(best);
   const wsLimit = wsCap !== null && seed.workspaces.length >= wsCap ? { best, cap: wsCap } : null;
   const gate = gateOf(route); // the feature this address needs, when it is not in every plan
   const Billing = paid.billing ?? PlanAndBilling; // the billing module replaces the open page when a build has it
@@ -948,6 +949,7 @@ export function Console() {
                     setPlanOf((x) => x.map((v, i) => (i === at ? p : v)));
                     say(`${ws.name} is now on ${p}`);
                   }}
+                  say={say}
                 />
               ) : page === "billing" ? (
                 <Billing
@@ -1474,6 +1476,9 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
   const noGroups = useLocked("groups");
   const Groups = paid.pages["members/groups"];
+  // A user's group is shown only where the plan has groups and there is a groups page to set them: on Free, or on a
+  // real workspace whose build lacks the page, there is nothing to put in the column.
+  const showGroups = !noGroups && (!!Groups || !seed.live.on);
   const plan = useContext(PlanContext);
   const cap = limitsOf(plan).users; // null on a per-seat plan: seats are bought on the billing page
   const full = cap !== null && users.length >= cap;
@@ -1594,14 +1599,18 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       ))}
                     </Dropdown>
                   </Label>
-                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                    Group
-                    <Dropdown name="group">
-                      {seed.groups.map((g) => (
-                        <Option key={g.name}>{g.name}</Option>
-                      ))}
-                    </Dropdown>
-                  </Label>
+                  {showGroups ? (
+                    <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
+                      Group
+                      <Dropdown name="group">
+                        {seed.groups.map((g) => (
+                          <Option key={g.name}>{g.name}</Option>
+                        ))}
+                      </Dropdown>
+                    </Label>
+                  ) : (
+                    <span />
+                  )}
                   <span />
                   <Button type="submit">Send invite</Button>
                   <Button
@@ -1628,7 +1637,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                 <TableRow>
                   <TableHead>User</TableHead>
                   <TableHead>Role</TableHead>
-                  <TableHead>Group</TableHead>
+                  {showGroups && <TableHead>Group</TableHead>}
                   <TableHead>Projects</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead />
@@ -1666,7 +1675,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                         </Dropdown>
                       )}
                     </TableCell>
-                    <TableCell>{u.team}</TableCell>
+                    {showGroups && <TableCell>{u.team}</TableCell>}
                     <TableCell className={elevated(u.role) ? "text-muted-foreground" : undefined}>
                       {u.invited ? <span className="text-muted-foreground">After they accept</span> : projectsOf(u)}
                     </TableCell>
