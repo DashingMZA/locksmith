@@ -101,6 +101,17 @@ describe("auditFilterOf", () => {
     });
   });
 
+  test("a page asks the server for its area's events only", () => {
+    expect(auditFilterOf({ f: {}, q: "", area: "secrets", scope: ["pay"] }, l)).toEqual({
+      category: ["secrets"],
+      project: ["p1"],
+    });
+    expect(auditFilterOf({ f: { event: ["Bindings"] }, q: "", area: "gateway" }, l)).toEqual({
+      category: ["gateway"],
+      kind: ["binding.*"],
+    });
+  });
+
   test("a page limited to projects asks for those projects, and a pick outside them matches nothing", () => {
     expect(auditFilterOf({ f: {}, q: "", scope: ["web"] }, l)).toEqual({ project: ["p2"] });
     expect(auditFilterOf({ f: { project: ["pay"] }, q: "", scope: ["web"] }, l)).toBeNull();
@@ -132,5 +143,16 @@ describe("matchesSample", () => {
     expect(matchesSample(e, { f: {}, q: "API.STRIPE" }, l, 1000)).toBe(true);
     expect(matchesSample(e, { f: {}, q: "", scope: ["web"] }, l, 1000)).toBe(false);
     expect(matchesSample(ev({ actor: "dana" }), { f: { by: ["Users"] }, q: "" }, l, 1000)).toBe(true);
+  });
+
+  test("Secret Management's Activity shows no agent or binding events, the gateway's no secret changes", () => {
+    const used = ev({});
+    const saved = ev({ label: "Version added", target: "pay/production/STRIPE_KEY v6", actor: "dana" });
+    const enrolled = ev({ label: "Agent enrolled", target: "ci-deploy", actor: "dana" });
+    expect(matchesSample(used, { f: {}, q: "", area: "secrets" }, l, 1000)).toBe(false);
+    expect(matchesSample(enrolled, { f: {}, q: "", area: "secrets" }, l, 1000)).toBe(false);
+    expect(matchesSample(saved, { f: {}, q: "", area: "secrets" }, l, 1000)).toBe(true);
+    expect(matchesSample(used, { f: {}, q: "", area: "gateway" }, l, 1000)).toBe(true);
+    expect(matchesSample(saved, { f: {}, q: "", area: "gateway" }, l, 1000)).toBe(false);
   });
 });

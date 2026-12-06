@@ -795,6 +795,10 @@
             "description": "Identifier-typed attributes (ids, hosts, codes, integers) only.",
             "type": "object"
           },
+          "category": {
+            "description": "The area of the console the event belongs to: `secrets`, `gateway` or `workspace` (the\n`category` filter's values).",
+            "type": "string"
+          },
           "digest": {
             "description": "This event's SHA-256 chain digest, lowercase hex.",
             "type": "string"
@@ -832,6 +836,7 @@
           "id",
           "at",
           "kind",
+          "category",
           "actor",
           "outcome",
           "attrs",
@@ -8988,6 +8993,15 @@
             "description": "Agent session ids, comma-separated: only the gateway events tagged with one of them (what\nthe agent did in that session).",
             "in": "query",
             "name": "session",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Areas of the console, comma-separated: `secrets` (secret values and versions, and who may\nread them), `gateway` (agents, sessions, grants, bindings and every call the gateway made)\nor `workspace` (sign-ins, users, groups, roles and workspace settings). Every code is in\nexactly one area; a code no area names is in `workspace`.",
+            "in": "query",
+            "name": "category",
             "required": false,
             "schema": {
               "type": "string"

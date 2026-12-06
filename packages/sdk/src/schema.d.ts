@@ -1960,6 +1960,11 @@ export interface components {
             at: string;
             /** @description Identifier-typed attributes (ids, hosts, codes, integers) only. */
             attrs: Record<string, never>;
+            /**
+             * @description The area of the console the event belongs to: `secrets`, `gateway` or `workspace` (the
+             *     `category` filter's values).
+             */
+            category: string;
             /** @description This event's SHA-256 chain digest, lowercase hex. */
             digest: string;
             /** Format: uuid */
@@ -6299,6 +6304,13 @@ export interface operations {
                  *     the agent did in that session).
                  */
                 session?: string;
+                /**
+                 * @description Areas of the console, comma-separated: `secrets` (secret values and versions, and who may
+                 *     read them), `gateway` (agents, sessions, grants, bindings and every call the gateway made)
+                 *     or `workspace` (sign-ins, users, groups, roles and workspace settings). Every code is in
+                 *     exactly one area; a code no area names is in `workspace`.
+                 */
+                category?: string;
                 /** @description RFC 3339; events at or after it. */
                 from?: string;
                 /** @description RFC 3339; events before it. */
