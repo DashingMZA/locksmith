@@ -73,7 +73,7 @@ test("planned products: one page per section, under their own list", () => {
   expect(where("app/keys/clients")).toEqual(["KMS", "Clients", "Clients"]);
 });
 
-test("Workspace: admin pages only for admins", () => {
+test("Administration: admin pages only for admins", () => {
   const labels = (isAdmin: boolean) => navModel(input({ isAdmin })).workspace.pages.map((p) => p.label);
   expect(labels(false)).toEqual(["Integrations", "MCP"]);
   expect(labels(true)).toEqual([
@@ -86,8 +86,8 @@ test("Workspace: admin pages only for admins", () => {
     "Activity",
     "Settings",
   ]);
-  expect(where("members/user/bob%40example.com")).toEqual(["Workspace", "User Management", "User Management"]);
-  expect(where("projects/new")).toEqual(["Workspace", "Projects", "Projects"]);
+  expect(where("members/user/bob%40example.com")).toEqual(["Administration", "User Management", "User Management"]);
+  expect(where("projects/new")).toEqual(["Administration", "Projects", "Projects"]);
 });
 
 test("Home and Notifications have no product; pages outside the menu have no place", () => {

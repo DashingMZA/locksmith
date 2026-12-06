@@ -990,7 +990,14 @@ export function Console() {
             <nav className="crumbbar" aria-label="Breadcrumb">
               {/* Workspace / project: the project scope comes first, then the product. */}
               {(isAdmin || visible.length > 0) && (
-                <ScopeSwitch scope={scope} projects={visible} all={!only} pick={pickScope} canCreate={isAdmin} />
+                <ScopeSwitch
+                  scope={scope}
+                  projects={visible}
+                  all={!only}
+                  pick={pickScope}
+                  canCreate={isAdmin}
+                  canEdit={scope !== "all" && acl.roleIn(scope) === "Admin"}
+                />
               )}
               {here?.product && (
                 <>
@@ -1960,6 +1967,7 @@ function ScopeSwitch({
   all,
   pick,
   canCreate,
+  canEdit,
 }: {
   scope: string;
   projects: seed.Project[];
@@ -1967,6 +1975,8 @@ function ScopeSwitch({
   pick: (scope: string) => void;
   /** Workspace admins create projects; the switcher offers it like the workspace menu offers a new workspace. */
   canCreate: boolean;
+  /** The project in scope is one the viewer administers: the menu links to its settings. */
+  canEdit: boolean;
 }) {
   const [q, setQ] = useState("");
   const found = projects.filter((x) => x.id.includes(q.trim().toLowerCase()));
@@ -1986,7 +1996,7 @@ function ScopeSwitch({
       </span>
     </>
   );
-  if (!all && projects.length <= 1 && !canCreate)
+  if (!all && projects.length <= 1 && !canCreate && !canEdit)
     return (
       <span className="scope inline-flex items-center gap-2" title="Your project">
         {face}
@@ -2048,6 +2058,14 @@ function ScopeSwitch({
             ))}
             {found.length === 0 && q && <p className="text-muted-foreground small">No project matches “{q}”.</p>}
             {projects.length === 0 && <p className="text-muted-foreground small">No projects yet.</p>}
+            {scope !== "all" && canEdit && (
+              <a href={`#/secrets/${scope}/settings`} onClick={shut}>
+                <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+                  <Icon name="s_window" />
+                </span>
+                {scope} settings
+              </a>
+            )}
             {canCreate && (
               <a href="#/projects/new" onClick={shut}>
                 <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">

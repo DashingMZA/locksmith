@@ -144,7 +144,7 @@ export function navModel({ spaces, products, project, projectAdmin, isAdmin }: N
     ],
     products: products.filter((p) => !p.planned).map(product),
     planned: products.filter((p) => p.planned).map(product),
-    workspace: { id: "workspace", name: "Workspace", icon: "s_window", href: "#/integrations", pages: wsPages },
+    workspace: { id: "workspace", name: "Administration", icon: "s_window", href: "#/integrations", pages: wsPages },
   };
 }
 
