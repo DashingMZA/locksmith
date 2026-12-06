@@ -236,6 +236,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "member agent blocks",
         include_str!("../migrations/0047_member_agent_blocks.sql"),
     ),
+    (
+        48,
+        "post-quantum seal keys",
+        include_str!("../migrations/0048_post_quantum_seal_keys.sql"),
+    ),
 ];
 
 /// The migrator over the embedded migrations.

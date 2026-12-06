@@ -9,10 +9,11 @@
 //! - [`KeyWrapper`]: wraps each DEK with a KMS key into a `dek-wrap` blob ([`WrappedDek`]);
 //!   [`OpenBaoTransit`] implements it over OpenBao transit (design decision 3).
 //! - [`seal_dek_hpke`] / [`open_dek_hpke`]: a DEK sealed with HPKE (RFC 9180) to an environment
-//!   seal key, header `alg_id` 3 (t7 design decision 1), so a browser can seal a value the control
+//!   seal key, header `alg_id` 4 (X-Wing, hybrid post-quantum) or 3 (X25519, older keys; t7
+//!   design decision 1), so a browser can seal a value the control
 //!   plane never sees. The private half is a [`SealPrivateKey`].
-//! - [`verify_seal_key`]: checks the gateway's signature over an environment seal key before a
-//!   client seals to it (t7 design decision 2).
+//! - [`verify_seal_key`]: checks the hybrid Ed25519 + ML-DSA-65 signature over an environment
+//!   seal key before a client seals to it (t7 design decision 2); [`SealKeySigner`] makes it.
 //!
 //! The DEK and plaintext live only in `ls-crypto`'s [`SecretKey32`] / [`SecretBytes`]
 //! (zeroized on drop) or in [`DataKey`] / [`SealedVersion`], which wrap them. None of these
@@ -37,14 +38,18 @@ mod wrap;
 pub use awskms::{AAD_CONTEXT_KEY, AwsCredentials, AwsKms};
 pub use header::{Binding, FormatField, Header, KeyId, Purpose};
 pub use hpke_wrap::{
-    HPKE_ENC_LEN, HPKE_WRAPPED_DEK_LEN, SealPrivateKey, SealPublicKey, open_dek_hpke, seal_dek_hpke,
+    HPKE_ENC_LEN, HPKE_WRAPPED_DEK_LEN, SealKeyKind, SealPrivateKey, SealPublicKey,
+    X25519_PUBLIC_KEY_LEN, XWING_ENC_LEN, XWING_PUBLIC_KEY_LEN, XWING_WRAPPED_DEK_LEN,
+    open_dek_hpke, seal_dek_hpke,
 };
 pub use ls_crypto::{SecretBytes, SecretKey32};
 #[cfg(feature = "kms")]
 pub use openbao::{BaoToken, OpenBaoTransit, TransitSignature, TransitSigner};
+#[cfg(feature = "sign")]
+pub use seal_key_sig::SealKeySigner;
 pub use seal_key_sig::{
-    GATEWAY_VERIFYING_KEY_LEN, SEAL_KEY_SIG_DOMAIN, SEAL_KEY_SIG_LEN, seal_key_message,
-    verify_seal_key,
+    GATEWAY_VERIFYING_KEY_LEN, ML_DSA_SEED_INFO, SEAL_KEY_SIG_DOMAIN, SEAL_KEY_SIG_LEN,
+    seal_key_message, verify_seal_key,
 };
 pub use sealed_write::{SealKey, SealTarget, SealedWrite, seal_for_environment};
 pub use version::{DataKey, SealedVersion, open_version, seal_version};

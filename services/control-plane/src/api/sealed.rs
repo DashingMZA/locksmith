@@ -2,6 +2,9 @@
 //!
 //! `GET .../seal-key` gives a client the environment's seal key: the public half and the core's
 //! signature over it, which the client checks against its pinned verifying key before sealing.
+//! The key is an X-Wing key (ML-KEM-768 + X25519, hybrid post-quantum) signed with Ed25519 and
+//! ML-DSA-65; an environment whose key predates X-Wing (X25519) gets a new key on its next read,
+//! and the old one is retired (versions sealed to it still open).
 //! `POST .../secrets/{secret_id}/sealed-versions` stores what the client sealed. This API never
 //! holds a value, a data key or a seal private key: it stores ciphertext, and the key pair is
 //! made in the core ([`crate::seal_keys`]).
@@ -31,14 +34,17 @@ const HEADER_LEN: usize = 20;
 /// Header, nonce and tag around an empty payload.
 const MIN_PAYLOAD: usize = 48;
 const ALG_AES_256_GCM: u8 = 1;
-const ALG_HPKE: u8 = 3;
-/// header(20) || enc(32) || ct(32) || tag(16).
-const HPKE_WRAP_LEN: usize = 100;
+/// HPKE with X-Wing (`alg_id` 4), the only kind a client may seal to.
+const ALG_HPKE_XWING: u8 = 4;
+/// header(20) || enc(1120) || ct(32) || tag(16).
+const HPKE_WRAP_LEN: usize = 1188;
+/// Length of an X25519 seal public key: a key made before X-Wing, replaced on next read.
+const X25519_PUBLIC_KEY_LEN: usize = 32;
 const MAX_CIPHERTEXT_CHARS: usize = 100_000;
-const MAX_WRAPPED_CHARS: usize = 200;
+const MAX_WRAPPED_CHARS: usize = 1600;
 const MAX_SERVICE_CHARS: usize = 32;
 
-/// An environment's seal key: the public half and the core's Ed25519 signature over
+/// An environment's seal key: the public half and the core's hybrid signature over
 /// (org, environment, key id, public key). Public data only: the wrapped private key is never
 /// returned.
 #[derive(Debug, Serialize, ToSchema)]
@@ -46,9 +52,9 @@ pub struct SealKey {
     pub key_id: Uuid,
     pub org_id: Uuid,
     pub environment_id: Uuid,
-    /// X25519 public key, 32 bytes, base64.
+    /// X-Wing (ML-KEM-768 + X25519) public key, 1216 bytes, base64.
     pub public_key: String,
-    /// Ed25519 signature, 64 bytes, base64.
+    /// Ed25519 then ML-DSA-65 signature, 3373 bytes, base64.
     pub signature: String,
     pub signing_key_id: String,
 }
@@ -68,8 +74,8 @@ pub struct NewSealedVersion {
     /// A0-7 `secret-payload` blob, base64.
     #[schema(max_length = 100000)]
     pub ciphertext: String,
-    /// A0-7 `dek-wrap` blob with alg_id 3 (HPKE), 100 bytes, base64.
-    #[schema(max_length = 200)]
+    /// A0-7 `dek-wrap` blob with alg_id 4 (HPKE with X-Wing), 1188 bytes, base64.
+    #[schema(max_length = 1600)]
     pub wrapped_dek: String,
     /// A known service the client detected from the value's prefix before sealing (GW-2), by
     /// its catalog id. The secret gets that service's relay binding unless it already has one
@@ -118,7 +124,7 @@ fn check(input: NewSealedVersion) -> Result<Checked, ApiError> {
         .ok()
         .filter(|b| b.len() == HPKE_WRAP_LEN)
         .ok_or_else(|| ApiError::validation("`wrapped_dek` is not an HPKE-sealed data key"))?;
-    let sealed_to = header(&wrapped_dek, ALG_HPKE)
+    let sealed_to = header(&wrapped_dek, ALG_HPKE_XWING)
         .ok_or_else(|| ApiError::validation("`wrapped_dek` is not an HPKE-sealed data key"))?;
     let key_id = Uuid::try_parse(&input.key_id)
         .ok()
@@ -143,21 +149,29 @@ fn check(input: NewSealedVersion) -> Result<Checked, ApiError> {
     })
 }
 
-fn seal_key(r: &PgRow) -> Result<SealKey, ApiError> {
+/// The active seal key, and whether it is an X25519 key made before X-Wing (to be replaced).
+struct Active {
+    key: SealKey,
+    x25519: bool,
+}
+
+fn seal_key(r: &PgRow) -> Result<Active, ApiError> {
     let public_key: Vec<u8> = r.try_get("public_key")?;
     let signature: Vec<u8> = r.try_get("signature")?;
-    Ok(SealKey {
+    let x25519 = public_key.len() == X25519_PUBLIC_KEY_LEN;
+    let key = SealKey {
         key_id: r.try_get("id")?,
         org_id: r.try_get("org_id")?,
         environment_id: r.try_get("environment_id")?,
         public_key: B64.encode(public_key),
         signature: B64.encode(signature),
         signing_key_id: r.try_get("signing_key_id")?,
-    })
+    };
+    Ok(Active { key, x25519 })
 }
 
 /// The environment's active seal key, if it has one.
-async fn active(c: &mut PgConnection, environment_id: Uuid) -> Result<Option<SealKey>, ApiError> {
+async fn active(c: &mut PgConnection, environment_id: Uuid) -> Result<Option<Active>, ApiError> {
     sql::query(
         "SELECT id, org_id, environment_id, public_key, signature, signing_key_id \
          FROM environment_seal_keys WHERE environment_id = $1 AND status = 'active'",
@@ -174,8 +188,9 @@ fn unavailable() -> ApiError {
     ApiError::new(Kind::Unavailable, "the key service is unavailable")
 }
 
-/// Made by the core on first use. Only someone who may write a value needs the key to seal
-/// one, so it takes the project role `developer`.
+/// Made by the core on first use, and again when the active key is an X25519 key made before
+/// X-Wing (that key is retired, so versions sealed to it still open). Only someone who may write a
+/// value needs the key to seal one, so it takes the project role `developer`.
 #[utoipa::path(
     get,
     path = "/v1/projects/{project_id}/environments/{environment_id}/seal-key",
@@ -217,7 +232,7 @@ pub async fn key(
             })
         })
         .await?;
-    if let Some(key) = existing {
+    if let Some(Active { key, x25519: false }) = existing {
         return Ok(Json(key));
     }
 
@@ -235,8 +250,9 @@ pub async fn key(
             unavailable()
         })?;
 
-    // Two first uses at once: the partial unique index keeps one active key, and the loser
-    // reads the winner's. An environment deleted meanwhile fails the foreign key: a 404.
+    // Two first uses (or replacements) at once: the partial unique index keeps one active key,
+    // and the loser reads the winner's. An environment deleted meanwhile fails the foreign key: a
+    // 404. An X25519 key is retired in the same transaction as its replacement is stored.
     let key = state
         .db()
         .with_org(org, move |c| {
@@ -251,6 +267,15 @@ pub async fn key(
                 )
                 .await?;
                 sql::query(
+                    "UPDATE environment_seal_keys SET status = 'retired' \
+                     WHERE environment_id = $1 AND status = 'active' \
+                     AND octet_length(public_key) = $2",
+                )
+                .bind(environment_id)
+                .bind(X25519_PUBLIC_KEY_LEN as i32)
+                .execute(&mut *c)
+                .await?;
+                sql::query(
                     "INSERT INTO environment_seal_keys \
                      (id, org_id, project_id, environment_id, public_key, wrapped_private_key, \
                       wrap_key_id, signature, signing_key_id) \
@@ -261,15 +286,16 @@ pub async fn key(
                 .bind(org_id)
                 .bind(project_id)
                 .bind(environment_id)
-                .bind(made.public_key.to_vec())
+                .bind(made.public_key)
                 .bind(made.wrapped_private_key)
                 .bind(made.wrap_key_id)
-                .bind(made.signature.to_vec())
+                .bind(made.signature)
                 .bind(made.signing_key_id)
                 .execute(&mut *c)
                 .await?;
                 active(c, environment_id)
                     .await?
+                    .map(|a| a.key)
                     .ok_or_else(|| ApiError::bare(Kind::Internal))
             })
         })
@@ -325,7 +351,7 @@ pub async fn create(
                 )
                 .await?;
                 let key = active(c, environment_id).await?;
-                if key.map(|k| k.key_id) != Some(input.key_id) {
+                if key.map(|a| a.key.key_id) != Some(input.key_id) {
                     return Err(ApiError::conflict(
                         "the environment's seal key changed; fetch it again and re-seal",
                     ));
@@ -398,7 +424,7 @@ mod tests {
             version: 1,
             key_id: key.to_string(),
             ciphertext: blob(ALG_AES_256_GCM, Uuid::from_u128(5), 64),
-            wrapped_dek: blob(ALG_HPKE, key, HPKE_WRAP_LEN),
+            wrapped_dek: blob(ALG_HPKE_XWING, key, HPKE_WRAP_LEN),
             service: None,
         }
     }
@@ -452,7 +478,7 @@ mod tests {
             ),
             (
                 NewSealedVersion {
-                    ciphertext: blob(ALG_HPKE, key, 64),
+                    ciphertext: blob(ALG_HPKE_XWING, key, 64),
                     ..body(key)
                 },
                 "ciphertext",
@@ -466,14 +492,22 @@ mod tests {
             ),
             (
                 NewSealedVersion {
-                    wrapped_dek: blob(ALG_HPKE, key, 99),
+                    wrapped_dek: blob(ALG_HPKE_XWING, key, HPKE_WRAP_LEN - 1),
                     ..body(key)
                 },
                 "wrapped_dek",
             ),
             (
                 NewSealedVersion {
-                    wrapped_dek: blob(ALG_AES_256_GCM, key, 100),
+                    wrapped_dek: blob(ALG_AES_256_GCM, key, HPKE_WRAP_LEN),
+                    ..body(key)
+                },
+                "wrapped_dek",
+            ),
+            // Sealed to an X25519 key (alg_id 3, 100 bytes): no client may write one any more.
+            (
+                NewSealedVersion {
+                    wrapped_dek: blob(3, key, 100),
                     ..body(key)
                 },
                 "wrapped_dek",

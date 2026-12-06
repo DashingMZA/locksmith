@@ -1,13 +1,16 @@
 //! Environment seal keys (t7 design decisions 2 and 5).
 //!
-//! `POST /v1/seal-keys/provision` makes a fresh X25519 key pair for one environment inside the core, wraps the
-//! private half with the KMS and signs `(org, environment, key id, public key)` with the core's seal-signing key.
+//! `POST /v1/seal-keys/provision` makes a fresh X-Wing key pair (ML-KEM-768 + X25519, hybrid post-quantum) for one
+//! environment inside the core, wraps the private half (its 32-byte seed) with the KMS and signs
+//! `(org, environment, key id, public key)` with the core's seal signer: Ed25519 and ML-DSA-65 together, both derived
+//! from the one seal-signing seed (`ls_envelope::SealKeySigner`).
 //! It answers with the public key, the wrapped private key and the signature; the private key itself never leaves
 //! this process and is zeroized before the response is sent. The caller (the API) stores the answer; it never holds
 //! the private half and cannot produce a valid signature for a key of its own.
 //!
-//! `GET /v1/seal-keys/verifying-key` returns the public verifying key, which the deploy pins into every client
-//! build (the console, the CLI) so a client checks the signature before it seals.
+//! `GET /v1/seal-keys/verifying-key` returns the public hybrid verifying key (Ed25519 then ML-DSA-65, 1984 bytes),
+//! which the deploy pins into every client build (the console, the CLI) so a client checks the signature before it
+//! seals.
 //!
 //! The private key is wrapped like a data key, with the binding `(org, environment, version 0, dek-wrap)`. Secret
 //! versions start at 1, so no data key of any secret shares that binding.
@@ -20,10 +23,11 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
-use ed25519_dalek::{Signer as _, SigningKey};
 use http::{HeaderValue, StatusCode, header};
 use ls_crypto::SecretKey32;
-use ls_envelope::{Binding, DataKey, KeyId, Purpose, SealPrivateKey, seal_key_message};
+use ls_envelope::{
+    Binding, DataKey, KeyId, Purpose, SealKeyKind, SealKeySigner, SealPrivateKey, seal_key_message,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -44,9 +48,9 @@ impl std::fmt::Display for InvalidSealSeed {
 
 impl std::error::Error for InvalidSealSeed {}
 
-/// The core's Ed25519 seal-signing key. No `Debug`, `Display` or `Clone`; zeroized on drop (ed25519-dalek).
+/// The core's seal signer: Ed25519 and ML-DSA-65 from one seed. No `Debug`, `Display` or `Clone`; zeroized on drop.
 pub struct SealSigner {
-    key: SigningKey,
+    key: SealKeySigner,
     id: String,
 }
 
@@ -59,23 +63,24 @@ impl SealSigner {
         );
         let seed: Zeroizing<[u8; 32]> =
             Zeroizing::new(raw.as_slice().try_into().map_err(|_| InvalidSealSeed)?);
-        let key = SigningKey::from_bytes(&seed);
-        let vk = key.verifying_key().to_bytes();
-        // A short public id, so a rotated key is told apart: the first 8 bytes of the verifying key.
-        let id = format!("seal-sign:{}", hex(&vk[..8]));
+        let key = SealKeySigner::from_seed(SecretKey32::from_bytes(*seed));
+        let vk = key.verifying_key();
+        // A short public id, so a rotated key is told apart: `v2` (hybrid) and the first 8 bytes of the Ed25519 half.
+        let id = format!("seal-sign:v2:{}", hex(&vk[..8]));
         Ok(Self { key, id })
     }
 
-    pub fn verifying_key(&self) -> [u8; 32] {
-        self.key.verifying_key().to_bytes()
+    /// The hybrid verifying key: Ed25519 (32 bytes) then ML-DSA-65 (1952 bytes).
+    pub fn verifying_key(&self) -> Vec<u8> {
+        self.key.verifying_key()
     }
 
     pub fn id(&self) -> &str {
         &self.id
     }
 
-    fn sign(&self, msg: &[u8]) -> [u8; 64] {
-        self.key.sign(msg).to_bytes()
+    fn sign(&self, msg: &[u8]) -> Vec<u8> {
+        self.key.sign(msg)
     }
 }
 
@@ -129,13 +134,13 @@ fn no_signer() -> Response {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SealKey {
     pub key_id: Uuid,
-    /// X25519 public key.
-    pub public_key: [u8; 32],
+    /// X-Wing public key (1216 bytes).
+    pub public_key: Vec<u8>,
     /// The private half as the KMS wrapped it.
     pub wrapped_private_key: Vec<u8>,
     pub wrap_key_id: String,
-    /// Ed25519 over `(org, environment, key id, public key)`.
-    pub signature: [u8; 64],
+    /// Ed25519 then ML-DSA-65 over `(org, environment, key id, public key)` (3373 bytes).
+    pub signature: Vec<u8>,
     pub signing_key_id: String,
 }
 
@@ -163,8 +168,8 @@ impl SealKeyProvisioner {
         Self { signer, kms }
     }
 
-    /// The public verifying key, pinned into client builds.
-    pub fn verifying_key(&self) -> [u8; 32] {
+    /// The public hybrid verifying key, pinned into client builds.
+    pub fn verifying_key(&self) -> Vec<u8> {
         self.signer.verifying_key()
     }
 
@@ -172,7 +177,7 @@ impl SealKeyProvisioner {
         self.signer.id()
     }
 
-    /// A fresh X25519 key pair for one environment: the private half wrapped under
+    /// A fresh X-Wing key pair for one environment: the private half (its seed) wrapped under
     /// `(org, environment, version 0, dek-wrap)` and zeroized, the public half signed.
     pub async fn provision(
         &self,
@@ -181,8 +186,11 @@ impl SealKeyProvisioner {
     ) -> Result<SealKey, ProvisionError> {
         let private = SecretKey32::random().map_err(|_| ProvisionError::KeyGeneration)?;
         let key_id = Uuid::new_v4();
-        let public =
-            SealPrivateKey::from_secret(SecretKey32::from_bytes(*private.expose())).public_key();
+        let public = SealPrivateKey::from_secret(
+            SealKeyKind::XWing,
+            SecretKey32::from_bytes(*private.expose()),
+        )
+        .public_key();
         let binding = Binding {
             org_id: *org_id.as_bytes(),
             secret_id: *environment_id.as_bytes(),

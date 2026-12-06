@@ -2870,8 +2870,8 @@
             "type": "integer"
           },
           "wrapped_dek": {
-            "description": "A0-7 `dek-wrap` blob with alg_id 3 (HPKE), 100 bytes, base64.",
-            "maxLength": 200,
+            "description": "A0-7 `dek-wrap` blob with alg_id 4 (HPKE with X-Wing), 1188 bytes, base64.",
+            "maxLength": 1600,
             "type": "string"
           }
         },
@@ -5034,7 +5034,7 @@
         "type": "object"
       },
       "SealKey": {
-        "description": "An environment's seal key: the public half and the core's Ed25519 signature over\n(org, environment, key id, public key). Public data only: the wrapped private key is never\nreturned.",
+        "description": "An environment's seal key: the public half and the core's hybrid signature over\n(org, environment, key id, public key). Public data only: the wrapped private key is never\nreturned.",
         "properties": {
           "environment_id": {
             "format": "uuid",
@@ -5049,11 +5049,11 @@
             "type": "string"
           },
           "public_key": {
-            "description": "X25519 public key, 32 bytes, base64.",
+            "description": "X-Wing (ML-KEM-768 + X25519) public key, 1216 bytes, base64.",
             "type": "string"
           },
           "signature": {
-            "description": "Ed25519 signature, 64 bytes, base64.",
+            "description": "Ed25519 then ML-DSA-65 signature, 3373 bytes, base64.",
             "type": "string"
           },
           "signing_key_id": {
