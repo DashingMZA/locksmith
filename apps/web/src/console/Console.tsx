@@ -402,14 +402,11 @@ function Account({
             <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
               Email
               <InputGroup data-disabled>
-                <InputGroupInput value={me.email} readOnly aria-describedby="email-note" />
+                <InputGroupInput value={me.email} readOnly />
                 <InputGroupAddon align="inline-end">
                   <Icon name="lock" />
                 </InputGroupAddon>
               </InputGroup>
-              <span id="email-note" className="text-[13px] font-normal text-muted-foreground">
-                Comes from how you sign in, so it cannot be changed here.
-              </span>
             </Label>
             <div className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
               Signed in with
