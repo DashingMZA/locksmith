@@ -1,6 +1,10 @@
 // Draws the email logo from the kit itself: the console's <Wordmark size={18} mark="left" />, in the kit's
-// tokens and fonts, light and dark, at 3x on a transparent background. Writes src/logo.ts (base64 PNGs, sent
-// inline with every email). Run after the mark, the wordmark or a brand colour changes:
+// tokens and fonts, light and dark, at 3x. Writes src/logo.ts (base64 PNGs, sent inline with every email).
+//
+// The light logo sits on a rounded plate in the page colour, so it is invisible on the light page but keeps the
+// dark letters readable where a client darkens the email without honouring prefers-color-scheme (the Gmail apps,
+// Outlook for Windows): those invert the HTML but never the images, which would leave black text on black. The
+// dark logo is the same size on a transparent background, so swapping them moves nothing. Run after the mark, the wordmark or a brand colour changes:
 //   npm run logo -w @locksmith/emails
 // Needs Chromium through Playwright (preinstalled in CI images and cloud sessions; `npx playwright install chromium`).
 import { readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +33,8 @@ ${css("design-system/ui/styles/tokens.css")}
 ${css("design-system/ui/styles/components.css")}
 html,body{margin:0;background:transparent}
 body{color:var(--foreground);font-family:var(--font-sans)}
-#logo{display:inline-block;padding:2px}
+#logo{display:inline-block;padding:6px 8px;border-radius:6px}
+html[data-theme="light"] #logo{background:var(--background)}
 </style></head><body><div id="logo">${renderToStaticMarkup(React.createElement(Wordmark, { size: 18, mark: "left" }))}</div></body></html>`;
 
 const browser = await chromium.launch();
@@ -41,6 +46,7 @@ try {
     await page.evaluate(() => document.fonts.ready);
     const el = page.locator("#logo");
     const box = (await el.boundingBox())!;
+    // The plate's corners and the dark logo stay transparent.
     const png = await el.screenshot({ omitBackground: true });
     out[theme] = { png: png.toString("base64"), width: Math.round(box.width), height: Math.round(box.height) };
     await page.close();
