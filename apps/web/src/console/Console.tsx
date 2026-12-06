@@ -44,7 +44,7 @@ import { Loader as KitLoader } from "@locksmith-hq/ui/loader";
 import * as seed from "./data";
 import { signOut } from "./auth";
 import { isLive, pollingAllowed, send, startWorkspace, switchOrg, warmSeal, write } from "./live";
-import { paid } from "./paid";
+import { paid, type AccessPick } from "./paid";
 import { ProjectEnvironments } from "./ProjectEnvironments";
 import { Environments } from "./Environments";
 import { PlanAndBilling } from "./PlanAndBilling";
@@ -53,7 +53,18 @@ import { Activity, ActivityLog, WorkspaceActivity } from "./Activity";
 import { Grants } from "./Grants";
 import { ShareSheet, Sharing } from "./Sharing";
 import { GatewaySettings } from "./GatewaySettings";
-import { WorkspaceIcon } from "./WorkspaceIcon";
+import { PictureTile, WorkspaceIcon } from "./WorkspaceIcon";
+import { GitHubMark, GoogleG } from "./SignIn";
+import { AvatarUpload, PictureAvatar } from "@locksmith-hq/ui/avatar-upload";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@locksmith-hq/ui/dialog";
+import { Textarea } from "@locksmith-hq/ui/textarea";
 import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/ui/appearance";
 import { Upgrade } from "./Upgrade";
 import { SessionPage } from "./SessionPage";
@@ -62,7 +73,27 @@ import { AGENT_TYPE, AgentName, agentTitle } from "./agentName";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
 import { FilterBar, type FilterValue } from "@locksmith-hq/ui/filter-bar";
-import { AgentBlockButton, BlockedNotice, blockOf, blockedUntil, endOf, type Block, type BlockEnd } from "./AgentBlock";
+import {
+  AgentBlockButton,
+  BlockedNotice,
+  blockOf,
+  blockedUntil,
+  endOf,
+  useAgentBlock,
+  type Block,
+  type BlockEnd,
+} from "./AgentBlock";
+import { KebabButton } from "@locksmith-hq/ui/kebab-button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@locksmith-hq/ui/dropdown-menu";
 import type { AgentProfile } from "@locksmith/control-plane-client";
 import { liveReady, pageFor } from "./pages";
 import { useSecrets } from "./pages/gateway-data";
@@ -259,27 +290,141 @@ function Selector({
   );
 }
 
-const me = seed.members[0]!;
-function Account({ appearance, setAppearance }: { appearance: Appearance; setAppearance: (a: Appearance) => void }) {
+/** The signed-in user: the first member, read when drawn, because signing in replaces the sample rows. */
+const viewerRow = () => seed.members[0]!;
+
+/** The provider a user signed in with, with its mark. */
+const LOGIN_ICON: Record<string, React.ReactNode> = {
+  google: <GoogleG />,
+  github: <GitHubMark />,
+  password: <Icon name="key" />,
+};
+
+function Account({
+  appearance,
+  setAppearance,
+  say,
+}: {
+  appearance: Appearance;
+  setAppearance: (a: Appearance) => void;
+  say: (note: string) => void;
+}) {
+  const me = viewerRow();
+  const [name, setName] = useState(me.name);
+  const [saved, setSaved] = useState(me.name);
+  const [saving, setSaving] = useState(false);
+  const [avatar, setAvatar] = useState(me.avatar);
+  const [uploading, setUploading] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const login = seed.account.login;
+  const saveName = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const next = name.trim();
+    if (!next || next === saved) return;
+    setSaving(true);
+    write(
+      (r) => r.setDisplayName(next),
+      () => {
+        setSaving(false);
+        setSaved(next);
+        setName(next);
+        me.name = next;
+        seed.account.displayName = next;
+        say("Name saved");
+      },
+      (m) => {
+        setSaving(false);
+        warn(m);
+      },
+    );
+  };
+  const putAvatar = (next: string | null) => {
+    setUploading(true);
+    write(
+      (r) => r.setMyAvatar(next),
+      () => {
+        setUploading(false);
+        setProblem(undefined);
+        setAvatar(next ?? undefined);
+        me.avatar = next ?? undefined;
+        say(next ? "Picture updated" : "Picture removed");
+      },
+      (m) => {
+        setUploading(false);
+        setProblem(m);
+      },
+    );
+  };
   return (
     <section>
       <Head title="User settings" sub="These follow you across every workspace you belong to." />
       <Card variant="panel" className="panel form mb-4">
-        <form className="contents" onSubmit={(e) => e.preventDefault()}>
+        <h2>Picture</h2>
+        <p className="text-muted-foreground">Shown in the sidebar and to the other users of your workspaces.</p>
+        <div style={{ marginTop: 12 }}>
+          <AvatarUpload
+            name={name || me.email}
+            src={avatar}
+            busy={uploading}
+            error={problem}
+            onChange={(url) => putAvatar(url)}
+            onRemove={() => putAvatar(null)}
+          />
+        </div>
+      </Card>
+      <Card variant="panel" className="panel form mb-4">
+        <form className="contents" onSubmit={saveName}>
           <h2>Profile</h2>
-          <div className="add grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-4">
-            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
+          <div className="add grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4 max-[640px]:grid-cols-1">
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
               Name
-              <Input defaultValue={me.name} autoComplete="name" />
+              <Input
+                name="name"
+                value={name}
+                maxLength={100}
+                autoComplete="name"
+                onChange={(e) => setName(e.target.value)}
+              />
             </Label>
-            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-              Email
-              <Input defaultValue={me.email} readOnly style={{ width: 260 }} />
-            </Label>
-            <Button variant="outline" type="submit">
+            <Button variant="outline" type="submit" disabled={saving || !name.trim() || name.trim() === saved}>
+              {saving ? <Spinner /> : null}
               Save
             </Button>
-            <span />
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
+            <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+              Email
+              <InputGroup data-disabled>
+                <InputGroupInput value={me.email} readOnly aria-describedby="email-note" />
+                <InputGroupAddon align="inline-end">
+                  <Icon name="lock" />
+                </InputGroupAddon>
+              </InputGroup>
+              <span id="email-note" className="text-[13px] font-normal text-muted-foreground">
+                Comes from how you sign in, so it cannot be changed here.
+              </span>
+            </Label>
+            <div className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+              Signed in with
+              <span
+                className="flex h-9 items-center gap-2 rounded-md border border-border px-3 font-normal [&_svg]:size-4"
+                data-testid="login-provider"
+              >
+                {login.name ? (
+                  <>
+                    {LOGIN_ICON[login.kind] ?? <Icon name="shield" />}
+                    {login.name}
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">Not reported by this server</span>
+                )}
+              </span>
+              <span className="text-[13px] font-normal text-muted-foreground">
+                {seed.account.issuer
+                  ? `Through ${hostOf(seed.account.issuer)}.`
+                  : "Sign out and pick another way on the sign-in page to switch."}
+              </span>
+            </div>
           </div>
         </form>
       </Card>
@@ -300,6 +445,15 @@ function Account({ appearance, setAppearance }: { appearance: Appearance; setApp
     </section>
   );
 }
+
+/** "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_x" -> "cognito-idp.eu-west-1.amazonaws.com". */
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
 
 /** A product stops being "Planned" once its first page exists, either built in or in ./pages. */
 const built = (p: seed.Product) => {
@@ -788,15 +942,13 @@ export function Console() {
             <div className="side-foot mt-auto flex flex-col gap-3">
               <Selector
                 className="user"
-                title={`${me.name}, your account`}
+                title={`${viewerRow().name}, your account`}
                 summary={
                   <>
-                    <span className="av grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                      {me.name[0]}
-                    </span>
+                    <PictureTile name={viewerRow().name} src={viewerRow().avatar} />
                     <span>
-                      {me.name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
-                      <small>{me.email}</small>
+                      {viewerRow().name.split(" ")[0]} <Badge className="tier">{planOf[at]}</Badge>
+                      <small>{viewerRow().email}</small>
                     </span>
                     <Chevrons />
                   </>
@@ -988,7 +1140,7 @@ export function Console() {
               ) : page === "members" ? (
                 <Members acl={acl} tab={route[1]} />
               ) : page === "account" ? (
-                <Account appearance={appearance} setAppearance={setAppearance} />
+                <Account appearance={appearance} setAppearance={setAppearance} say={say} />
               ) : page === "app" ? (
                 <Soon id={route[1]} tab={product ? tab : undefined} sub={route[3]} say={say} />
               ) : page === "switch" ? (
@@ -1505,9 +1657,14 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                 {users.map((u) => (
                   <TableRow key={u.email}>
                     <TableCell>
-                      <span className="strong">{u.name}</span>
-                      <br />
-                      <span className="mono text-muted-foreground">{u.email}</span>
+                      <span className="flex items-center gap-3">
+                        <PictureAvatar name={u.name} src={u.avatar} />
+                        <span className="min-w-0">
+                          <span className="strong">{u.name}</span>
+                          <br />
+                          <span className="mono text-muted-foreground">{u.email}</span>
+                        </span>
+                      </span>
                     </TableCell>
                     <TableCell>
                       {u.i === 0 ? (
@@ -1556,78 +1713,51 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       )}
                     </TableCell>
                     <TableCell className="num nowrap">
-                      {u.i > 0 && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          title="See the console as this user sees it"
-                          onClick={() => {
-                            acl.preview(u.i);
-                            location.hash = "#/secrets";
-                          }}
-                        >
-                          Preview as
-                        </Button>
-                      )}
-                      {u.i !== 0 &&
-                        !u.invited &&
-                        (u.agentsBlock ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            aria-label={`Unblock ${u.name}'s agents`}
-                            onClick={() =>
-                              write(
-                                (r) => r.unblockMemberAgents(u.email),
-                                () => {
-                                  setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: null } : x)));
-                                  toast.success(`Unblocked ${u.name}'s agents`);
-                                },
-                                warn,
-                              )
-                            }
-                          >
-                            Unblock agents
-                          </Button>
-                        ) : (
-                          <AgentBlockButton
-                            person
-                            name={u.name}
-                            block={null}
-                            onBlock={(d) =>
-                              write(
-                                (r) => r.blockMemberAgents(u.email, d),
-                                (answer) => {
-                                  const b = { until: answer ? answer.until : endOf(d) };
-                                  setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: b } : x)));
-                                  toast.success(
-                                    `Blocked ${u.name}'s agents ${blockedUntil(b)}. The gateway refuses them within 10 seconds.`,
-                                  );
-                                },
-                                warn,
-                              )
-                            }
-                          />
-                        ))}
                       {u.i !== 0 && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-(--destructive-text)"
-                          type="button"
-                          aria-label={`${u.invited ? "Cancel invite for" : "Remove"} ${u.name}`}
-                          onClick={() =>
+                        <MemberActions
+                          u={u}
+                          preview={
+                            u.i > 0
+                              ? () => {
+                                  acl.preview(u.i);
+                                  location.hash = "#/secrets";
+                                }
+                              : undefined
+                          }
+                          onUnblock={() =>
                             write(
-                              (r) => (u.invited ? r.cancelInvite(u.email) : r.removeMember(u.email)),
-                              () => setUsers((us) => us.filter((x) => x !== u)),
+                              (r) => r.unblockMemberAgents(u.email),
+                              () => {
+                                setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: null } : x)));
+                                toast.success(`Unblocked ${u.name}'s agents`);
+                              },
                               warn,
                             )
                           }
-                        >
-                          {u.invited ? "Cancel invite" : "Remove"}
-                        </Button>
+                          onBlock={(d) =>
+                            write(
+                              (r) => r.blockMemberAgents(u.email, d),
+                              (answer) => {
+                                const b = { until: answer ? answer.until : endOf(d) };
+                                setUsers((us) => us.map((x) => (x === u ? { ...x, agentsBlock: b } : x)));
+                                toast.success(
+                                  `Blocked ${u.name}'s agents ${blockedUntil(b)}. The gateway refuses them within 10 seconds.`,
+                                );
+                              },
+                              warn,
+                            )
+                          }
+                          onRemove={() =>
+                            write(
+                              (r) => (u.invited ? r.cancelInvite(u.email) : r.removeMember(u.email)),
+                              () => {
+                                setUsers((us) => us.filter((x) => x !== u));
+                                toast.success(u.invited ? `Cancelled the invite for ${u.email}` : `Removed ${u.name}`);
+                              },
+                              warn,
+                            )
+                          }
+                        />
                       )}
                     </TableCell>
                   </TableRow>
@@ -1657,6 +1787,65 @@ function ProjectMembers({ acl, id }: { acl: Acl; id: string }) {
       <Head title="Members" sub={`Users who can open ${id}, and their role in it.`} />
       <Locked feature="groups" />
     </section>
+  );
+}
+
+/**
+ * Everything that can be done to one user, behind the row's vertical kebab: preview the console as them, block or
+ * unblock their agents, and remove them (or cancel their invite) after a confirmation.
+ */
+function MemberActions({
+  u,
+  preview,
+  onBlock,
+  onUnblock,
+  onRemove,
+}: {
+  u: seed.Member;
+  preview?: () => void;
+  onBlock: (d: BlockEnd) => void;
+  onUnblock: () => void;
+  onRemove: () => void;
+}) {
+  const block = useAgentBlock({ name: u.name, onBlock, person: true });
+  const [removing, setRemoving] = useState(false);
+  return (
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <KebabButton type="button" label={`Actions for ${u.name}`} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-56">
+          {preview && <DropdownMenuItem onSelect={preview}>Preview as {u.name.split(" ")[0]}</DropdownMenuItem>}
+          {!u.invited &&
+            (u.agentsBlock ? (
+              <DropdownMenuItem onSelect={onUnblock}>Unblock agents</DropdownMenuItem>
+            ) : (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Block agents</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-56">{block.items}</DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ))}
+          {(preview || !u.invited) && <DropdownMenuSeparator />}
+          <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
+            {u.invited ? "Cancel invite" : "Remove from workspace"}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {block.dialogs}
+      <ConfirmDialog
+        danger
+        open={removing}
+        onClose={() => setRemoving(false)}
+        onConfirm={onRemove}
+        title={u.invited ? `Cancel the invite for ${u.email}?` : `Remove ${u.name} from this workspace?`}
+        confirmLabel={u.invited ? "Cancel invite" : "Remove"}
+      >
+        {u.invited
+          ? "Their invite link stops working. You can invite them again later."
+          : "They lose access to every project here at once, and their agents with them. You can invite them again later."}
+      </ConfirmDialog>
+    </>
   );
 }
 
@@ -1798,9 +1987,13 @@ function ScopeSwitch({
   const label = scope === "all" ? "All projects" : scope;
   const face = (
     <>
-      <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-        {scope === "all" ? <Icon name="grid" /> : scope[0]!.toUpperCase()}
-      </span>
+      {scope === "all" ? (
+        <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
+          <Icon name="grid" />
+        </span>
+      ) : (
+        <PictureTile scope name={scope} src={projects.find((x) => x.id === scope)?.avatar} />
+      )}
       <span>
         {label}
         <small>{scope === "all" ? `${plural(projects.length, "project")}` : "Project"}</small>
@@ -1862,9 +2055,7 @@ function ScopeSwitch({
                 aria-current={x.id === scope || undefined}
                 onClick={() => choose(x.id)}
               >
-                <span className="av scope grid size-10 place-items-center rounded-[11px] bg-muted text-[15px] font-bold text-muted-foreground [&_svg]:size-[18px]">
-                  {x.id[0]!.toUpperCase()}
-                </span>
+                <PictureTile scope name={x.id} src={x.avatar} />
                 {x.id}
                 {x.id === scope && <Check />}
               </Button>
@@ -2072,7 +2263,8 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
     );
   return (
     <section>
-      <Head title="Settings" sub={`The description of ${p.id}, and deleting it.`} />
+      <Head title="Settings" sub={`The picture and description of ${p.id}, and deleting it.`} />
+      <ProjectPicture p={p} db={db} />
       <Card variant="panel" className="panel form mb-4">
         <form className="contents" onSubmit={save}>
           <h2>Description</h2>
@@ -2112,6 +2304,209 @@ function ProjectSettings({ p, db }: { p: seed.Project; db: Db }) {
   );
 }
 
+/** A project's name as the API keeps it: lower case, letters, digits and dashes. */
+const projectSlug = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+/**
+ * "New project": a dialog with the project's name, what it is, and its picture. It starts with the workspace's default
+ * environments; on success it opens the new project.
+ */
+function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [avatar, setAvatar] = useState<string>();
+  const [picks, setPicks] = useState<AccessPick[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const groupsLocked = useLocked("groups");
+  const access = groupsLocked ? undefined : paid.projectAccess;
+  const id = projectSlug(name);
+  const taken = !!id && seed.projects.some((p) => p.id === id);
+  const reset = () => {
+    setName("");
+    setDescription("");
+    setAvatar(undefined);
+    setPicks([]);
+    setProblem(undefined);
+    setBusy(false);
+  };
+  const create = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!id || taken) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const envs = await send((r) => r.createProject(id, description.trim()));
+      const made = Object.assign(seed.newProject(id, envs ?? seed.defaults.envs), {
+        description: description.trim(),
+      });
+      seed.projects.push(made);
+      // The picture goes once the project exists; a refused picture leaves the project made, without one.
+      if (avatar)
+        await send((r) => r.setProjectAvatar(id, avatar)).then(
+          () => (made.avatar = avatar),
+          (err: unknown) => warn(`Created ${id}, but its picture was not saved: ${(err as Error).message}`),
+        );
+      // Then who can open it; a refusal leaves the project made, and its Members page can finish the job.
+      if (access && picks.length)
+        await access
+          .apply(id, picks)
+          .catch((err: unknown) =>
+            warn(`Created ${id}, but not everyone was added to it: ${(err as Error).message}. See its Members page.`),
+          );
+      toast.success(`Created ${id}`, { description: "It starts with the workspace's default environments." });
+      onOpenChange(false);
+      reset();
+      location.hash = `#/secrets/${id}`;
+    } catch (err) {
+      setBusy(false);
+      setProblem((err as Error).message);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (busy) return;
+        onOpenChange(o);
+        if (!o) reset();
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <form className="contents" onSubmit={(e) => void create(e)}>
+          <DialogHeader>
+            <DialogTitle>New project</DialogTitle>
+            <DialogDescription>
+              A project holds the secrets of one codebase. It starts with the workspace's default environments.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-4 py-2">
+            <AvatarUpload
+              name={id || "New project"}
+              src={avatar}
+              shape="square"
+              hint="Optional. Shown in the project switcher and list."
+              onChange={setAvatar}
+              onRemove={() => setAvatar(undefined)}
+            />
+            <div className="flex flex-col gap-1.5">
+              <Label className="flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+                Name
+                <Input
+                  name="name"
+                  required
+                  autoFocus
+                  autoComplete="off"
+                  placeholder="my-project"
+                  maxLength={200}
+                  value={name}
+                  aria-invalid={taken || undefined}
+                  aria-describedby="new-project-name"
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </Label>
+              <span
+                id="new-project-name"
+                className={cn("text-[13px] font-normal", taken ? "text-(--destructive-text)" : "text-muted-foreground")}
+              >
+                {taken
+                  ? `There is already a project named ${id}.`
+                  : id && id !== name.trim()
+                    ? `It will be called ${id}.`
+                    : "Lower case letters, numbers and dashes."}
+              </span>
+            </div>
+            <Label className="flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground">
+              Description
+              <Textarea
+                name="description"
+                rows={3}
+                maxLength={4096}
+                placeholder="What this project is, for example: Public REST API and background workers"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </Label>
+            <div className="flex flex-col gap-1.5 text-[13px] leading-5">
+              <span className="flex items-center gap-2 font-semibold text-foreground">
+                Who can open it <GateBadge feature="groups" />
+              </span>
+              {access ? (
+                <access.Picker value={picks} onChange={setPicks} disabled={busy} />
+              ) : (
+                <span className="text-muted-foreground">
+                  Everyone in the workspace.
+                  {groupsLocked && " With groups and project roles, choose users and groups and the role each gets."}
+                </span>
+              )}
+            </div>
+            {problem && (
+              <Alert variant="destructive">
+                <AlertDescription>{problem}</AlertDescription>
+              </Alert>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !id || taken}>
+              {busy ? <Spinner /> : null}
+              Create project
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A project's picture on its Settings page (project admins). */
+function ProjectPicture({ p, db }: { p: seed.Project; db: Db }) {
+  const [src, setSrc] = useState(p.avatar);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const put = (next: string | null) => {
+    setBusy(true);
+    write(
+      (r) => r.setProjectAvatar(p.id, next),
+      () => {
+        setBusy(false);
+        setProblem(undefined);
+        setSrc(next ?? undefined);
+        p.avatar = next ?? undefined;
+        db.say(next ? `Updated the picture of ${p.id}` : `Removed the picture of ${p.id}`);
+      },
+      (m) => {
+        setBusy(false);
+        setProblem(m);
+      },
+    );
+  };
+  return (
+    <Card variant="panel" className="panel form mb-4">
+      <h2>Picture</h2>
+      <p className="text-muted-foreground">Shown in the project switcher and the projects list.</p>
+      <div style={{ marginTop: 12 }}>
+        <AvatarUpload
+          name={p.id}
+          src={src}
+          shape="square"
+          busy={busy}
+          error={problem}
+          onChange={(url) => put(url)}
+          onRemove={() => put(null)}
+        />
+      </div>
+    </Card>
+  );
+}
+
 /** The projects list: in Secret Management, and as the organization's own Projects page (`all`). */
 function Projects({
   db,
@@ -2133,23 +2528,6 @@ function Projects({
   useEffect(() => {
     if (startNaming && acl.isAdmin && !projectsFull) setNaming(true);
   }, [startNaming]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A new project starts out inheriting the organization's environments (`seed.defaults`).
-  const create = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const id = String(new FormData(e.currentTarget).get("name"))
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "-");
-    if (!id || seed.projects.some((p) => p.id === id)) return;
-    write(
-      (r) => r.createProject(id),
-      (envs) => {
-        seed.projects.push(seed.newProject(id, envs ?? seed.defaults.envs));
-        setNaming(false);
-      },
-      warn,
-    );
-  };
   return (
     <section>
       <Head
@@ -2172,15 +2550,7 @@ function Projects({
           </Button>
         )}
       </Head>
-      {naming && (
-        <form className="flex flex-wrap items-center gap-2" onSubmit={create}>
-          <Input name="name" required autoFocus aria-label="Project name" placeholder="my-project" autoComplete="off" />
-          <Button type="submit">Create project</Button>
-          <Button type="button" variant="ghost" onClick={() => setNaming(false)}>
-            Cancel
-          </Button>
-        </form>
-      )}
+      <NewProjectDialog open={naming} onOpenChange={setNaming} />
       {projectsFull && acl.isAdmin && (
         <Alert>
           <AlertDescription>
@@ -2223,9 +2593,7 @@ function Projects({
                 className="row grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-3 not-first:border-t not-first:border-border"
                 href={`#/secrets/${p.id}`}
               >
-                <span className="grid size-8 place-items-center rounded-[9px] bg-muted text-[13px] text-muted-foreground">
-                  <Icon name="key" />
-                </span>
+                <PictureAvatar name={p.id} src={p.avatar} shape="square" />
                 <span>
                   <b>{p.id}</b>
                   <p>{p.description}</p>

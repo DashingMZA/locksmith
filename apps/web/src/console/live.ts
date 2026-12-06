@@ -341,8 +341,8 @@ export async function openSharedLink(
 /** The changes the console can make through the API, by the names the pages use. */
 export const remote = {
   /** The API gives a new project a copy of the workspace's default environments; learn their ids. */
-  async createProject(name: string): Promise<seed.DefaultEnv[]> {
-    const pid = (await api!.createProject({ name })).id;
+  async createProject(name: string, description = ""): Promise<seed.DefaultEnv[]> {
+    const pid = (await api!.createProject(description ? { name, description } : { name })).id;
     ids.project.set(name, pid);
     const envs = await api!.listEnvironments(pid);
     for (const e of envs) ids.env.set(`${name}/${e.name}`, e.id);
@@ -426,6 +426,18 @@ export const remote = {
   },
   async renameOrg(name: string) {
     await api!.renameOrg(currentOrg, name);
+  },
+  /** A project's picture as an image data URL, or null to remove it (project admins). */
+  async setProjectAvatar(project: string, avatar: string | null) {
+    await api!.setProjectAvatar(id("project", project), avatar);
+  },
+  /** The signed-in user's display name, or null to use the name from their sign-in again. Email cannot change. */
+  async setDisplayName(name: string | null) {
+    return (await api!.setDisplayName(name)).display_name;
+  },
+  /** The signed-in user's picture as an image data URL, or null to remove it. */
+  async setMyAvatar(avatar: string | null) {
+    return (await api!.setMyAvatar(avatar)).avatar;
   },
   /** The workspace's icon as an image data URL, or null to remove it (owners and admins). */
   async setIcon(icon: string | null) {
@@ -928,7 +940,7 @@ export async function load(
           p.name,
           envs[i]!.map((e) => ({ name: e.name, production: e.production })),
         ),
-        { description: p.description },
+        { description: p.description, avatar: p.avatar ?? undefined },
       ),
     ),
   );
@@ -994,10 +1006,21 @@ export async function load(
     seen: NOW,
     invited: true,
   }));
+  // The viewer's own profile: how they signed in, and the name and picture they chose. An API without it shows the
+  // token's name, and no provider.
+  const me = viewer
+    ? await Promise.resolve()
+        .then(() => api.getMe())
+        .catch(() => null)
+    : null;
+  seed.account.login = me?.login ?? { kind: "", name: "" };
+  seed.account.issuer = me?.issuer;
+  seed.account.displayName = me?.display_name ?? undefined;
   const people = [...members]
     .sort((x, y) => Number(mine(y)) - Number(mine(x)))
     .map((m) => ({
-      name: (mine(m) && viewer?.name) || m.email || "Unknown",
+      name: m.display_name || (mine(m) && viewer?.name) || m.email || "Unknown",
+      avatar: m.avatar ?? undefined,
       email: m.email ?? "",
       role: cap(m.role),
       team: "",
@@ -1010,7 +1033,17 @@ export async function load(
     seed.members,
     people.length
       ? [...people, ...pending]
-      : [{ name: viewer?.name || "You", email: viewer?.email ?? "", role: "Owner", team: "", seen: NOW }, ...pending],
+      : [
+          {
+            name: me?.display_name || viewer?.name || "You",
+            email: viewer?.email ?? "",
+            role: "Owner",
+            team: "",
+            seen: NOW,
+            avatar: me?.avatar ?? undefined,
+          },
+          ...pending,
+        ],
   );
   // After the secrets: a session names the secret it uses.
   put(seed.sessions, sessions.map(toSession));

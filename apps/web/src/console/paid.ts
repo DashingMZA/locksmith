@@ -16,10 +16,29 @@ export interface Paid {
   /** The plan catalog with its limits. Without it nothing is limited, as when self-hosted. */
   plans?: Plan[];
   /**
+   * Choosing who can open a new project, in the New project dialog (groups and project roles, Team). Without it the
+   * dialog says everyone in the workspace can open it, as the open build gives every member every project.
+   */
+  projectAccess?: ProjectAccess;
+  /**
    * Moves the workspace on screen to a plan through the API and answers its new entitlements. A dev build registers it
    * while no billing is connected; without it a real workspace's plan cannot be changed from the open console.
    */
   changePlan?: (plan: PlanId) => Promise<Entitlements>;
+}
+
+/** A user or group given a role in a new project. `key` is the user's email or the group's id. */
+export interface AccessPick {
+  kind: "user" | "group";
+  key: string;
+  role: "Admin" | "Developer" | "Viewer";
+}
+
+export interface ProjectAccess {
+  /** The dialog's picker: the users and groups chosen so far, and how to change them. */
+  Picker: ComponentType<{ value: AccessPick[]; onChange: (picks: AccessPick[]) => void; disabled?: boolean }>;
+  /** Gives each pick its role in the project just created (named as the console names it). */
+  apply: (project: string, picks: AccessPick[]) => Promise<void>;
 }
 
 export const paid: Paid = { pages: {} };
@@ -38,5 +57,6 @@ export function registerPaid(more: Partial<Paid>) {
   Object.assign(paid.pages, more.pages);
   if (more.billing) paid.billing = more.billing;
   if (more.plans) paid.plans = more.plans;
+  if (more.projectAccess) paid.projectAccess = more.projectAccess;
   if (more.changePlan) paid.changePlan = more.changePlan;
 }

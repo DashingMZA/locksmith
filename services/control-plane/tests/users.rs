@@ -5,7 +5,7 @@
 mod common;
 
 use common::Pg;
-use ls_control_plane::auth::human::HumanIdentity;
+use ls_control_plane::auth::human::{HumanIdentity, LoginProvider};
 use ls_control_plane::db::{Database, sql};
 use ls_control_plane::problem::Kind;
 use ls_control_plane::users::{self, PERSONAL_ORG_NAME};
@@ -21,6 +21,7 @@ fn identity(subject: &str, email: Option<&str>, verified: bool) -> HumanIdentity
         email_verified: verified,
         client_id: None,
         auth_time: None,
+        login_provider: LoginProvider::Password,
     }
 }
 

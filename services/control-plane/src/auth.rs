@@ -247,6 +247,10 @@ pub struct HumanSession {
     /// The issuer that vouched for the identity (public configuration, not a claim to trust
     /// beyond verification).
     pub issuer: String,
+    /// The identity's `sub` at that issuer: with `issuer`, the key of its `users` row.
+    pub subject: String,
+    /// How the person signed in this time (for display on their own settings page).
+    pub login_provider: human::LoginProvider,
 }
 
 impl FromRequestParts<AppState> for HumanSession {
@@ -266,6 +270,8 @@ impl FromRequestParts<AppState> for HumanSession {
             user_id: user.user_id,
             org_id: user.org_id,
             issuer: identity.issuer,
+            subject: identity.subject,
+            login_provider: identity.login_provider,
         })
     }
 }

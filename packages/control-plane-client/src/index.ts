@@ -60,6 +60,8 @@ export type InviteCreated = Json<paths["/v1/orgs/current/invites"]["post"]["resp
 export type AcceptedInvite = Json<paths["/v1/invites/accept"]["post"]["responses"][200]>;
 export type Project = components["schemas"]["Project"];
 export type NewProject = components["schemas"]["NewProject"];
+/** The signed-in user's own profile, and how they signed in. */
+export type Me = components["schemas"]["Me"];
 export type Environment = components["schemas"]["Environment"];
 export type NewEnvironment = components["schemas"]["NewEnvironment"];
 export type EnvironmentPatch = components["schemas"]["EnvironmentPatch"];
@@ -403,6 +405,14 @@ export interface Client {
   getOrgIcon(): Promise<string | null>;
   /** Set the icon (owners and admins), or clear it with null. */
   setOrgIcon(icon: string | null): Promise<string | null>;
+  /** The signed-in user's profile: email (read-only), display name, picture and how they signed in. */
+  getMe(): Promise<Me>;
+  /** Change the display name, or go back to the sign-in provider's with null. The email cannot be changed. */
+  setDisplayName(name: string | null): Promise<Me>;
+  /** Set the signed-in user's picture (an image data URL), or remove it with null. */
+  setMyAvatar(avatar: string | null): Promise<Me>;
+  /** Set a project's picture (project admins), or remove it with null. */
+  setProjectAvatar(projectId: string, avatar: string | null): Promise<Project>;
 }
 
 /**
@@ -670,5 +680,11 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     sendTestEmail: async () => (await run(c.POST("/v1/notification-channels/test"))).state,
     getOrgIcon: async () => (await run(c.GET("/v1/orgs/current/icon"))).icon,
     setOrgIcon: async (icon) => (await run(c.PUT("/v1/orgs/current/icon", { body: { icon } }))).icon,
+    getMe: () => run(c.GET("/v1/me")),
+    setDisplayName: (display_name) => run(c.PATCH("/v1/me", { body: { display_name } })),
+    setMyAvatar: (avatar) =>
+      avatar === null ? run(c.DELETE("/v1/me/avatar")) : run(c.PUT("/v1/me/avatar", { body: { avatar } })),
+    setProjectAvatar: (project_id, avatar) =>
+      run(c.PUT("/v1/projects/{project_id}/avatar", { params: { path: { project_id } }, body: { avatar } })),
   };
 }
