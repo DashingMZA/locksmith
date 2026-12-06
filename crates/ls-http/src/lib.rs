@@ -1,6 +1,10 @@
-//! The one way Locksmith builds outbound HTTPS clients: rustls with the ring provider and the OS
+//! The one way Locksmith builds outbound HTTPS clients: rustls with the aws-lc-rs provider, the OS
 //! trust store, TLS 1.2 and 1.3, no redirects, no proxy from the environment. Callers add their own
 //! timeouts, pinning and pool options to the returned builder.
+//!
+//! Key exchange prefers the hybrid post-quantum X25519MLKEM768 group (rustls `prefer-post-quantum`)
+//! and falls back to X25519 for servers without it, so traffic recorded today cannot be decrypted
+//! later by a quantum computer.
 
 use std::sync::Arc;
 
@@ -19,7 +23,7 @@ impl std::error::Error for BuildError {}
 /// The shared rustls client configuration.
 pub fn tls_config() -> Result<rustls::ClientConfig, BuildError> {
     use rustls_platform_verifier::BuilderVerifierExt as _;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     Ok(rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|_| BuildError)?
@@ -77,6 +81,20 @@ mod tests {
     use super::*;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// Key exchange offers the hybrid post-quantum group first, with X25519 as the fallback.
+    #[test]
+    fn prefers_post_quantum_key_exchange() {
+        let cfg = tls_config().unwrap();
+        let groups: Vec<_> = cfg
+            .crypto_provider()
+            .kx_groups
+            .iter()
+            .map(|g| g.name())
+            .collect();
+        assert_eq!(groups.first(), Some(&rustls::NamedGroup::X25519MLKEM768));
+        assert!(groups.contains(&rustls::NamedGroup::X25519));
+    }
 
     #[tokio::test]
     async fn does_not_follow_redirects() {

@@ -43,7 +43,7 @@ base64 = "0.22"
 # rusqlite (see crates/a0-spikes/Cargo.toml). `_rt-tokio` is the facade's `runtime-tokio`.
 # TLS to Postgres (ring, as elsewhere): the cloud database (Aurora) is reached with sslmode=verify-full and
 # the RDS CA bundle as sslrootcert. Locally the URL has no sslmode and nothing changes.
-sqlx-core = { version = "0.9.0", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-webpki", "migrate", "uuid", "time"] }
+sqlx-core = { version = "0.9.0", default-features = false, features = ["_rt-tokio", "_tls-rustls-aws-lc-rs", "migrate", "uuid", "time"] }
 sqlx-postgres = { version = "0.9.0", default-features = false, features = ["migrate", "uuid", "time"] }
 utoipa = { version = "6.0.0", features = ["uuid"] }
 utoipa-axum = "0.3.0"
@@ -52,7 +52,7 @@ opentelemetry_sdk = "0.33.1"
 tracing-opentelemetry = "0.34.0"
 opentelemetry-appender-tracing = "0.33.1"
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "logs"] }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 # S2: per-version envelope encryption and the OpenBao transit DEK wrapper.
 ls-envelope = { path = "../../crates/ls-envelope" }
 zeroize = "1.9.1"
@@ -83,7 +83,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no
 ls-proxy = { path = "../../crates/ls-proxy" }
 # N1: notification email over SMTP (Mailpit locally, any relay in a self-hosted install). The queue
 # transport needs no crate: one SigV4-signed call (ls-proxy) over reqwest.
-lettre = { version = "0.11.25", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
+lettre = { version = "0.11.25", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
 # D4: bounded TTL caches for the workload `jti` replay cache and rate-limit windows.
 moka = { version = "0.12.16", default-features = false, features = ["sync"] }
 # Hashes in the audit API are shown as lowercase hex.

@@ -130,7 +130,7 @@ pub fn probe_tls(t: &GatewayTarget, extra_pem: Option<&[u8]>) -> Result<(), Stri
     if b[0] != b'S' {
         return Err("the listener does not offer TLS".into());
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let cfg = rustls::ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(rustls::DEFAULT_VERSIONS)
         .map_err(|_| "TLS setup failed".to_string())?
@@ -267,7 +267,7 @@ mod tests {
         let der = ck.cert.der().clone();
         let key =
             rustls::pki_types::PrivateKeyDer::try_from(ck.signing_key.serialize_der()).unwrap();
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let scfg = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()

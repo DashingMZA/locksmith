@@ -10,7 +10,7 @@ workspace = true
 
 # S4 remote mode shared by `smith` (task 3.1) and `locksmith-mcp` (task 3.2): agent state file,
 # gateway request shapes and output redaction. Blocking client (both callers are synchronous),
-# same rustls/ring/OS-trust-store setup as ls-envelope so no aws-lc-rs build is added.
+# same rustls (aws-lc-rs, post-quantum key exchange) and OS-trust-store setup as ls-envelope.
 [dependencies]
 ls-core = { path = "../ls-core" }
 ls-platform = { path = "../ls-platform" }
