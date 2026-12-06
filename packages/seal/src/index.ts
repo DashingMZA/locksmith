@@ -9,9 +9,9 @@ export interface SealKey {
   key_id: string;
   org_id: string;
   environment_id: string;
-  /** X25519 public key, base64. */
+  /** X-Wing (ML-KEM-768 + X25519) public key, 1216 bytes, base64. */
   public_key: string;
-  /** Ed25519 signature over (org, environment, key id, public key), base64. */
+  /** Hybrid Ed25519 + ML-DSA-65 signature over (org, environment, key id, public key), 3373 bytes, base64. */
   signature: string;
 }
 
@@ -24,7 +24,8 @@ export interface SealedValue {
 export interface SealInput {
   /** The value to seal. The caller clears its own copy (the input field) right after. */
   value: string;
-  /** The pinned verifying key of the seal-key signer, base64 (32 bytes). Never taken from the API. */
+  /** The pinned hybrid verifying key of the seal-key signer (Ed25519 then ML-DSA-65, 1984 bytes), base64. Never taken
+   * from the API. */
   verifyingKey: string;
   key: SealKey;
   /** The environment the caller is writing to: the key must be this environment's. */

@@ -11,8 +11,10 @@ workspace = true
 
 [features]
 # The KMS clients (OpenBao transit, AWS KMS). Off for the browser build (`crates/ls-seal-wasm`), which only seals.
-default = ["kms"]
+default = ["kms", "sign"]
 kms = ["dep:ls-http", "dep:reqwest", "dep:base64", "dep:bytes", "dep:ring"]
+# The seal-key signer (`SealKeySigner`), used by the core. Off for the browser build, which only verifies.
+sign = []
 
 [dependencies]
 ls-crypto = { path = "../ls-crypto" }
@@ -29,11 +31,13 @@ serde_json = { workspace = true }
 zeroize = "1.9.1"
 # SigV4 for the AWS KMS client (HMAC-SHA256, SHA-256); already the TLS provider in the workspace.
 ring = { version = "0.17", optional = true }
-# HPKE-wrapped DEK (`alg_id` 3, t7 design decision 1): DHKEM(X25519, HKDF-SHA256), HKDF-SHA256,
-# AES-256-GCM. Its getrandom feature is off: the ephemeral seed comes from getrandom 0.2.
+# HPKE-wrapped DEK (t7 design decision 1): X-Wing (`alg_id` 4) or DHKEM(X25519) (`alg_id` 3, older
+# keys), HKDF-SHA256, AES-256-GCM. Its getrandom feature is off: randomness comes from getrandom 0.2.
 hpke = { workspace = true }
-# Verify the gateway's seal-key signature (t7 decision 2); verify only, no signing here.
+# Verify the hybrid seal-key signature (Ed25519 and ML-DSA-65, both must hold); verify only here.
+# ML-DSA is pure Rust so the same check runs in the browser build.
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["alloc", "fast"] }
+ml-dsa = { version = "0.1.2", default-features = false, features = ["zeroize"] }
 
 [dev-dependencies]
 # Fixed-nonce known-answer path only. As a dev-dependency it cannot reach a production build.

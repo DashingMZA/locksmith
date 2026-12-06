@@ -14,8 +14,8 @@ use ls_core_service::auth::ServiceToken;
 use ls_core_service::seal_key_api::SealSigner;
 use ls_crypto::SecretKey32;
 use ls_envelope::{
-    Binding, DataKey, Header, KeyId, KeyWrapper, Purpose, SealPrivateKey, SealPublicKey, WrapError,
-    WrapKeyId, WrappedDek, verify_seal_key,
+    Binding, DataKey, Header, KeyId, KeyWrapper, Purpose, SealKeyKind, SealPrivateKey,
+    SealPublicKey, WrapError, WrapKeyId, WrappedDek, verify_seal_key,
 };
 use secrecy::SecretString;
 use serde_json::{Value, json};
@@ -79,8 +79,8 @@ async fn call(s: AppState, method: &str, path: &str, body: Value) -> (StatusCode
     (st, serde_json::from_slice(&b).unwrap_or(Value::Null))
 }
 
-fn bytes<const N: usize>(v: &Value) -> [u8; N] {
-    B64.decode(v.as_str().unwrap()).unwrap().try_into().unwrap()
+fn bytes(v: &Value) -> Vec<u8> {
+    B64.decode(v.as_str().unwrap()).unwrap()
 }
 
 #[tokio::test]
@@ -110,7 +110,7 @@ async fn provision_signs_the_key_and_only_returns_the_private_half_wrapped() {
             .unwrap()
             .as_bytes(),
     );
-    let public = SealPublicKey::from_bytes(bytes(&v["public_key"]));
+    let public = SealPublicKey::from_bytes(&bytes(&v["public_key"])).unwrap();
     verify_seal_key(
         &bytes(&vk["verifying_key"]),
         &org,
@@ -146,7 +146,10 @@ async fn provision_signs_the_key_and_only_returns_the_private_half_wrapped() {
         version: 0,
         purpose: Purpose::DekWrap,
     };
-    let sk = SealPrivateKey::from_secret(kms.unwrap(&wrapped, &binding).await.unwrap());
+    let sk = SealPrivateKey::from_secret(
+        SealKeyKind::XWing,
+        kms.unwrap(&wrapped, &binding).await.unwrap(),
+    );
     assert_eq!(sk.public_key().to_bytes(), public.to_bytes());
     // No field of the answer is the private key.
     let raw = kms.0.lock().unwrap().values().next().unwrap().0;
@@ -173,4 +176,14 @@ async fn without_a_signing_key_nothing_is_provisioned() {
     )
     .await;
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// The console's end-to-end tests pin this file as the dev verifying key (Node has no ML-DSA to derive it): it must be
+/// the hybrid public half of the compose core's dev-only seed (bytes 0x20..0x3f).
+#[test]
+fn dev_seal_verifying_key_matches_the_compose_seed() {
+    let seed: Vec<u8> = (0x20..0x40).collect();
+    let signer = SealSigner::from_base64_seed(&B64.encode(seed)).unwrap();
+    let pinned = include_str!("../../../apps/web/e2e/dev-seal-verifying-key.b64");
+    assert_eq!(pinned.trim(), B64.encode(signer.verifying_key()));
 }
