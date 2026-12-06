@@ -37,11 +37,13 @@ use crate::agent_token::{AUDIENCE, JwkSet, MintedToken};
 use crate::app::AppState;
 use crate::audit;
 use crate::auth::OrgBinding;
-use crate::db::sql::{self, Row};
+
+use crate::db::sql::{self, PgConnection, Row};
 use crate::enrollment::{EnrollmentInput, EnrollmentSecret};
 use crate::plans::{self, Counted};
 use crate::policy::{self, PolicyKey};
 use crate::problem::{ApiError, Kind};
+use crate::project_access::{Caller, Reach};
 
 /// A registered agent. Never carries its enrollment secret or the secret's hash.
 #[derive(Debug, Serialize, ToSchema)]
@@ -250,7 +252,7 @@ pub(crate) fn scope_from_row(r: &sql::PgRow) -> sql::Result<Option<GrantScope>> 
         .transpose()
 }
 
-fn grant_from_row(r: &sql::PgRow) -> sql::Result<AgentGrant> {
+pub(crate) fn grant_from_row(r: &sql::PgRow) -> sql::Result<AgentGrant> {
     Ok(AgentGrant {
         id: r.try_get("id")?,
         agent_id: r.try_get("agent_id")?,
@@ -587,48 +589,10 @@ pub async fn create_grant(
                     .await?
                     .ok_or_else(ApiError::not_found)?;
                 agent_rights::may_grant_to(&org, &people)?;
-                let (project_id, environment_id, restricted, production): (Uuid, Uuid, bool, bool) =
-                    sql::query_as(
-                        "SELECT s.project_id, s.environment_id, s.restricted OR e.restricted, \
-                         e.production FROM secrets s \
-                         JOIN environments e ON e.org_id = s.org_id AND e.id = s.environment_id \
-                         WHERE s.id = $1",
-                    )
-                    .bind(input.secret_id)
-                    .fetch_optional(&mut *c)
-                    .await?
-                    .ok_or_else(ApiError::not_found)?;
-                // You can only give what you may use yourself; production and restricted secrets
-                // only by the workspace owner or the project's admin (GP-2, PK-3).
                 let reach = access.reach(c).await?;
-                let caller = access.caller();
-                let facts = policy::SecretFacts {
-                    project_id,
-                    environment_id,
-                    secret_id: input.secret_id,
-                    restricted,
-                    production,
-                };
-                if !policy::may_see(&reach, &facts) {
-                    return Err(ApiError::not_found());
-                }
-                let manages = policy::manages_production(&caller, &reach.scope, project_id);
-                if restricted && !manages {
-                    return Err(policy::grant_managers_only());
-                }
-                if production
-                    && policy::enabled(c, PolicyKey::ProtectProduction).await?
-                    && !manages
-                {
-                    return Err(policy::production_managers_only());
-                }
-                if !policy::may_use(c, &caller, &reach, &facts, &mut Default::default()).await? {
-                    return Err(ApiError::forbidden());
-                }
-                // A service agent's grant that names no expiry ends after six months (GP-7).
-                let default_expiry = input.expires_at.is_none()
-                    && policy::agent_person(c, agent_id).await?.is_none()
-                    && policy::enabled(c, PolicyKey::ServiceGrantsExpire).await?;
+                check_give_secret(c, &reach, &access.caller(), input.secret_id).await?;
+                let default_expiry =
+                    input.expires_at.is_none() && service_expiry_applies(c, agent_id).await?;
                 let row = sql::query(concat!(
                     "WITH g AS (INSERT INTO agent_grants (org_id, agent_id, secret_id, mode, scope, expires_at) \
                      VALUES ($1, $2, $3, $4, $5::text::jsonb, \
@@ -667,6 +631,61 @@ pub async fn create_grant(
         format!("/v1/agents/{agent_id}/grants/{}", grant.id),
         grant,
     ))
+}
+
+/// `Ok` when the caller may give an agent relay use of the secret: they see it and may use it themselves, and a
+/// restricted or production secret only when they manage the project (GP-2, PK-3). `404` for a secret they do not
+/// see, `403 policy-denied` for the rules, `403` otherwise.
+pub(crate) async fn check_give_secret(
+    c: &mut PgConnection,
+    reach: &Reach,
+    caller: &Caller,
+    secret_id: Uuid,
+) -> Result<(), ApiError> {
+    let (project_id, environment_id, restricted, production): (Uuid, Uuid, bool, bool) =
+        sql::query_as(
+            "SELECT s.project_id, s.environment_id, s.restricted OR e.restricted, \
+             e.production FROM secrets s \
+             JOIN environments e ON e.org_id = s.org_id AND e.id = s.environment_id \
+             WHERE s.id = $1",
+        )
+        .bind(secret_id)
+        .fetch_optional(&mut *c)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    // You can only give what you may use yourself; production and restricted secrets
+    // only by the workspace owner or the project's admin (GP-2, PK-3).
+    let facts = policy::SecretFacts {
+        project_id,
+        environment_id,
+        secret_id,
+        restricted,
+        production,
+    };
+    if !policy::may_see(reach, &facts) {
+        return Err(ApiError::not_found());
+    }
+    let manages = policy::manages_production(caller, &reach.scope, project_id);
+    if restricted && !manages {
+        return Err(policy::grant_managers_only());
+    }
+    if production && policy::enabled(c, PolicyKey::ProtectProduction).await? && !manages {
+        return Err(policy::production_managers_only());
+    }
+    if !policy::may_use(c, caller, reach, &facts, &mut Default::default()).await? {
+        return Err(ApiError::forbidden());
+    }
+    Ok(())
+}
+
+/// Whether a grant to this agent that names no expiry ends after six months: a service agent while
+/// `service_grants_expire` is on (GP-7).
+pub(crate) async fn service_expiry_applies(
+    c: &mut PgConnection,
+    agent_id: Uuid,
+) -> Result<bool, ApiError> {
+    Ok(policy::agent_person(c, agent_id).await?.is_none()
+        && policy::enabled(c, PolicyKey::ServiceGrantsExpire).await?)
 }
 
 /// A duplicate grant is a `409` that says so (the generic message speaks of names).

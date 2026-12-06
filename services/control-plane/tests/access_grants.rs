@@ -13,7 +13,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::people::World;
 use ls_control_plane::agent_token::AgentTokenSigner;
 use ls_control_plane::app::{AgentOAuth, AppState};
-use ls_control_plane::auth::OrgRole;
+use ls_control_plane::auth::{OrgRole, ServiceToken};
 use ls_control_plane::db::sql;
 use ls_control_plane::project_access::{
     AccessFuture, Caller, ProjectAccessSource, ProjectRole, ProjectScope,
@@ -26,6 +26,7 @@ use zeroize::Zeroizing;
 
 const CONSOLE: &str = "https://console.example.test";
 const REDIRECT: &str = "http://localhost:53682/callback";
+const SERVICE_TOKEN: &str = "test-only-gateway-service-token-0123456789";
 
 /// Project roles from `project_members` rows given to a person directly, as the paid build reads
 /// them (without groups); owners and admins are admins everywhere.
@@ -77,6 +78,9 @@ fn configure(s: AppState) -> AppState {
     let signer = AgentTokenSigner::from_seed(Zeroizing::new([0x5c; 32])).unwrap();
     s.with_agent_signer(signer)
         .with_agent_oauth(AgentOAuth::new(CONSOLE, None))
+        .with_service_token(ServiceToken::new(secrecy::SecretString::from(
+            SERVICE_TOKEN,
+        )))
 }
 
 fn id(v: &Value) -> Uuid {
@@ -290,6 +294,62 @@ impl Team {
                 self.project
             ))
             .await
+    }
+}
+
+impl Team {
+    /// A service agent olga registers.
+    async fn service_agent(&self, name: &str) -> Uuid {
+        let r = self
+            .w
+            .as_("olga")
+            .org(self.org)
+            .post("/v1/agents", json!({ "name": name }))
+            .await
+            .expect(StatusCode::CREATED);
+        id(&r.body["agent"])
+    }
+
+    async fn give_many(&self, who: &str, body: Value) -> common::people::Reply {
+        self.w.as_(who).org(self.org).post("/v1/grants", body).await
+    }
+
+    /// The secrets the gateway is told the agent may use now.
+    async fn gateway_sees(&self, agent: Uuid) -> Vec<Uuid> {
+        let r = self
+            .w
+            .anonymous()
+            .header("authorization", &format!("Bearer {SERVICE_TOKEN}"))
+            .header("x-locksmith-org", &self.org.to_string())
+            .get(&format!("/internal/v1/agents/{agent}/grants"))
+            .await
+            .expect(StatusCode::OK);
+        let ids: Vec<Uuid> = r.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["secret_id"].as_str().unwrap().parse().unwrap())
+            .collect();
+        let n = ids.len();
+        let ids = sorted(ids);
+        let mut unique = ids.clone();
+        unique.dedup();
+        assert_eq!(unique.len(), n, "each secret once: {}", r.body);
+        ids
+    }
+
+    async fn project_role(&self, user: Uuid, role: &str) {
+        let mut c = self.w.pg.admin().await;
+        sql::query(
+            "INSERT INTO project_members (org_id, project_id, user_id, role) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(self.org)
+        .bind(self.project)
+        .bind(user)
+        .bind(role)
+        .execute(&mut c)
+        .await
+        .unwrap();
     }
 }
 
@@ -547,4 +607,229 @@ async fn a_member_outside_the_project_sees_and_uses_only_what_was_given() {
     t.secret("bob", t.dev_env, "MINE")
         .await
         .expect(StatusCode::FORBIDDEN);
+}
+
+/// One call gives several users and agents keys, whole environments and whole projects. A whole environment or
+/// project reaches secrets added later, the gateway sees each secret once, every grant is its own ledger event,
+/// and giving it again changes nothing an agent already holds.
+#[tokio::test]
+async fn one_call_gives_many_users_and_agents_keys_environments_and_projects() {
+    let t = Team::new(true).await;
+    let carol = t.w.person("carol").await.id;
+    t.w.plant(t.org, carol, "member").await;
+    let ci = t.service_agent("ci").await;
+    let deploy = t.service_agent("deploy").await;
+
+    let r = t
+        .give_many(
+            "olga",
+            json!({
+                "users": [t.bob, carol],
+                "agents": [ci, deploy],
+                "targets": [
+                    { "project_id": t.project, "environment_id": t.dev_env },
+                    { "project_id": t.project, "environment_id": t.prod_env, "secret_id": t.prod_key },
+                ],
+                "reason": "release week",
+            }),
+        )
+        .await
+        .expect(StatusCode::CREATED);
+    assert_eq!(r.body["access_grants"].as_array().unwrap().len(), 4);
+    assert_eq!(r.body["agent_grants"].as_array().unwrap().len(), 2);
+    assert_eq!(r.body["scope_grants"].as_array().unwrap().len(), 2);
+    assert_eq!(r.body["unchanged"], 0);
+    // Service agents' grants that name no end last six months (GP-7).
+    assert!(r.body["scope_grants"][0]["expires_at"].is_string());
+
+    let all = sorted(vec![t.api_key, t.db_url, t.prod_key]);
+    assert_eq!(t.gateway_sees(ci).await, all);
+    assert_eq!(t.gateway_sees(deploy).await, all);
+    let names = t.names("bob", t.dev_env).await.expect(StatusCode::OK);
+    assert_eq!(item_ids(&names.body), sorted(vec![t.api_key, t.db_url]));
+
+    // A secret added later is covered by the environment grant, for the agents and the users.
+    let later = id(&t
+        .secret("olga", t.dev_env, "LATER")
+        .await
+        .expect(StatusCode::CREATED)
+        .body);
+    assert!(t.gateway_sees(ci).await.contains(&later));
+    let names = t.names("carol", t.dev_env).await.expect(StatusCode::OK);
+    assert!(item_ids(&names.body).contains(&later));
+
+    // Giving the same again: agents keep their key grants, the rest is given again.
+    let r = t
+        .give_many(
+            "olga",
+            json!({
+                "users": [t.bob], "agents": [ci],
+                "targets": [{ "project_id": t.project, "environment_id": t.prod_env, "secret_id": t.prod_key }],
+            }),
+        )
+        .await
+        .expect(StatusCode::CREATED);
+    assert_eq!(r.body["unchanged"], 1);
+    assert!(r.body["agent_grants"].as_array().unwrap().is_empty());
+
+    // A whole project: every environment, the ones added later too, for a user and an agent.
+    let qa = t.service_agent("qa").await;
+    let dave = t.w.person("dave").await.id;
+    t.w.plant(t.org, dave, "member").await;
+    t.give_many(
+        "olga",
+        json!({ "users": [dave], "agents": [qa], "targets": [{ "project_id": t.project }] }),
+    )
+    .await
+    .expect(StatusCode::CREATED);
+    assert_eq!(
+        t.gateway_sees(qa).await,
+        sorted(vec![t.api_key, t.db_url, t.prod_key, later])
+    );
+    let staging = id(&t
+        .w
+        .as_("olga")
+        .org(t.org)
+        .post(
+            &format!("/v1/projects/{}/environments", t.project),
+            json!({ "name": "preview" }),
+        )
+        .await
+        .expect(StatusCode::CREATED)
+        .body);
+    let preview_key = id(&t
+        .secret("olga", staging, "PREVIEW_KEY")
+        .await
+        .expect(StatusCode::CREATED)
+        .body);
+    assert!(t.gateway_sees(qa).await.contains(&preview_key));
+    let names = t.names("dave", staging).await.expect(StatusCode::OK);
+    assert_eq!(item_ids(&names.body), [preview_key]);
+    let listed =
+        t.w.as_("olga")
+            .org(t.org)
+            .get("/v1/access-grants")
+            .await
+            .expect(StatusCode::OK);
+    assert!(
+        listed.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["user_id"] == json!(dave) && g["environment_id"].is_null())
+    );
+
+    // Each grant is its own ledger event.
+    let ledger = t.w.ledger(t.org).await;
+    let count = |k: &str| ledger.iter().filter(|e| e.0 == k).count();
+    assert_eq!(count("access_grant.given"), 4 + 1 + 1);
+    assert_eq!(count("grant.created"), 2 + 2 + 1);
+
+    // Revoking the project grant takes it away from the gateway; the listed grants say what each covers.
+    let scopes =
+        t.w.as_("olga")
+            .org(t.org)
+            .get(&format!("/v1/agent-scope-grants?agent_id={qa}"))
+            .await
+            .expect(StatusCode::OK);
+    let items = scopes.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert!(items[0]["environment_id"].is_null());
+    t.w.as_("olga")
+        .org(t.org)
+        .delete(&format!("/v1/agent-scope-grants/{}", id(&items[0])))
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    assert!(t.gateway_sees(qa).await.is_empty());
+    assert!(
+        t.w.ledger(t.org)
+            .await
+            .iter()
+            .any(|e| e.0 == "grant.revoked")
+    );
+}
+
+/// The rules of one grant hold for each grant of a call, and a call with one refused grant gives nothing.
+#[tokio::test]
+async fn a_batch_follows_the_grant_rules_and_is_all_or_nothing() {
+    let t = Team::new(true).await;
+    let ci = t.service_agent("ci").await;
+    // Bob is a developer on the project: he may give his agents development, not production or the whole project.
+    t.project_role(t.bob, "developer").await;
+    t.give_many(
+        "bob",
+        json!({ "agents": [ci], "targets": [{ "project_id": t.project, "environment_id": t.dev_env }] }),
+    )
+    .await
+    .expect(StatusCode::CREATED);
+    for target in [
+        json!({ "project_id": t.project }),
+        json!({ "project_id": t.project, "environment_id": t.prod_env }),
+    ] {
+        let r = t
+            .give_many("bob", json!({ "agents": [ci], "targets": [target] }))
+            .await
+            .expect(StatusCode::FORBIDDEN);
+        assert!(
+            r.body["type"].as_str().unwrap().ends_with("policy-denied"),
+            "{}",
+            r.body
+        );
+    }
+    // Only those who manage the project give to users (PK-6).
+    t.give_many(
+        "bob",
+        json!({ "users": [t.bob], "targets": [{ "project_id": t.project, "environment_id": t.dev_env }] }),
+    )
+    .await
+    .expect(StatusCode::FORBIDDEN);
+
+    // A restricted key stays out of an environment grant a non-manager gave.
+    t.restrict("olga", t.dev_env, t.db_url, true)
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(t.gateway_sees(ci).await, [t.api_key]);
+
+    // All or nothing: a production key among allowed ones refuses the whole call.
+    let other = t.service_agent("other").await;
+    t.give_many(
+        "bob",
+        json!({
+            "agents": [other],
+            "targets": [
+                { "project_id": t.project, "environment_id": t.dev_env, "secret_id": t.api_key },
+                { "project_id": t.project, "environment_id": t.prod_env, "secret_id": t.prod_key },
+            ],
+        }),
+    )
+    .await
+    .expect(StatusCode::FORBIDDEN);
+    assert!(t.gateway_sees(other).await.is_empty());
+
+    // A user's own agent follows the user: it takes keys, not environments.
+    let mine = t.connect("bob").await;
+    t.give_many(
+        "olga",
+        json!({ "agents": [mine], "targets": [{ "project_id": t.project, "environment_id": t.dev_env }] }),
+    )
+    .await
+    .expect(StatusCode::BAD_REQUEST);
+
+    // Validation.
+    for body in [
+        json!({ "targets": [{ "project_id": t.project }] }),
+        json!({ "agents": [ci], "targets": [] }),
+        json!({ "agents": [ci], "targets": [{ "project_id": t.project, "secret_id": t.api_key }] }),
+    ] {
+        t.give_many("olga", body)
+            .await
+            .expect(StatusCode::BAD_REQUEST);
+    }
+    // Another project's secret, or an unknown agent: not found.
+    t.give_many(
+        "olga",
+        json!({ "agents": [Uuid::now_v7()], "targets": [{ "project_id": t.project }] }),
+    )
+    .await
+    .expect(StatusCode::NOT_FOUND);
 }

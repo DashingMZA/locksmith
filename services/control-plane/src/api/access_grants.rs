@@ -32,13 +32,14 @@ use crate::policy;
 use crate::problem::ApiError;
 use crate::project_access::{Access, Reach};
 
-/// One key, or every secret of one environment, given to one member or one group.
+/// One key, every secret of one environment, or every secret of a project, given to one member or one group.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AccessGrant {
     pub id: Uuid,
     pub project_id: Uuid,
-    pub environment_id: Uuid,
-    /// The one key; unset for the whole environment (new secrets included).
+    /// The environment; unset for every environment of the project (new ones included).
+    pub environment_id: Option<Uuid>,
+    /// The one key; unset for the whole environment or project (new secrets included).
     pub secret_id: Option<Uuid>,
     /// The member it was given to (unset for a group).
     pub user_id: Option<Uuid>,
@@ -83,7 +84,9 @@ pub struct NewAccessGrant {
     /// The member to give it to (a member of the workspace).
     pub user_id: Uuid,
     pub project_id: Uuid,
-    pub environment_id: Uuid,
+    /// The environment; omit for every environment of the project, new ones included.
+    #[serde(default)]
+    pub environment_id: Option<Uuid>,
     /// One key of the environment; omit for every secret of it, new ones included.
     #[serde(default)]
     pub secret_id: Option<Uuid>,
@@ -158,7 +161,7 @@ fn facts(g: &AccessGrant) -> AccessGrantFacts {
     }
 }
 
-fn check_expiry(t: Option<OffsetDateTime>) -> Result<(), ApiError> {
+pub(crate) fn check_expiry(t: Option<OffsetDateTime>) -> Result<(), ApiError> {
     if t.is_some_and(|t| t <= OffsetDateTime::now_utc()) {
         return Err(ApiError::validation("`expires_at` must be in the future"));
     }
@@ -167,7 +170,7 @@ fn check_expiry(t: Option<OffsetDateTime>) -> Result<(), ApiError> {
 
 /// `404` unless the caller may open the project; `403 policy-denied` unless they manage it
 /// (PK-6). Returns their reach.
-async fn require_manager(
+pub(crate) async fn require_manager(
     c: &mut PgConnection,
     access: &Access,
     project_id: Uuid,
@@ -224,7 +227,9 @@ pub async fn list(
                      WHERE ($1::uuid IS NULL OR project_id = $1) \
                      AND ($2::uuid IS NULL OR user_id = $2) \
                      AND ($3::uuid IS NULL OR secret_id = $3 OR (secret_id IS NULL AND \
-                       environment_id = (SELECT environment_id FROM secrets WHERE id = $3))) \
+                       environment_id = (SELECT environment_id FROM secrets WHERE id = $3)) \
+                       OR (environment_id IS NULL AND \
+                       project_id = (SELECT project_id FROM secrets WHERE id = $3))) \
                      ORDER BY created_at"
                 )))
                 .bind(filter.project_id)
@@ -282,74 +287,118 @@ pub async fn give(
         .with_org(org, move |c| {
             Box::pin(async move {
                 require_manager(c, &access, input.project_id).await?;
-                let target: Option<i32> = match input.secret_id {
-                    Some(secret_id) => {
-                        sql::query_scalar(
-                            "SELECT 1 FROM secrets WHERE id = $1 AND project_id = $2 \
-                             AND environment_id = $3",
-                        )
-                        .bind(secret_id)
-                        .bind(input.project_id)
-                        .bind(input.environment_id)
-                        .fetch_optional(&mut *c)
-                        .await?
-                    }
-                    None => {
-                        sql::query_scalar(
-                            "SELECT 1 FROM environments WHERE id = $1 AND project_id = $2",
-                        )
-                        .bind(input.environment_id)
-                        .bind(input.project_id)
-                        .fetch_optional(&mut *c)
-                        .await?
-                    }
+                let target = Target {
+                    project_id: input.project_id,
+                    environment_id: input.environment_id,
+                    secret_id: input.secret_id,
                 };
-                if target.is_none() {
+                if !target_exists(c, &target).await? {
                     return Err(ApiError::not_found());
                 }
-                let member: Option<i32> =
-                    sql::query_scalar("SELECT 1 FROM memberships WHERE user_id = $1")
-                        .bind(input.user_id)
-                        .fetch_optional(&mut *c)
-                        .await?;
-                if member.is_none() {
-                    return Err(ApiError::validation(
-                        "`user_id` must be a member of the workspace",
-                    ));
-                }
-                let row = sql::query(sqlx_core::sql_str::AssertSqlSafe(format!(
-                    "INSERT INTO access_grants (org_id, project_id, environment_id, secret_id, \
-                       user_id, can_write, expires_at, reason, created_by) \
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-                     ON CONFLICT ON CONSTRAINT access_grants_target_key \
-                     DO UPDATE SET can_write = $6, expires_at = $7, reason = $8, created_by = $9, \
-                       created_at = now() \
-                     RETURNING {COLS}"
-                )))
-                .bind(org.org_id)
-                .bind(input.project_id)
-                .bind(input.environment_id)
-                .bind(input.secret_id)
-                .bind(input.user_id)
-                .bind(input.can_write)
-                .bind(input.expires_at)
-                .bind(input.reason)
-                .bind(org.user)
-                .fetch_one(&mut *c)
-                .await?;
-                let given = from_row(&row, true)?;
-                audit::append(
+                give_member(
                     c,
-                    org.org_id,
-                    &audit::access_grant_given(org.actor(), &facts(&given)),
+                    &org,
+                    input.user_id,
+                    &target,
+                    input.can_write,
+                    input.expires_at,
+                    &input.reason,
                 )
-                .await?;
-                Ok::<_, ApiError>(given)
+                .await
             })
         })
         .await?;
     tracing::info!(grant.id = %given.id, project.id = %given.project_id, "access grant given");
     Ok(created(format!("/v1/access-grants/{}", given.id), given))
+}
+
+/// What a grant reaches: one key, every secret of one environment, or every secret of a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Target {
+    pub project_id: Uuid,
+    pub environment_id: Option<Uuid>,
+    pub secret_id: Option<Uuid>,
+}
+
+/// Whether the target exists: the secret in that environment and project, the environment in that project, or the
+/// project. A key needs its environment.
+pub(crate) async fn target_exists(c: &mut PgConnection, t: &Target) -> Result<bool, ApiError> {
+    let found: Option<i32> =
+        match (t.environment_id, t.secret_id) {
+            (Some(env), Some(secret)) => sql::query_scalar(
+                "SELECT 1 FROM secrets WHERE id = $1 AND project_id = $2 AND environment_id = $3",
+            )
+            .bind(secret)
+            .bind(t.project_id)
+            .bind(env)
+            .fetch_optional(&mut *c)
+            .await?,
+            (None, Some(_)) => None,
+            (Some(env), None) => {
+                sql::query_scalar("SELECT 1 FROM environments WHERE id = $1 AND project_id = $2")
+                    .bind(env)
+                    .bind(t.project_id)
+                    .fetch_optional(&mut *c)
+                    .await?
+            }
+            (None, None) => {
+                sql::query_scalar("SELECT 1 FROM projects WHERE id = $1")
+                    .bind(t.project_id)
+                    .fetch_optional(&mut *c)
+                    .await?
+            }
+        };
+    Ok(found.is_some())
+}
+
+/// Give a member the target (or give it again, replacing what it allows, its end and reason), and record it. The
+/// caller has checked that the giver manages the project and that the target exists.
+pub(crate) async fn give_member(
+    c: &mut PgConnection,
+    org: &OrgBinding,
+    user_id: Uuid,
+    target: &Target,
+    can_write: bool,
+    expires_at: Option<OffsetDateTime>,
+    reason: &str,
+) -> Result<AccessGrant, ApiError> {
+    let member: Option<i32> = sql::query_scalar("SELECT 1 FROM memberships WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_optional(&mut *c)
+        .await?;
+    if member.is_none() {
+        return Err(ApiError::validation(
+            "`user_id` must be a member of the workspace",
+        ));
+    }
+    let row = sql::query(sqlx_core::sql_str::AssertSqlSafe(format!(
+        "INSERT INTO access_grants (org_id, project_id, environment_id, secret_id, \
+           user_id, can_write, expires_at, reason, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         ON CONFLICT ON CONSTRAINT access_grants_target_key \
+         DO UPDATE SET can_write = $6, expires_at = $7, reason = $8, created_by = $9, \
+           created_at = now() \
+         RETURNING {COLS}"
+    )))
+    .bind(org.org_id)
+    .bind(target.project_id)
+    .bind(target.environment_id)
+    .bind(target.secret_id)
+    .bind(user_id)
+    .bind(can_write)
+    .bind(expires_at)
+    .bind(reason)
+    .bind(org.user)
+    .fetch_one(&mut *c)
+    .await?;
+    let given = from_row(&row, true)?;
+    audit::append(
+        c,
+        org.org_id,
+        &audit::access_grant_given(org.actor(), &facts(&given)),
+    )
+    .await?;
+    Ok(given)
 }
 
 #[utoipa::path(

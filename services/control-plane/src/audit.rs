@@ -397,6 +397,29 @@ pub fn grant_created(
     admin(kind::GRANT_CREATED, actor, Target::Grant(grant_id), attrs)
 }
 
+/// `grant.created` for a grant on every secret of an environment, or of a project (no `environment_id`), new
+/// secrets included. Mode `relay`.
+pub fn scope_grant_created(
+    actor: Actor,
+    grant_id: Uuid,
+    agent_id: Uuid,
+    project_id: Uuid,
+    environment_id: Option<Uuid>,
+    expires_at: Option<OffsetDateTime>,
+) -> Event {
+    let mut attrs = Attrs::new()
+        .id(attr::AGENT_ID, agent_id)
+        .id(attr::PROJECT_ID, project_id);
+    if let Some(e) = environment_id {
+        attrs = attrs.id(attr::ENVIRONMENT_ID, e);
+    }
+    attrs = attrs.code(attr::MODE, Code::new("relay"));
+    if let Some(t) = expires_at {
+        attrs = attrs.int(attr::EXPIRES_AT, t.unix_timestamp());
+    }
+    admin(kind::GRANT_CREATED, actor, Target::Grant(grant_id), attrs)
+}
+
 /// `grant.revoked`.
 pub fn grant_revoked(actor: Actor, grant_id: Uuid, agent_id: Uuid) -> Event {
     admin(
@@ -611,7 +634,8 @@ pub fn production_access_removed(
 pub struct AccessGrantFacts {
     pub grant_id: Uuid,
     pub project_id: Uuid,
-    pub environment_id: Uuid,
+    /// `None`: every environment of the project.
+    pub environment_id: Option<Uuid>,
     pub secret_id: Option<Uuid>,
     pub user: Option<Uuid>,
     pub group: Option<Uuid>,
@@ -620,9 +644,10 @@ pub struct AccessGrantFacts {
 }
 
 fn access_grant(kind: Code, actor: Actor, f: &AccessGrantFacts) -> Event {
-    let mut attrs = Attrs::new()
-        .id(attr::PROJECT_ID, f.project_id)
-        .id(attr::ENVIRONMENT_ID, f.environment_id);
+    let mut attrs = Attrs::new().id(attr::PROJECT_ID, f.project_id);
+    if let Some(e) = f.environment_id {
+        attrs = attrs.id(attr::ENVIRONMENT_ID, e);
+    }
     if let Some(s) = f.secret_id {
         attrs = attrs.id(attr::SECRET_ID, s);
     }

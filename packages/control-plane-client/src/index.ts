@@ -80,6 +80,10 @@ export type ProductionAccessList = components["schemas"]["ProductionAccessList"]
 export type NewProductionAccess = components["schemas"]["NewProductionAccess"];
 export type AccessGrant = components["schemas"]["AccessGrant"];
 export type NewAccessGrant = components["schemas"]["NewAccessGrant"];
+export type NewGrants = components["schemas"]["NewGrants"];
+export type GrantTarget = components["schemas"]["GrantTarget"];
+export type GivenGrants = components["schemas"]["GivenGrants"];
+export type AgentScopeGrant = components["schemas"]["AgentScopeGrant"];
 export type AccessGrantPatch = components["schemas"]["AccessGrantPatch"];
 /** A share link as listed: never the link, its key or the value. */
 export type Share = components["schemas"]["Share"];
@@ -325,6 +329,14 @@ export interface Client {
   /** Renew a grant (`expires_at`, `null` for until removed) or change whether it writes. */
   changeAccessGrant(grantId: string, body: AccessGrantPatch): Promise<AccessGrant>;
   removeAccessGrant(grantId: string): Promise<void>;
+  /**
+   * Give users and agents keys, whole environments or whole projects in one call (all or nothing). A whole environment
+   * or project includes secrets added later.
+   */
+  giveGrants(body: NewGrants): Promise<GivenGrants>;
+  /** Whole environments and projects given to agents, in projects the caller may open. */
+  listAgentScopeGrants(agentId?: string): Promise<AgentScopeGrant[]>;
+  revokeAgentScopeGrant(grantId: string): Promise<void>;
   /**
    * Share links: every one for workspace owners and admins, a project's for its admins, the caller's own for anyone
    * else. With `projectId`, only that project's links.
@@ -577,6 +589,12 @@ export function createClient(orgId: string, baseUrl = "", getToken?: () => strin
     changeAccessGrant: (grant_id, body) =>
       run(c.PATCH("/v1/access-grants/{grant_id}", { params: { path: { grant_id } }, body })),
     removeAccessGrant: (grant_id) => run(c.DELETE("/v1/access-grants/{grant_id}", { params: { path: { grant_id } } })),
+    giveGrants: (body) => run(c.POST("/v1/grants", { body })),
+    listAgentScopeGrants: async (agent_id) =>
+      (await run(c.GET("/v1/agent-scope-grants", { params: { query: agent_id ? { agent_id } : {} } }))).items,
+    revokeAgentScopeGrant: async (grant_id) => {
+      await run(c.DELETE("/v1/agent-scope-grants/{grant_id}", { params: { path: { grant_id } } }));
+    },
     listShares: async (project_id) =>
       (await run(c.GET("/v1/shares", { params: { query: project_id ? { project_id } : {} } }))).items,
     createShare: (body) => run(c.POST("/v1/shares", { body })),

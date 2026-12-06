@@ -217,14 +217,30 @@ pub async fn agent_grants(
                 // A person's agent gets what its person may use now (GP-2): role changes, new
                 // secrets and policy changes reach the gateway within its grant cache.
                 crate::policy::sync_agent(c, source, org_id, agent_id).await?;
+                // Grants on one key, then grants on a whole environment or project expanded to one per secret
+                // there now (restricted ones only when the giver managed the project; disabled ones never),
+                // except a key the agent holds on its own. Each secret appears once.
                 let rows = sql::query(concat!(
-                    "SELECT ",
+                    "SELECT * FROM ((SELECT ",
                     grant_cols!(),
-                    ", (SELECT max(v.version) FROM secret_versions v WHERE v.org_id = g.org_id AND v.secret_id = g.secret_id) \
-                     AS current_version \
-                     FROM agent_grants g JOIN secrets s ON s.org_id = g.org_id AND s.id = g.secret_id \
+                    " FROM agent_grants g JOIN secrets s ON s.org_id = g.org_id AND s.id = g.secret_id \
+                     WHERE g.agent_id = $1 AND (g.expires_at IS NULL OR g.expires_at > now())) \
+                     UNION ALL \
+                     (SELECT DISTINCT ON (s.id) g.id, g.agent_id, s.id AS secret_id, s.name AS secret_name, \
+                       'relay' AS mode, NULL::text AS scope, g.expires_at, g.created_at \
+                     FROM agent_scope_grants g \
+                     JOIN secrets s ON s.org_id = g.org_id AND s.project_id = g.project_id \
+                       AND (g.environment_id IS NULL OR s.environment_id = g.environment_id) \
+                     JOIN environments e ON e.org_id = s.org_id AND e.id = s.environment_id \
                      WHERE g.agent_id = $1 AND (g.expires_at IS NULL OR g.expires_at > now()) \
-                     ORDER BY g.id"
+                       AND s.disabled_at IS NULL \
+                       AND (g.includes_restricted OR NOT (s.restricted OR e.restricted)) \
+                       AND NOT EXISTS (SELECT 1 FROM agent_grants d WHERE d.agent_id = g.agent_id \
+                         AND d.secret_id = s.id AND (d.expires_at IS NULL OR d.expires_at > now())) \
+                     ORDER BY s.id, g.expires_at DESC NULLS FIRST)) x \
+                     CROSS JOIN LATERAL (SELECT max(v.version) AS current_version FROM secret_versions v \
+                       WHERE v.secret_id = x.secret_id) cv \
+                     ORDER BY x.id, x.secret_id"
                 ))
                 .bind(agent_id)
                 .fetch_all(c)

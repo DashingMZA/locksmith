@@ -2,7 +2,7 @@ import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { Grants } from "./Grants";
-import type { Agent, Secret } from "./data";
+import { projects, type Agent, type Secret } from "./data";
 import { NOW } from "./time";
 
 const agent = (name: string, type: "person" | "service", email?: string): Agent =>
@@ -33,13 +33,16 @@ const secret = (id: string, project: string, env: string, name: string, grants: 
   grants,
 });
 
-function Page({ start }: { start: Secret[] }) {
+function Page({ start, services = true }: { start: Secret[]; services?: boolean }) {
   const [secrets, setSecrets] = useState(start);
   return (
     <Grants
       db={{
         secrets,
-        agents: [agent("claude-code", "person", "ada@acme.example"), agent("ci-deploy", "service")],
+        agents: [
+          agent("claude-code", "person", "ada@acme.example"),
+          ...(services ? [agent("ci-deploy", "service")] : []),
+        ],
         paused: false,
         setSecrets,
         say: () => {},
@@ -92,28 +95,70 @@ test("bulk revoke removes every ticked grant after a confirmation", async () => 
   expect(screen.queryByRole("checkbox", { name: /ci-deploy/ })).toBeNull();
 });
 
-test("the Users tab lists keys given to users, and Give access gives a user a key with a preview", async () => {
+test("the Users tab lists keys given to users", () => {
   location.hash = "#/access/grants/~users";
   render(<Page start={sample()} />);
   expect(screen.getByText("Lea Fischer")).toBeTruthy();
   expect(screen.getByText("All secrets")).toBeTruthy();
   expect(screen.getByText("Use and change")).toBeTruthy();
+});
+
+test("Give access gives several users and agents keys and whole projects in one go, with a summary first", async () => {
+  location.hash = "#/access/grants/~users";
+  render(<Page start={sample()} />);
   const before = screen.getAllByRole("row").length;
+  const project = projects[0]!.id;
 
   fireEvent.click(screen.getByRole("button", { name: "Give access" }));
   const sheet = await screen.findByRole("dialog");
-  // The People tab opens the picker on users; typing narrows it, and each result says whether it is a user or an agent.
-  fireEvent.change(within(sheet).getByRole("combobox", { name: "Search users and agents" }), {
-    target: { value: "tomer" },
-  });
+  // The Users tab opens the picker on users; typing narrows it, and each result says whether it is a user or an agent.
+  const search = within(sheet).getByRole("combobox", { name: "Search users and agents" });
+  fireEvent.change(search, { target: { value: "tomer" } });
   const tomer = await within(sheet).findByRole("option", { name: /Tomer Levy/ });
   expect(within(tomer).getByText("User")).toBeTruthy();
   fireEvent.click(tomer);
+  // More than one: an agent too.
+  fireEvent.click(within(sheet).getByRole("radio", { name: "All" }));
+  fireEvent.change(search, { target: { value: "ci-deploy" } });
+  fireEvent.click(await within(sheet).findByRole("option", { name: /ci-deploy/ }));
+  expect(within(within(sheet).getByRole("list", { name: "Chosen users and agents" })).getAllByRole("listitem")).toHaveLength(2);
+
+  // A key and a whole project.
+  const what = within(sheet).getByRole("combobox", { name: "Search keys, environments and projects" });
+  fireEvent.change(what, { target: { value: "DB_URL" } });
   fireEvent.click(await within(sheet).findByRole("option", { name: /DB_URL/ }));
+  fireEvent.change(what, { target: { value: `${project} every environment` } });
+  fireEvent.click(await within(sheet).findByRole("option", { name: /All secrets in every environment/ }));
+  expect(within(sheet).getByText(/secrets added later are included/i)).toBeTruthy();
+
+  expect(within(sheet).getByText("4 grants to give")).toBeTruthy();
   expect(
-    within(sheet).getByText("Tomer Levy will be able to use DB_URL in shop/dev, and so will any agent they connect."),
+    within(sheet).getByText(
+      `Tomer Levy and ci-deploy will be able to use DB_URL in shop/dev and all secrets in ${project}.`,
+    ),
   ).toBeTruthy();
   fireEvent.click(within(sheet).getByRole("button", { name: "Give access" }));
-  await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(before + 1));
-  expect(screen.getByText("Tomer Levy")).toBeTruthy();
+  await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(before + 2));
+  expect(screen.getAllByText("Tomer Levy").length).toBeGreaterThan(0);
+
+  // The agent's whole project shows on the Agents tab.
+  fireEvent.mouseDown(screen.getByRole("tab", { name: /Agents/ }), { button: 0 });
+  expect(screen.getByText("Whole environments and projects")).toBeTruthy();
+  expect(screen.getAllByText("All secrets in every environment").length).toBeGreaterThan(0);
+});
+
+test("an agent a user connected takes keys only", async () => {
+  location.hash = "#/access/grants";
+  render(<Page start={sample()} services={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "Give access" }));
+  const sheet = await screen.findByRole("dialog");
+  fireEvent.change(within(sheet).getByRole("combobox", { name: "Search users and agents" }), {
+    target: { value: "claude-code" },
+  });
+  fireEvent.click(await within(sheet).findByRole("option", { name: /claude-code/ }));
+  const what = within(sheet).getByRole("combobox", { name: "Search keys, environments and projects" });
+  fireEvent.change(what, { target: { value: `${projects[0]!.id} every environment` } });
+  fireEvent.click(await within(sheet).findByRole("option", { name: /All secrets in every environment/ }));
+  expect(within(sheet).getByText(/keys only/)).toBeTruthy();
+  expect((within(sheet).getByRole("button", { name: "Give access" }) as HTMLButtonElement).disabled).toBe(true);
 });
