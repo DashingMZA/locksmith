@@ -3,6 +3,7 @@
 import { Badge } from "@locksmith-hq/ui/badge";
 import { Button } from "@locksmith-hq/ui/button";
 import { Card } from "@locksmith-hq/ui/card";
+import * as seed from "./data";
 import { Head } from "./kit";
 import { FEATURES, type PlanId } from "./plans";
 
@@ -18,7 +19,8 @@ export function PlanAndBilling({
   plan: PlanId;
   setPlan: (p: PlanId) => void;
 }) {
-  const paying = plan !== "Free";
+  // A real workspace has no payment method until billing is connected; the sample card is for sample data only.
+  const paying = plan !== "Free" && !seed.live.on;
   const adds = Object.values(FEATURES).filter((f) => f.plan === plan);
   return (
     <section>
@@ -66,7 +68,11 @@ export function PlanAndBilling({
             </li>
           </ul>
         ) : (
-          <p className="text-muted-foreground">No payment method. You add one when you upgrade.</p>
+          <p className="text-muted-foreground">
+            {seed.live.on
+              ? "No payment method. Billing is not connected yet."
+              : "No payment method. You add one when you upgrade."}
+          </p>
         )}
       </Card>
     </section>

@@ -948,6 +948,7 @@ export function Console() {
                     setPlanOf((x) => x.map((v, i) => (i === at ? p : v)));
                     say(`${ws.name} is now on ${p}`);
                   }}
+                  say={say}
                 />
               ) : page === "billing" ? (
                 <Billing
@@ -1474,6 +1475,9 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
   const noGroups = useLocked("groups");
   const Groups = paid.pages["members/groups"];
+  // A user's group is shown only where the plan has groups and there is a groups page to set them: on Free, or on a
+  // real workspace whose build lacks the page, there is nothing to put in the column.
+  const showGroups = !noGroups && (!!Groups || !seed.live.on);
   const plan = useContext(PlanContext);
   const cap = limitsOf(plan).users; // null on a per-seat plan: seats are bought on the billing page
   const full = cap !== null && users.length >= cap;
@@ -1594,14 +1598,18 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                       ))}
                     </Dropdown>
                   </Label>
-                  <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
-                    Group
-                    <Dropdown name="group">
-                      {seed.groups.map((g) => (
-                        <Option key={g.name}>{g.name}</Option>
-                      ))}
-                    </Dropdown>
-                  </Label>
+                  {showGroups ? (
+                    <Label className="field flex flex-col items-stretch gap-1.5 text-[13px] leading-5 font-semibold text-foreground [&_[data-slot=select-trigger]]:w-full">
+                      Group
+                      <Dropdown name="group">
+                        {seed.groups.map((g) => (
+                          <Option key={g.name}>{g.name}</Option>
+                        ))}
+                      </Dropdown>
+                    </Label>
+                  ) : (
+                    <span />
+                  )}
                   <span />
                   <Button type="submit">Send invite</Button>
                   <Button
@@ -1628,7 +1636,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                 <TableRow>
                   <TableHead>User</TableHead>
                   <TableHead>Role</TableHead>
-                  <TableHead>Group</TableHead>
+                  {showGroups && <TableHead>Group</TableHead>}
                   <TableHead>Projects</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead />
@@ -1666,7 +1674,7 @@ function Members({ acl, tab }: { acl: Acl; tab?: string }) {
                         </Dropdown>
                       )}
                     </TableCell>
-                    <TableCell>{u.team}</TableCell>
+                    {showGroups && <TableCell>{u.team}</TableCell>}
                     <TableCell className={elevated(u.role) ? "text-muted-foreground" : undefined}>
                       {u.invited ? <span className="text-muted-foreground">After they accept</span> : projectsOf(u)}
                     </TableCell>
