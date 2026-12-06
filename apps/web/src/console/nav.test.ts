@@ -37,8 +37,9 @@ test("a project in scope: its pages and their tabs keep today's addresses", () =
   expect(tabs("secrets", "Lifecycle")).toEqual([p("rotation"), p("syncs"), p("dynamic")]);
   expect(tabs("secrets", "Secret sharing")).toEqual([p("sharing")]);
   expect(tabs("secrets", "Access")).toEqual([p("access"), p("members"), p("machines"), p("approvals")]);
-  expect(tabs("secrets", "Project settings")).toEqual([p("environments"), p("settings")]);
+  expect(navModel(input()).projectSettings?.sections.map((s) => s.href)).toEqual([p("environments"), p("settings")]);
   expect(where("secrets/acme-api/rotation")).toEqual(["Secret Management", "Lifecycle", "Rotation"]);
+  expect(where("secrets/acme-api/settings")).toEqual([undefined, "Project settings", "Settings"]);
   expect(where("secrets/acme-api/syncs")).toEqual(["Secret Management", "Lifecycle", "Syncs"]);
   expect(where("secrets/acme-api")).toEqual(["Secret Management", "Secrets", "Secrets"]);
   expect(where("secrets/acme-api/secrets/prod")).toEqual(["Secret Management", "Secrets", "Secrets"]);
@@ -50,6 +51,7 @@ test("not a project admin: no Project settings, and Access lists only what they 
     .products.find((x) => x.id === "secrets")!
     .pages.map((p) => p.label);
   expect(pages).toEqual(["Secrets", "Lifecycle", "Secret sharing", "Access"]);
+  expect(navModel(input(dev)).projectSettings).toBeUndefined();
   expect(tabs("secrets", "Access", dev)).toEqual(["#/secrets/acme-api/access", "#/secrets/acme-api/approvals"]);
 });
 
@@ -104,6 +106,7 @@ test("every section belongs to exactly one page", () => {
     expect([...ids].sort()).toEqual(spaces[space]!.map(([t]) => t).sort());
   };
   const n = navModel(input());
-  for (const p of [...n.products, ...n.planned]) check(p.id, p.pages);
+  for (const p of [...n.products, ...n.planned])
+    check(p.id, p.id === "secrets" ? [...p.pages, n.projectSettings!] : p.pages);
   check("secrets-lobby", navModel(input({ project: undefined })).products.find((x) => x.id === "secrets")!.pages);
 });

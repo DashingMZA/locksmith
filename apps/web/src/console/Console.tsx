@@ -999,10 +999,14 @@ export function Console() {
                   canEdit={scope !== "all" && acl.roleIn(scope) === "Admin"}
                 />
               )}
-              {here?.product && (
+              {here && "sections" in here.page && (
                 <>
-                  {(isAdmin || visible.length > 0) && <i aria-hidden="true">/</i>}
-                  <span>{here.product.name}</span>
+                  {here.product && (
+                    <>
+                      {(isAdmin || visible.length > 0) && <i aria-hidden="true">/</i>}
+                      <span>{here.product.name}</span>
+                    </>
+                  )}
                   <i aria-hidden="true">/</i>
                   <span>{here.page.label}</span>
                 </>
