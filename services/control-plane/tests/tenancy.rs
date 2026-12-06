@@ -71,6 +71,18 @@ async fn create_env(db: &Database, org: Uuid, project: Uuid, name: &str) -> sql:
     .await
 }
 
+/// The number of migration files in `migrations/`.
+fn migration_count() -> i64 {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/migrations");
+    std::fs::read_dir(dir)
+        .expect("read migrations folder")
+        .filter(|e| {
+            e.as_ref()
+                .is_ok_and(|e| e.path().extension().is_some_and(|x| x == "sql"))
+        })
+        .count() as i64
+}
+
 fn sqlstate(e: &sql::Error) -> Option<String> {
     e.as_database_error()
         .and_then(|d| d.code())
@@ -88,7 +100,10 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
             .fetch_all(&mut admin)
             .await
             .unwrap();
-    assert_eq!(applied, (1..=46).collect::<Vec<i64>>());
+    // Every migration file is applied, in order. Counted from the folder, so two PRs that each add a migration
+    // don't break main when both merge.
+    let files = migration_count();
+    assert_eq!(applied, (1..=files).collect::<Vec<i64>>());
 
     // Restart: once the roles exist, locksmith_owner itself can run the (no-op) migrations.
     migrate::run(pg.options("locksmith_owner", OWNER_PASSWORD))
@@ -98,7 +113,7 @@ async fn migrations_apply_once_and_restart_as_owner_applies_nothing() {
         .fetch_one(&mut admin)
         .await
         .unwrap();
-    assert_eq!(count, 46);
+    assert_eq!(count, files);
 
     let tables: Vec<(String, String, bool, bool)> = sql::query_as(
         "SELECT c.relname::text, pg_get_userbyid(c.relowner)::text, c.relrowsecurity, c.relforcerowsecurity
