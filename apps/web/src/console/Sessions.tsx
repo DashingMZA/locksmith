@@ -104,11 +104,18 @@ function matches(r: Row, q: string, f: FilterValue): boolean {
  * The Sessions page: every agent session on one screen, as the landing page shows it. A list of sessions (live first,
  * then the ones that ended in the last day) with filters, and the selected session's details beside it.
  */
-/** Only the sessions that use secrets of the project in scope (ScopeContext) are listed. */
+/**
+ * Whether a session belongs in the project scope: one that uses a secret of that project, or one with no project at
+ * all (the agent MCP endpoint), which the API cannot tie to a project, so it shows in every scope rather than none.
+ */
+export const inProjectScope = (s: { project: string }, project: string | undefined) =>
+  !project || !s.project || s.project === project;
+
+/** Only the sessions of the project in scope (ScopeContext, see `inProjectScope`) are listed. */
 export function Sessions({ db: whole }: { db: SessionsDb }) {
   const { project } = useScope();
   const db = useMemo(
-    () => (project ? { ...whole, sessions: whole.sessions.filter((s) => s.project === project) } : whole),
+    () => (project ? { ...whole, sessions: whole.sessions.filter((s) => inProjectScope(s, project)) } : whole),
     [whole, project],
   );
   const [asking, setAsking] = useState<"revoke" | "pause" | null>(null);
