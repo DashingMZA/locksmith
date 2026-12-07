@@ -76,7 +76,7 @@ import { AppearanceToggle, type Appearance, useAppearance } from "@locksmith-hq/
 import { Upgrade } from "./Upgrade";
 import { SessionPage } from "./SessionPage";
 import { UserPage, userHref } from "./UserPage";
-import { KIND as SESSION_KIND, Sessions, personOf } from "./Sessions";
+import { KIND as SESSION_KIND, Sessions, inProjectScope, personOf } from "./Sessions";
 import { AGENT_TYPE, AgentName, agentTitle } from "./agentName";
 import { AgentLogo, agentLabel } from "@locksmith-hq/ui/agent-logo";
 import { LiveDot } from "@locksmith-hq/ui/live-dot";
@@ -773,7 +773,7 @@ export function Console() {
   const tabs = here && "sections" in here.page && here.page.sections.length > 1 ? here.page.sections : [];
   const countOf = (product: string, pg: string) =>
     product === "access" && pg === "sessions"
-      ? live.filter((x) => !inScope || x.project === inScope).length
+      ? live.filter((x) => inProjectScope(x, inScope)).length
       : product === "secrets" && pg === "secrets"
         ? secrets.filter((x) => (scope === "all" ? visible.some((p) => p.id === x.project) : x.project === scope))
             .length
