@@ -1,5 +1,20 @@
 # @locksmith-hq/ui
 
+## 0.3.0
+
+### Minor Changes
+
+- 47c1465: Alert: a `warning` variant (amber), for something that needs attention but is not broken.
+- - fix(ui): sidebar menu items stay on one line (#952)
+  - fix(ui): user avatars are always fixed-size circles (#953)
+  - feat(web): dashboard banners, users, heatmap, line chart, blocked key uses and redaction failures
+  - feat(ui): MCP logo and globe icons on kind tags
+  - feat: read-only email, login provider, user and project pictures, new project dialog
+
+### Patch Changes
+
+- d94e53c: Sidebar: menu buttons and sub-buttons never wrap their text onto a second line; a long label stays on one line and is cut with an ellipsis.
+
 ## 0.2.0
 
 ### Minor Changes
